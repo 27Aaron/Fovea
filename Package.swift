@@ -10,6 +10,10 @@ let package = Package(
         .library(
             name: "TemotoCore",
             targets: ["TemotoCore"]
+        ),
+        .executable(
+            name: "Temoto",
+            targets: ["Temoto"]
         )
     ],
     targets: [
@@ -35,6 +39,14 @@ let package = Package(
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("ServiceManagement")
+            ]
+        ),
+        .executableTarget(
+            name: "Temoto",
+            dependencies: ["TemotoCore"],
+            path: "Sources/Temoto",
+            linkerSettings: [
+                .linkedFramework("AppKit")
             ]
         ),
         .testTarget(

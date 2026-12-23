@@ -1,0 +1,585 @@
+import AppKit
+import CoreGraphics
+import TemotoCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem?
+    private var panelViewController: MenuPanelViewController?
+    private var menuPanel: MenuPanel?
+    private var osdController: OSDHUDController?
+    private var settingsWindowController: SettingsWindowController?
+
+    private var notificationTokens: [NSObjectProtocol] = []
+    private var capabilitiesProbeInFlight: Set<String> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        TemotoLog.ui.notice("Temoto starting up (Pure AppKit)")
+
+        setupMainMenu()
+
+        LaunchService.shared.syncSettings()
+        HiDPIService.wireDefaultDisplayManager()
+        DisplayManager.shared.start()
+
+        osdController = OSDHUDController(settings: .shared)
+        setupMenuPanel()
+        setupStatusItem()
+        setupNotifications()
+        MediaKeyService.shared.syncWithSettings()
+        panelViewController?.updateDisplays(DisplayManager.shared.displays)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        TemotoLog.ui.notice("Temoto terminating — restoring gamma & tearing down virtual displays")
+
+        MediaKeyService.shared.stop()
+        DisplayManager.shared.prepareForTermination()
+
+        for token in notificationTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        notificationTokens.removeAll()
+
+        osdController?.tearDown()
+        menuPanel?.tearDown()
+        panelViewController?.tearDown()
+        settingsWindowController?.tearDown()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    // Accessory apps have no default main menu; install one so standard Cmd+A/C/V/X/Z/W/Q shortcuts work.
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "偏好设置…", action: #selector(handleOpenSettings), keyEquivalent: ",")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出 Temoto", action: #selector(handleQuit), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            let image = NSImage(
+                systemSymbolName: "display",
+                accessibilityDescription: "Temoto 显示器控制"
+            )?.withSymbolConfiguration(symbolConfig)
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "Temoto 显示器控制（左键打开面板，右键快捷菜单）"
+            button.target = self
+            button.action = #selector(handleStatusItemClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        statusItem = item
+    }
+
+    @objc private func handleStatusItemClicked(_ sender: NSStatusBarButton) {
+        let eventType = NSApp.currentEvent?.type
+        if eventType == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            showStatusContextMenu(from: sender)
+            return
+        }
+        toggleMenuPanel()
+    }
+
+    private func showStatusContextMenu(from button: NSStatusBarButton) {
+        menuPanel?.dismiss(animated: false)
+
+        let menu = NSMenu()
+        let toggleItem = NSMenuItem(
+            title: "打开控制面板",
+            action: #selector(handleOpenPanelFromMenu),
+            keyEquivalent: ""
+        )
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
+        menu.addItem(.separator())
+
+        let refreshItem = NSMenuItem(
+            title: "刷新显示器",
+            action: #selector(handleRefreshDisplays),
+            keyEquivalent: "r"
+        )
+        refreshItem.target = self
+        menu.addItem(refreshItem)
+
+        let settingsItem = NSMenuItem(
+            title: "偏好设置…",
+            action: #selector(handleOpenSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: "退出 Temoto",
+            action: #selector(handleQuit),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        // Detach immediately after performClick so left-clicks keep invoking button.action.
+        statusItem?.menu = menu
+        button.performClick(nil)
+        statusItem?.menu = nil
+    }
+
+    private func setupMenuPanel() {
+        let cardActions = DisplayCardActions(
+            onBrightnessChanged: { [weak self] display, hardwareBrightness, gammaFactor, _ in
+                self?.handleBrightnessChange(
+                    display: display,
+                    hardwareBrightness: hardwareBrightness,
+                    gammaFactor: gammaFactor
+                )
+            },
+            onVolumeChanged: { display, level, _ in
+                VolumeService.shared.setVolume(level, for: display)
+            },
+            onToggleMute: { display in
+                VolumeService.shared.toggleMute(for: display)
+            },
+            onSelectInputSource: { [weak self] display, source in
+                self?.handleSelectInputSource(display: display, source: source)
+            },
+            onSelectDisplayMode: { [weak self] display, mode in
+                self?.handleSelectDisplayMode(display: display, mode: mode)
+            },
+            onToggleNativeHiDPI: { [weak self] display, enable in
+                self?.handleToggleNativeHiDPI(display: display, enable: enable)
+            },
+            onSoftReconnect: { [weak self] display in
+                self?.handleSoftReconnect(display: display)
+            },
+            onEnableVirtualHiDPI: { [weak self] display, width, height in
+                self?.handleEnableVirtualHiDPI(display: display, width: width, height: height)
+            },
+            onDisableVirtualHiDPI: { [weak self] display in
+                self?.handleDisableVirtualHiDPI(display: display)
+            },
+            onSelectColorMode: { [weak self] display, mode in
+                self?.handleSelectColorMode(display: display, mode: mode)
+            },
+            onToggleColorModeProtection: { [weak self] display, enabled in
+                DisplayColorModeService.shared.setColorModeProtection(enabled, for: display)
+                self?.panelViewController?.cardView(forDisplayUUID: display.displayUUID)?.syncUI(from: display)
+            },
+            onResetColorModeToAuto: { [weak self] display in
+                self?.handleResetColorModeToAuto(display: display)
+            },
+            onToggleGPUDithering: { display, enabled in
+                DitherService.shared.setDithering(
+                    enabled,
+                    for: display,
+                    among: DisplayManager.shared.displays
+                )
+            },
+            onOpenDisplaySettings: { [weak self] display in
+                self?.menuPanel?.dismiss(animated: true)
+                self?.openSettings(tab: .displays, focusDisplayUUID: display.displayUUID)
+            }
+        )
+
+        let vc = MenuPanelViewController(cardActions: cardActions, settings: .shared)
+        vc.onRefreshRequested = { [weak self] in
+            self?.handleRefreshDisplays()
+        }
+        vc.onSettingsRequested = { [weak self] in
+            self?.menuPanel?.dismiss(animated: true)
+            self?.openSettings(tab: .general)
+        }
+        vc.onQuitRequested = { [weak self] in
+            self?.handleQuit()
+        }
+        vc.onPreferredHeightChanged = { [weak self] desiredHeight in
+            self?.menuPanel?.updateContentHeight(desiredHeight, animated: true)
+        }
+
+        let panel = MenuPanel(contentViewController: vc)
+        panel.onDismiss = { [weak self] in
+            self?.statusItem?.button?.highlight(false)
+        }
+
+        panelViewController = vc
+        menuPanel = panel
+    }
+
+    private func toggleMenuPanel() {
+        guard let panel = menuPanel, let vc = panelViewController, let button = statusItem?.button else {
+            return
+        }
+        if panel.isVisible {
+            panel.dismiss(animated: true)
+        } else {
+            openMenuPanel(panel: panel, vc: vc, button: button)
+        }
+    }
+
+    private func openMenuPanel(panel: MenuPanel, vc: MenuPanelViewController, button: NSStatusBarButton) {
+        let displays = DisplayManager.shared.displays
+        for display in displays {
+            DisplayColorModeService.shared.refreshColorModes(for: display)
+            DitherService.shared.refreshDithering(for: display, among: displays)
+        }
+        vc.updateDisplays(displays)
+        DisplayManager.shared.refreshAllControls()
+        probeCapabilitiesForExternalDisplaysIfNeeded()
+
+        let height = vc.preferredPanelHeight()
+        button.highlight(true)
+        panel.showAnchored(to: button, contentHeight: height)
+    }
+
+    private func probeCapabilitiesForExternalDisplaysIfNeeded() {
+        for display in DisplayManager.shared.displays {
+            let uuid = display.displayUUID
+            guard !display.isBuiltin,
+                  !display.isVirtual,
+                  InputSourceService.shared.isAvailable(for: display),
+                  AppSettings.shared.cachedInputSources(for: uuid) == nil,
+                  !capabilitiesProbeInFlight.contains(uuid) else {
+                continue
+            }
+            capabilitiesProbeInFlight.insert(uuid)
+            Task { @MainActor [weak self] in
+                await InputSourceService.shared.refreshSupportedInputsFromCapabilities(for: display)
+                self?.capabilitiesProbeInFlight.remove(uuid)
+            }
+        }
+    }
+
+    private func setupNotifications() {
+        let displaysToken = NotificationCenter.default.addObserver(
+            forName: .temotoDisplaysDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
+            }
+        }
+
+        let settingsToken = NotificationCenter.default.addObserver(
+            forName: .temotoSettingsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.panelViewController?.refreshAllCards()
+            }
+        }
+
+        notificationTokens = [displaysToken, settingsToken]
+    }
+
+    private func handleBrightnessChange(
+        display: DisplayInfo,
+        hardwareBrightness: Int,
+        gammaFactor: Double
+    ) {
+        if gammaFactor < 0.995 && display.brightnessControlMode != .software {
+            if display.brightness != 0 {
+                BrightnessService.shared.setBrightness(0, for: display)
+            }
+            BrightnessService.shared.setSoftwareDimming(gammaFactor, for: display)
+        } else {
+            if display.brightnessControlMode != .software && display.softwareDimmingFactor < 0.999 {
+                BrightnessService.shared.setSoftwareDimming(1.0, for: display)
+            }
+            BrightnessService.shared.setBrightness(hardwareBrightness, for: display)
+        }
+    }
+
+    private func handleSelectInputSource(display: DisplayInfo, source: DDCInputSource) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await InputSourceService.shared.setInputSource(source, for: display)
+            if !ok {
+                self?.panelViewController?.cardView(forDisplayUUID: uuid)?
+                    .showTransientMessage("切换信号源失败，请确认显示器支持 DDC/CI", isError: true)
+            }
+        }
+    }
+
+    private func handleSelectDisplayMode(display: DisplayInfo, mode: DisplayMode) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await ResolutionService.shared.applyMode(mode, to: display)
+            if !ok {
+                self?.panelViewController?.cardView(forDisplayUUID: uuid)?
+                    .showTransientMessage("切换至 \(mode.displayLabel) 失败", isError: true)
+            }
+        }
+    }
+
+    private func handleToggleNativeHiDPI(display: DisplayInfo, enable: Bool) {
+        let uuid = display.displayUUID
+        let card = panelViewController?.cardView(forDisplayUUID: uuid)
+        card?.setHiDPIBusy(true)
+
+        Task { @MainActor [weak self] in
+            let errorMessage: String?
+            if enable {
+                errorMessage = await HiDPIService.shared.enableSmoothScaling(
+                    for: display,
+                    softReconnect: false
+                )
+            } else {
+                errorMessage = await HiDPIService.shared.disableHiDPI(
+                    for: display,
+                    softReconnect: false
+                )
+            }
+
+            let latestCard = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            latestCard?.setHiDPIBusy(false)
+
+            if let errorMessage {
+                latestCard?.showTransientMessage(errorMessage, isError: true)
+            } else if enable {
+                latestCard?.showTransientMessage("已写入原生 HiDPI 配置，可点击按钮选择「软重连」或重插显示器生效")
+            } else {
+                latestCard?.showTransientMessage("已移除原生 HiDPI 配置，重连显示器或注销后生效")
+            }
+        }
+    }
+
+    private func handleSoftReconnect(display: DisplayInfo) {
+        let uuid = display.displayUUID
+        let card = panelViewController?.cardView(forDisplayUUID: uuid)
+        card?.setHiDPIBusy(true)
+
+        Task { @MainActor [weak self] in
+            let ok = await HiDPIService.shared.softReconnect(display: display)
+            let latestCard = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            latestCard?.setHiDPIBusy(false)
+
+            if ok {
+                latestCard?.showTransientMessage("软重连完成，已刷新可用 HiDPI 分辨率")
+            } else {
+                latestCard?.showTransientMessage("软重连未生效，请尝试重新插拔显示器线缆或注销重新登录", isError: true)
+            }
+        }
+    }
+
+    private func handleEnableVirtualHiDPI(display: DisplayInfo, width: Int, height: Int) {
+        let uuid = display.displayUUID
+        let card = panelViewController?.cardView(forDisplayUUID: uuid)
+        card?.setVirtualMirrorBusy(true)
+
+        Task { @MainActor [weak self] in
+            let ok = await MirroredModeService.shared.apply(
+                display: display,
+                width: width,
+                height: height
+            )
+            let latestCard = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            latestCard?.setVirtualMirrorBusy(false)
+
+            if ok {
+                latestCard?.showTransientMessage("已开启虚拟 HiDPI 镜像：\(width)×\(height) (2×)")
+            } else {
+                latestCard?.showTransientMessage("启用虚拟 HiDPI 镜像失败，请检查屏幕配置后重试", isError: true)
+            }
+        }
+    }
+
+    private func handleDisableVirtualHiDPI(display: DisplayInfo) {
+        let uuid = display.displayUUID
+        let card = panelViewController?.cardView(forDisplayUUID: uuid)
+        card?.setVirtualMirrorBusy(true)
+
+        Task { @MainActor [weak self] in
+            let ok = await MirroredModeService.shared.restore(display: display, forgetSaved: true)
+            let latestCard = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            latestCard?.setVirtualMirrorBusy(false)
+
+            if ok {
+                latestCard?.showTransientMessage("已关闭虚拟 HiDPI 镜像并恢复物理分辨率")
+            } else {
+                latestCard?.showTransientMessage("关闭虚拟 HiDPI 镜像时发生异常", isError: true)
+            }
+        }
+    }
+
+    private func handleSelectColorMode(display: DisplayInfo, mode: DisplayColorMode) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await DisplayColorModeService.shared.applyColorMode(mode, to: display)
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            card?.syncUI(from: display)
+            if ok {
+                card?.showTransientMessage("已切换色彩模式：\(mode.fullSummary)")
+            } else {
+                card?.showTransientMessage("切换至 \(mode.compactSummary) 未生效，请确认线缆带宽支持", isError: true)
+            }
+        }
+    }
+
+    private func handleResetColorModeToAuto(display: DisplayInfo) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await DisplayColorModeService.shared.clearSavedColorMode(for: display)
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            card?.syncUI(from: display)
+            if ok {
+                card?.showTransientMessage("已清除色彩模式锁定并恢复系统推荐配置")
+            } else {
+                card?.showTransientMessage("已清除色彩模式锁定")
+            }
+        }
+    }
+
+    private func openSettings(
+        tab: SettingsWindowController.Tab = .general,
+        focusDisplayUUID: String? = nil
+    ) {
+        if settingsWindowController == nil {
+            let settingsActions = SettingsActions(
+                currentDisplays: {
+                    DisplayManager.shared.displays
+                },
+                isLaunchAtLoginEnabled: {
+                    LaunchService.shared.isEnabled
+                },
+                launchAtLoginRequiresApproval: {
+                    LaunchService.shared.requiresApproval
+                },
+                openLoginItemsSettings: {
+                    LaunchService.shared.openLoginItemsSettings()
+                },
+                setLaunchAtLogin: { enabled in
+                    Result { try LaunchService.shared.setEnabled(enabled) }
+                },
+                isAccessibilityTrusted: {
+                    MediaKeyService.shared.isAccessibilityTrusted
+                },
+                requestAccessibilityPermission: {
+                    MediaKeyService.shared.requestAccessibilityPermission(openSettings: false)
+                },
+                openAccessibilitySettings: {
+                    MediaKeyService.shared.openAccessibilitySettings()
+                },
+                onMediaKeySettingsChanged: {
+                    MediaKeyService.shared.syncWithSettings()
+                },
+                onDisplayAdvancedSettingChanged: { display, change in
+                    switch change {
+                    case .forceVolume(let forced):
+                        VolumeService.shared.setVolumeForced(forced, for: display)
+                    case .disableVolume(let disabled):
+                        VolumeService.shared.setVolumeDisabled(disabled, for: display)
+                    case .disableDDC(let disabled):
+                        BrightnessService.shared.setDDCDisabled(disabled, for: display)
+                        VolumeService.shared.refreshVolume(for: display)
+                    }
+                },
+                buildDiagnosticsReport: { [weak self] in
+                    self?.buildDiagnosticsReport() ?? ""
+                }
+            )
+            settingsWindowController = SettingsWindowController(
+                settings: .shared,
+                actions: settingsActions
+            )
+        }
+        settingsWindowController?.show(tab: tab, focusDisplayUUID: focusDisplayUUID)
+    }
+
+    private func buildDiagnosticsReport() -> String {
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        #if arch(arm64)
+        let arch = "arm64 (Apple Silicon)"
+        #elseif arch(x86_64)
+        let arch = "x86_64 (Intel)"
+        #else
+        let arch = "unknown"
+        #endif
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        let settings = AppSettings.shared
+
+        let colorLines = DisplayManager.shared.displays.map { display -> String in
+            let colorSummary = display.colorModeSnapshot?.current.fullSummary ?? "不支持"
+            let saved = DisplayColorModeService.shared.hasSavedColorMode(for: display) ? "已锁定" : "自动"
+            let protect = display.isColorModeProtected ? "开" : "关"
+            let dither: String
+            switch display.gpuDitheringEnabled {
+            case .some(true): dither = "开启"
+            case .some(false): dither = "关闭"
+            case .none: dither = "不支持"
+            }
+            return "  - \(display.name): 色彩=\(colorSummary) | 自动保护=\(protect)(\(saved)) | GPU抖色=\(dither)"
+        }
+
+        let lines: [String] = [
+            "=== Temoto 诊断信息 ===",
+            "版本: \(appVersion)",
+            "系统: macOS \(osVersion)",
+            "架构: \(arch)",
+            "原生平滑缩放支持: \(HiDPIService.smoothScalingSupported ? "是" : "否")",
+            "辅助功能权限: \(MediaKeyService.shared.isAccessibilityTrusted ? "已授权" : "未授权")",
+            "媒体键拦截运行中: \(MediaKeyService.shared.isRunning ? "是" : "否")",
+            "开机自启状态: \(LaunchService.shared.status)",
+            "设置: 亮度键=\(settings.interceptBrightnessKeys), 音量键=\(settings.interceptVolumeKeys), OSD=\(settings.showOSD), 夜间调光=\(settings.allowSubZeroDimming)",
+            "",
+            "--- 色彩模式与 GPU 抖色 ---",
+            colorLines.joined(separator: "\n"),
+            "",
+            DisplayManager.shared.diagnosticsSummary()
+        ]
+        return lines.joined(separator: "\n")
+    }
+
+    @objc private func handleOpenPanelFromMenu() {
+        guard let panel = menuPanel, let vc = panelViewController, let button = statusItem?.button else {
+            return
+        }
+        openMenuPanel(panel: panel, vc: vc, button: button)
+    }
+
+    @objc private func handleRefreshDisplays() {
+        DisplayManager.shared.refreshDisplays()
+        panelViewController?.updateDisplays(DisplayManager.shared.displays)
+    }
+
+    @objc private func handleOpenSettings() {
+        openSettings(tab: .general)
+    }
+
+    @objc private func handleQuit() {
+        NSApp.terminate(nil)
+    }
+}

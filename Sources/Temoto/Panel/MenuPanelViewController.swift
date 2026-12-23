@@ -1,0 +1,360 @@
+import AppKit
+import TemotoCore
+
+@MainActor
+final class MenuPanelViewController: NSViewController {
+    private let cardActions: DisplayCardActions
+    private let settings: AppSettings
+
+    var onRefreshRequested: (() -> Void)?
+    var onSettingsRequested: (() -> Void)?
+    var onQuitRequested: (() -> Void)?
+    var onPreferredHeightChanged: ((CGFloat) -> Void)?
+
+    private let visualEffectView = NSVisualEffectView()
+
+    private let headerView = NSView()
+    private let countBadge = TemotoBadgeView(text: "0 台", style: .neutral)
+    private let refreshButton = TemotoIconButton(
+        symbolName: "arrow.clockwise",
+        accessibilityLabel: "刷新显示器",
+        tooltip: "重新扫描显示器与状态",
+        pointSize: 12,
+        weight: .medium,
+        dimension: 26
+    )
+    private let settingsButton = TemotoIconButton(
+        symbolName: "gearshape",
+        accessibilityLabel: "偏好设置",
+        tooltip: "偏好设置…",
+        pointSize: 12.5,
+        weight: .medium,
+        dimension: 26
+    )
+    private let quitButton = TemotoIconButton(
+        symbolName: "power",
+        accessibilityLabel: "退出 Temoto",
+        tooltip: "退出 Temoto",
+        pointSize: 12,
+        weight: .medium,
+        dimension: 26
+    )
+
+    private let scrollView = NSScrollView()
+    private let documentContainer = FlippedStackContainerView()
+    private let cardsStack = NSStackView()
+    private let emptyStateView = NSView()
+
+    // Keyed by display UUID to reuse card views across refreshes without interrupting slider drags.
+    private var cardsByUUID: [String: DisplayCardView] = [:]
+    private var orderedUUIDs: [String] = []
+
+    private let headerHeight: CGFloat = 46
+    private let verticalPadding: CGFloat = 20
+
+    init(cardActions: DisplayCardActions, settings: AppSettings? = nil) {
+        self.cardActions = cardActions
+        self.settings = settings ?? .shared
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        let root = PanelAppearanceAwareRootView(frame: NSRect(x: 0, y: 0, width: MenuPanel.panelWidth, height: 320))
+        root.onAppearanceChanged = { [weak self] in
+            self?.updateGlassBorder()
+        }
+        view = root
+
+        buildGlassContainer(in: root)
+        buildTopBar()
+        buildScrollableBody()
+        buildEmptyState()
+        updateGlassBorder()
+    }
+
+    func tearDown() {
+        for card in cardsByUUID.values {
+            card.tearDown()
+        }
+        cardsByUUID.removeAll()
+        orderedUUIDs.removeAll()
+    }
+
+    func updateDisplays(_ displays: [DisplayInfo]) {
+        let visibleDisplays = displays.filter { !$0.isVirtual }
+        countBadge.set(
+            text: visibleDisplays.isEmpty ? "无显示器" : "\(visibleDisplays.count) 台显示器",
+            style: .neutral
+        )
+
+        let incomingUUIDs = visibleDisplays.map(\.displayUUID)
+        let incomingSet = Set(incomingUUIDs)
+
+        for existingUUID in orderedUUIDs where !incomingSet.contains(existingUUID) {
+            if let card = cardsByUUID.removeValue(forKey: existingUUID) {
+                card.tearDown()
+                cardsStack.removeArrangedSubview(card)
+                card.removeFromSuperview()
+            }
+        }
+
+        for (index, info) in visibleDisplays.enumerated() {
+            let card: DisplayCardView
+            if let existing = cardsByUUID[info.displayUUID] {
+                card = existing
+                card.bind(to: info)
+            } else {
+                card = DisplayCardView(display: info, actions: cardActions, settings: settings)
+                card.onLayoutHeightMayHaveChanged = { [weak self] in
+                    self?.notifyPreferredHeightChanged()
+                }
+                cardsByUUID[info.displayUUID] = card
+            }
+
+            let currentIndex = cardsStack.arrangedSubviews.firstIndex(of: card)
+            if currentIndex != index {
+                let needsWidthConstraint = (card.superview !== cardsStack)
+                if currentIndex != nil {
+                    cardsStack.removeArrangedSubview(card)
+                }
+                let clampedIdx = min(index, cardsStack.arrangedSubviews.count)
+                cardsStack.insertArrangedSubview(card, at: clampedIdx)
+                if needsWidthConstraint {
+                    card.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
+                }
+            }
+        }
+
+        orderedUUIDs = incomingUUIDs
+        emptyStateView.isHidden = !visibleDisplays.isEmpty
+        scrollView.isHidden = visibleDisplays.isEmpty
+
+        notifyPreferredHeightChanged()
+    }
+
+    func cardView(forDisplayUUID uuid: String) -> DisplayCardView? {
+        cardsByUUID[uuid]
+    }
+
+    func refreshAllCards() {
+        for card in cardsByUUID.values {
+            card.syncUI(from: card.display)
+        }
+        notifyPreferredHeightChanged()
+    }
+
+    func preferredPanelHeight() -> CGFloat {
+        view.layoutSubtreeIfNeeded()
+        if orderedUUIDs.isEmpty {
+            return headerHeight + 132
+        }
+        let stackSize = cardsStack.fittingSize
+        return headerHeight + stackSize.height + verticalPadding + 4
+    }
+
+    private func buildGlassContainer(in root: NSView) {
+        visualEffectView.material = .popover
+        visualEffectView.blendingMode = .behindWindow
+        visualEffectView.state = .active
+        visualEffectView.wantsLayer = true
+        visualEffectView.layer?.cornerRadius = 16
+        visualEffectView.layer?.cornerCurve = .continuous
+        visualEffectView.layer?.borderWidth = 1.0
+        visualEffectView.layer?.masksToBounds = true
+        visualEffectView.translatesAutoresizingMaskIntoConstraints = false
+
+        root.addSubview(visualEffectView)
+        NSLayoutConstraint.activate([
+            visualEffectView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            visualEffectView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            visualEffectView.topAnchor.constraint(equalTo: root.topAnchor),
+            visualEffectView.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        ])
+    }
+
+    private func buildTopBar() {
+        headerView.translatesAutoresizingMaskIntoConstraints = false
+        visualEffectView.addSubview(headerView)
+
+        let brandIcon = NSImageView()
+        let iconConfig = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
+        let img = NSImage(systemSymbolName: "display.2", accessibilityDescription: "Temoto")?
+            .withSymbolConfiguration(iconConfig)
+        img?.isTemplate = true
+        brandIcon.image = img
+        brandIcon.contentTintColor = .controlAccentColor
+        brandIcon.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleLabel = NSTextField(labelWithString: "Temoto")
+        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.textColor = .labelColor
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        refreshButton.target = self
+        refreshButton.action = #selector(handleRefresh)
+
+        settingsButton.target = self
+        settingsButton.action = #selector(handleSettings)
+
+        quitButton.target = self
+        quitButton.action = #selector(handleQuit)
+
+        let leftStack = NSStackView(views: [brandIcon, titleLabel, countBadge])
+        leftStack.orientation = .horizontal
+        leftStack.alignment = .centerY
+        leftStack.spacing = 7
+        leftStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let rightStack = NSStackView(views: [refreshButton, settingsButton, quitButton])
+        rightStack.orientation = .horizontal
+        rightStack.alignment = .centerY
+        rightStack.spacing = 2
+        rightStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let topDivider = TemotoSeparatorView()
+
+        headerView.addSubview(leftStack)
+        headerView.addSubview(rightStack)
+        visualEffectView.addSubview(topDivider)
+
+        NSLayoutConstraint.activate([
+            headerView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            headerView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            headerView.topAnchor.constraint(equalTo: visualEffectView.topAnchor),
+            headerView.heightAnchor.constraint(equalToConstant: headerHeight),
+
+            leftStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 14),
+            leftStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -10),
+            rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+
+            topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: 12),
+            topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -12),
+            topDivider.topAnchor.constraint(equalTo: headerView.bottomAnchor)
+        ])
+    }
+
+    private func buildScrollableBody() {
+        let clipView = FlippedClipView()
+        clipView.drawsBackground = false
+
+        scrollView.contentView = clipView
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        documentContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        cardsStack.orientation = .vertical
+        cardsStack.alignment = .leading
+        cardsStack.spacing = 10
+        cardsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        documentContainer.addSubview(cardsStack)
+        scrollView.documentView = documentContainer
+        visualEffectView.addSubview(scrollView)
+
+        NSLayoutConstraint.activate([
+            scrollView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 1),
+            scrollView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+
+            documentContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
+            documentContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
+            documentContainer.topAnchor.constraint(equalTo: clipView.topAnchor),
+            documentContainer.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
+
+            cardsStack.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor, constant: 12),
+            cardsStack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -12),
+            cardsStack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: 10),
+            cardsStack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -10)
+        ])
+    }
+
+    private func buildEmptyState() {
+        emptyStateView.translatesAutoresizingMaskIntoConstraints = false
+        emptyStateView.isHidden = true
+
+        let icon = NSImageView()
+        let cfg = NSImage.SymbolConfiguration(pointSize: 26, weight: .light)
+        let img = NSImage(systemSymbolName: "display.trianglebadge.exclamationmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        icon.image = img
+        icon.contentTintColor = .tertiaryLabelColor
+
+        let label = NSTextField(labelWithString: "未检测到可用显示器")
+        label.font = .systemFont(ofSize: 12.5, weight: .medium)
+        label.textColor = .secondaryLabelColor
+
+        let rescan = TemotoActionPillButton(title: "重新扫描", symbolName: "arrow.clockwise")
+        rescan.onClick = { [weak self] in
+            self?.onRefreshRequested?()
+        }
+
+        let stack = NSStackView(views: [icon, label, rescan])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        emptyStateView.addSubview(stack)
+        visualEffectView.addSubview(emptyStateView)
+
+        NSLayoutConstraint.activate([
+            emptyStateView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            emptyStateView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            emptyStateView.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 1),
+            emptyStateView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+
+            stack.centerXAnchor.constraint(equalTo: emptyStateView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor)
+        ])
+    }
+
+    private func updateGlassBorder() {
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.view.temotoIsDarkAppearance
+            self.visualEffectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+        }
+    }
+
+    private func notifyPreferredHeightChanged() {
+        let height = preferredPanelHeight()
+        onPreferredHeightChanged?(height)
+    }
+
+    @objc private func handleRefresh() {
+        onRefreshRequested?()
+    }
+
+    @objc private func handleSettings() {
+        onSettingsRequested?()
+    }
+
+    @objc private func handleQuit() {
+        onQuitRequested?()
+    }
+}
+
+@MainActor
+private final class PanelAppearanceAwareRootView: NSView {
+    var onAppearanceChanged: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChanged?()
+    }
+}

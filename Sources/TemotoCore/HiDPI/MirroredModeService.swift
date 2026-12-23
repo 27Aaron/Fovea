@@ -11,6 +11,7 @@ public final class MirroredModeService {
         let virtualDisplay: CGVirtualDisplay
         var declaredLogicalStops: Set<LogicalResolution>
         let refreshRate: Double
+        let preMirrorPhysicalFrame: DisplayFrame?
     }
 
     private var active: [CGDirectDisplayID: ActiveMirrorSession] = [:]
@@ -171,6 +172,11 @@ public final class MirroredModeService {
 
         if var session = active[physicalID] {
             let vdID = session.virtualDisplay.displayID
+            let preResizeFrames = DisplayArrangementMath.captureActiveFrames()
+            let replacingID: CGDirectDisplayID = preResizeFrames.contains(where: { $0.id == vdID })
+                ? vdID
+                : physicalID
+
             if !session.declaredLogicalStops.contains(wanted) {
                 var updatedStops = session.declaredLogicalStops
                 updatedStops.insert(wanted)
@@ -194,18 +200,35 @@ public final class MirroredModeService {
                 return false
             }
 
+            let origins = DisplayArrangementMath.computeOriginsForReplacement(
+                replacing: replacingID,
+                with: vdID,
+                newSize: (width: Int32(width), height: Int32(height)),
+                currentFrames: preResizeFrames
+            )
+
             if CGDisplayMirrorsDisplay(physicalID) != vdID {
-                guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID) else {
+                guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID, origins: origins) else {
                     TemotoLog.virtualDisplay.error("Failed to re-arm mirror virtual \(vdID, privacy: .public) -> physical \(physicalID, privacy: .public)")
                     return false
                 }
+            } else if !origins.isEmpty {
+                _ = await MirrorService.shared.applyOrigins(origins)
             }
 
+            await verifyAndReapplyOriginsIfNeeded(origins)
             finishApply(display: display, width: width, height: height, refreshRate: session.refreshRate)
             return true
         }
 
-        guard let session = await createMirrorSession(for: display, mustInclude: wanted) else {
+        let preMirrorFrames = DisplayArrangementMath.captureActiveFrames()
+        let preMirrorPhysicalFrame = preMirrorFrames.first(where: { $0.id == physicalID })
+
+        guard let session = await createMirrorSession(
+            for: display,
+            mustInclude: wanted,
+            preMirrorPhysicalFrame: preMirrorPhysicalFrame
+        ) else {
             return false
         }
 
@@ -219,12 +242,20 @@ public final class MirroredModeService {
             return false
         }
 
-        guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID) else {
+        let origins = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: physicalID,
+            with: vdID,
+            newSize: (width: Int32(width), height: Int32(height)),
+            currentFrames: preMirrorFrames
+        )
+
+        guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID, origins: origins) else {
             TemotoLog.virtualDisplay.error("enableMirror failed (virtual \(vdID, privacy: .public) -> physical \(physicalID, privacy: .public))")
             await restore(physicalID: physicalID)
             return false
         }
 
+        await verifyAndReapplyOriginsIfNeeded(origins)
         TemotoLog.virtualDisplay.info("Mirrored physical \(physicalID, privacy: .public) onto HiDPI virtual \(vdID, privacy: .public) at \(width, privacy: .public)x\(height, privacy: .public)")
         finishApply(display: display, width: width, height: height, refreshRate: session.refreshRate)
         return true
@@ -250,9 +281,28 @@ public final class MirroredModeService {
 
         TemotoLog.virtualDisplay.info("Restoring physical \(physicalID, privacy: .public): unmirroring and destroying virtual \(vdID, privacy: .public)")
 
+        let preUnmirrorFrames = DisplayArrangementMath.captureActiveFrames()
         let isStillMirrored = CGDisplayMirrorsDisplay(physicalID) == vdID
         if isStillMirrored {
-            guard await MirrorService.shared.disableMirror(displayID: physicalID) else {
+            let estimatedSize: (width: Int32, height: Int32)? = {
+                if let pre = session.preMirrorPhysicalFrame, pre.width > 0, pre.height > 0 {
+                    return (pre.width, pre.height)
+                }
+                if let mode = CGDisplayCopyDisplayMode(physicalID), mode.width > 0, mode.height > 0 {
+                    return (Int32(mode.width), Int32(mode.height))
+                }
+                return nil
+            }()
+            let unmirrorOrigins: [(id: CGDirectDisplayID, x: Int32, y: Int32)] = estimatedSize.map { size in
+                DisplayArrangementMath.computeOriginsForReplacement(
+                    replacing: vdID,
+                    with: physicalID,
+                    newSize: size,
+                    currentFrames: preUnmirrorFrames
+                )
+            } ?? []
+
+            guard await MirrorService.shared.disableMirror(displayID: physicalID, origins: unmirrorOrigins) else {
                 TemotoLog.virtualDisplay.error("Failed to unmirror physical \(physicalID, privacy: .public); retaining virtual \(vdID, privacy: .public)")
                 return false
             }
@@ -261,6 +311,21 @@ public final class MirroredModeService {
         active.removeValue(forKey: physicalID)
         activePhysicalIDs.remove(physicalID)
         await waitForDisplayOffline(vdID)
+
+        if isStillMirrored, preUnmirrorFrames.contains(where: { $0.id == vdID }) {
+            let liveBounds = CGDisplayBounds(physicalID)
+            let actualW = Int32(liveBounds.size.width.rounded())
+            let actualH = Int32(liveBounds.size.height.rounded())
+            if actualW > 0, actualH > 0 {
+                let finalOrigins = DisplayArrangementMath.computeOriginsForReplacement(
+                    replacing: vdID,
+                    with: physicalID,
+                    newSize: (width: actualW, height: actualH),
+                    currentFrames: preUnmirrorFrames
+                )
+                await verifyAndReapplyOriginsIfNeeded(finalOrigins, persistence: .permanently)
+            }
+        }
         return true
     }
 
@@ -326,7 +391,8 @@ public final class MirroredModeService {
 
     private func createMirrorSession(
         for display: DisplayInfo,
-        mustInclude: LogicalResolution
+        mustInclude: LogicalResolution,
+        preMirrorPhysicalFrame: DisplayFrame?
     ) async -> ActiveMirrorSession? {
         let nativeW = display.nativeWidth > 0 ? display.nativeWidth : (display.currentMode?.pixelWidth ?? mustInclude.width)
         let nativeH = display.nativeHeight > 0 ? display.nativeHeight : (display.currentMode?.pixelHeight ?? mustInclude.height)
@@ -387,8 +453,33 @@ public final class MirroredModeService {
         return ActiveMirrorSession(
             virtualDisplay: vd,
             declaredLogicalStops: Set(logicalStops),
-            refreshRate: rate
+            refreshRate: rate,
+            preMirrorPhysicalFrame: preMirrorPhysicalFrame
         )
+    }
+
+    private func verifyAndReapplyOriginsIfNeeded(
+        _ origins: [(id: CGDirectDisplayID, x: Int32, y: Int32)],
+        persistence: CGConfigureOption = .forSession
+    ) async {
+        guard !origins.isEmpty else { return }
+        let allAligned: () -> Bool = {
+            origins.allSatisfy { entry in
+                let bounds = CGDisplayBounds(entry.id)
+                let dx = abs(Int32(bounds.origin.x.rounded()) - entry.x)
+                let dy = abs(Int32(bounds.origin.y.rounded()) - entry.y)
+                return dx <= 2 && dy <= 2
+            }
+        }
+        if !allAligned() {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            _ = await MirrorService.shared.applyOrigins(origins, persistence: persistence)
+            return
+        }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        if !allAligned() {
+            _ = await MirrorService.shared.applyOrigins(origins, persistence: persistence)
+        }
     }
 
     /// Declares both 2x backing and 1x logical modes per stop; WindowServer requires the pair to apply HiDPI modes.

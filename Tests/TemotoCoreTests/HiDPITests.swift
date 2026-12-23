@@ -668,6 +668,95 @@ final class HiDPITests: XCTestCase {
         ])
     }
 
+    func testArrangementSecondaryLeftOfMainPreservesEdgeAndAlignments() {
+        let main = DisplayFrame(id: 1, originX: 0, originY: 0, width: 2560, height: 1440)
+
+        let leftTop = DisplayFrame(id: 2, originX: -1920, originY: 0, width: 1920, height: 804)
+        let originsTop = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 2, with: 99, newSize: (2560, 1072), currentFrames: [main, leftTop]
+        )
+        XCTAssertEqual(originFor(99, in: originsTop)?.x, -2560)
+        XCTAssertEqual(originFor(99, in: originsTop)?.y, 0)
+        XCTAssertEqual(originFor(1, in: originsTop)?.x, 0)
+        XCTAssertEqual(originFor(1, in: originsTop)?.y, 0)
+
+        let leftBottom = DisplayFrame(id: 2, originX: -1920, originY: 636, width: 1920, height: 804)
+        let originsBottom = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 2, with: 99, newSize: (2560, 1072), currentFrames: [main, leftBottom]
+        )
+        XCTAssertEqual(originFor(99, in: originsBottom)?.x, -2560)
+        XCTAssertEqual(originFor(99, in: originsBottom)?.y, 368)
+
+        let leftCentered = DisplayFrame(id: 2, originX: -1920, originY: 318, width: 1920, height: 804)
+        let originsCentered = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 2, with: 99, newSize: (2560, 1072), currentFrames: [main, leftCentered]
+        )
+        XCTAssertEqual(originFor(99, in: originsCentered)?.x, -2560)
+        XCTAssertEqual(originFor(99, in: originsCentered)?.y, 184)
+    }
+
+    func testArrangementSecondaryRightAboveAndBelowMain() {
+        let main = DisplayFrame(id: 1, originX: 0, originY: 0, width: 2560, height: 1440)
+
+        let rightBottom = DisplayFrame(id: 2, originX: 2560, originY: 636, width: 1920, height: 804)
+        let originsRight = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 2, with: 99, newSize: (2560, 1072), currentFrames: [main, rightBottom]
+        )
+        XCTAssertEqual(originFor(99, in: originsRight)?.x, 2560)
+        XCTAssertEqual(originFor(99, in: originsRight)?.y, 368)
+
+        let aboveCentered = DisplayFrame(id: 2, originX: 320, originY: -804, width: 1920, height: 804)
+        let originsAbove = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 2, with: 99, newSize: (2560, 1072), currentFrames: [main, aboveCentered]
+        )
+        XCTAssertEqual(originFor(99, in: originsAbove)?.x, 0)
+        XCTAssertEqual(originFor(99, in: originsAbove)?.y, -1072)
+
+        let belowRightAligned = DisplayFrame(id: 2, originX: 640, originY: 1440, width: 1920, height: 804)
+        let originsBelow = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 2, with: 99, newSize: (1600, 900), currentFrames: [main, belowRightAligned]
+        )
+        XCTAssertEqual(originFor(99, in: originsBelow)?.x, 960)
+        XCTAssertEqual(originFor(99, in: originsBelow)?.y, 1440)
+    }
+
+    func testArrangementMainDisplayReplacementShiftsNeighborsCleanly() {
+        let main = DisplayFrame(id: 1, originX: 0, originY: 0, width: 1920, height: 804)
+        let right = DisplayFrame(id: 2, originX: 1920, originY: -636, width: 2560, height: 1440)
+        let below = DisplayFrame(id: 3, originX: 0, originY: 804, width: 1920, height: 1080)
+
+        let origins = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 1, with: 99, newSize: (2560, 1072), currentFrames: [main, right, below]
+        )
+
+        XCTAssertEqual(originFor(99, in: origins)?.x, 0)
+        XCTAssertEqual(originFor(99, in: origins)?.y, 0)
+        XCTAssertEqual(originFor(2, in: origins)?.x, 2560)
+        XCTAssertEqual(originFor(2, in: origins)?.y, -368)
+        XCTAssertEqual(originFor(3, in: origins)?.x, 0)
+        XCTAssertEqual(originFor(3, in: origins)?.y, 1072)
+    }
+
+    func testArrangementUnmirrorRestorePreservesVirtualPositionBackToPhysical() {
+        let main = DisplayFrame(id: 1, originX: 0, originY: 0, width: 2560, height: 1440)
+        let virtualMirror = DisplayFrame(id: 99, originX: -2560, originY: 368, width: 2560, height: 1072)
+
+        let origins = DisplayArrangementMath.computeOriginsForReplacement(
+            replacing: 99, with: 2, newSize: (1920, 804), currentFrames: [main, virtualMirror]
+        )
+        XCTAssertEqual(originFor(2, in: origins)?.x, -1920)
+        XCTAssertEqual(originFor(2, in: origins)?.y, 636)
+        XCTAssertEqual(originFor(1, in: origins)?.x, 0)
+        XCTAssertEqual(originFor(1, in: origins)?.y, 0)
+    }
+
+    private func originFor(
+        _ id: CGDirectDisplayID,
+        in origins: [(id: CGDirectDisplayID, x: Int32, y: Int32)]
+    ) -> (x: Int32, y: Int32)? {
+        origins.first(where: { $0.id == id }).map { ($0.x, $0.y) }
+    }
+
     @MainActor
     func testColorModeProtectionAndDitheringSettingsPersistence() throws {
         let suiteName = "com.temoto.tests.colormode.\(UUID().uuidString)"

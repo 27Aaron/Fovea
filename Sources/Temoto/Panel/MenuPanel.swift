@@ -78,6 +78,7 @@ final class MenuPanel: NSPanel {
         alphaValue = 0
 
         makeKeyAndOrderFront(nil)
+        makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: false)
 
         NSAnimationContext.runAnimationGroup { ctx in

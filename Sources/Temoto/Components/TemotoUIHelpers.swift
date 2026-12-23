@@ -18,6 +18,39 @@ final class FlippedStackContainerView: NSView {
 }
 
 @MainActor
+final class TemotoOverlayScrollView: NSScrollView {
+    var onDidTile: (() -> Void)?
+    private var isEnforcingOverlay = false
+
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        super.scrollerStyle = .overlay
+        autohidesScrollers = true
+        verticalScroller?.controlSize = .mini
+    }
+
+    override func tile() {
+        guard !isEnforcingOverlay else {
+            super.tile()
+            return
+        }
+        isEnforcingOverlay = true
+        if super.scrollerStyle != .overlay {
+            super.scrollerStyle = .overlay
+        }
+        super.tile()
+        verticalScroller?.controlSize = .mini
+        isEnforcingOverlay = false
+        onDidTile?()
+    }
+}
+
+@MainActor
 final class TemotoCardContainerView: NSView {
     var cornerRadius: CGFloat = TemotoGestalt.cardRadius {
         didSet { layer?.cornerRadius = cornerRadius }
@@ -229,9 +262,13 @@ final class TemotoBadgeView: NSView {
 }
 
 @MainActor
-final class TemotoIconButton: NSButton {
+final class TemotoIconButton: NSControl {
+    var onClick: (() -> Void)?
+
+    private let iconView = NSImageView()
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false
+    private var isPressed = false
     private let dimension: CGFloat
 
     var isActiveState: Bool = false {
@@ -249,22 +286,29 @@ final class TemotoIconButton: NSButton {
         self.dimension = dimension
         super.init(frame: NSRect(x: 0, y: 0, width: dimension, height: dimension))
         translatesAutoresizingMaskIntoConstraints = false
-        isBordered = false
-        bezelStyle = .regularSquare
-        imagePosition = .imageOnly
-        focusRingType = .none
         wantsLayer = true
-        layer?.cornerRadius = dimension / 2
+        layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
 
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+
         setSymbol(symbolName, pointSize: pointSize, weight: weight)
+        setAccessibilityRole(.button)
         setAccessibilityLabel(accessibilityLabel)
         self.toolTip = tooltip ?? accessibilityLabel
 
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: dimension),
-            heightAnchor.constraint(equalToConstant: dimension)
+            heightAnchor.constraint(equalToConstant: dimension),
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
         updateAppearance()
     }
 
@@ -273,10 +317,34 @@ final class TemotoIconButton: NSButton {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: dimension, height: dimension)
+    }
+
     func setSymbol(_ name: String, pointSize: CGFloat = 12.5, weight: NSFont.Weight = .medium) {
         let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-        image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
-        image?.isTemplate = true
+        let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        img?.isTemplate = true
+        iconView.image = img
+    }
+
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
     }
 
     override func updateTrackingAreas() {
@@ -295,24 +363,39 @@ final class TemotoIconButton: NSButton {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
+        guard isEnabled else { return }
         isHovered = true
         updateAppearance()
     }
 
     override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
         isHovered = false
+        isPressed = false
         updateAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isPressed = true
+        updateAppearance()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isEnabled else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        updateAppearance()
+        if inside {
+            onClick?()
+            if let action {
+                sendAction(action, to: target)
+            }
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateAppearance()
-    }
-
-    override var isHighlighted: Bool {
-        didSet { updateAppearance() }
     }
 
     override var isEnabled: Bool {
@@ -326,17 +409,21 @@ final class TemotoIconButton: NSButton {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
             if self.isActiveState {
-                self.contentTintColor = .white
+                self.iconView.contentTintColor = .white
                 self.layer?.backgroundColor = NSColor.controlAccentColor
-                    .withAlphaComponent(self.isHighlighted ? 0.85 : (self.isHovered ? 0.95 : 0.88))
+                    .withAlphaComponent(self.isPressed ? 0.85 : (self.isHovered ? 0.95 : 0.88))
                     .cgColor
             } else {
-                self.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor
+                if isDark {
+                    self.iconView.contentTintColor = NSColor.white.withAlphaComponent(self.isHovered ? 0.94 : 0.70)
+                } else {
+                    self.iconView.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor
+                }
                 let baseColor: NSColor = isDark ? .white : .black
-                if self.isHighlighted {
+                if self.isPressed {
                     self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.20 : 0.14).cgColor
                 } else if self.isHovered {
-                    self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.13 : 0.08).cgColor
+                    self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.12 : 0.08).cgColor
                 } else {
                     self.layer?.backgroundColor = NSColor.clear.cgColor
                 }

@@ -42,6 +42,15 @@ final class DisplayCardView: NSView {
         weight: .medium,
         dimension: TemotoGestalt.iconButtonSize
     )
+    private let collapseButton = TemotoIconButton(
+        symbolName: "chevron.down",
+        accessibilityLabel: "折叠显示设置",
+        tooltip: "折叠/展开显示设置",
+        pointSize: 11,
+        weight: .semibold,
+        dimension: TemotoGestalt.iconButtonSize
+    )
+    private(set) var isCollapsed: Bool = false
 
     private let slidersGroup = NSStackView()
     private let brightnessSlider = TemotoPillSlider()
@@ -138,6 +147,16 @@ final class DisplayCardView: NSView {
         colorModeSection.setExpanded(expanded)
     }
 
+    func setCardCollapsed(_ collapsed: Bool) {
+        settings.setDisplayCardCollapsed(collapsed, for: display.displayUUID)
+        syncUI(from: display)
+    }
+
+    func resetInteractionStates() {
+        cardSettingsButton.resetInteractionState()
+        collapseButton.resetInteractionState()
+    }
+
     func showTransientMessage(_ message: String, isError: Bool = false) {
         statusHideWorkItem?.cancel()
         statusBannerLabel.stringValue = message
@@ -204,7 +223,7 @@ final class DisplayCardView: NSView {
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         subtitleLabel.font = TemotoTypography.cardSubtitle
-        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.textColor = TemotoColor.subtleSubtitle
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -220,10 +239,27 @@ final class DisplayCardView: NSView {
         titleColumn.spacing = TemotoGestalt.atomicGap
         titleColumn.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        let headerTapArea = NSStackView(views: [displayIconView, titleColumn])
+        headerTapArea.orientation = .horizontal
+        headerTapArea.alignment = .centerY
+        headerTapArea.spacing = TemotoGestalt.siblingGap
+        headerTapArea.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handleHeaderToggleCollapse))
+        headerTapArea.addGestureRecognizer(clickGesture)
+
         cardSettingsButton.target = self
         cardSettingsButton.action = #selector(handleOpenCardSettings)
 
-        let headerRow = NSStackView(views: [displayIconView, titleColumn, NSView(), cardSettingsButton])
+        collapseButton.onClick = { [weak self] in
+            self?.toggleCollapsed()
+        }
+
+        let trailingActions = NSStackView(views: [cardSettingsButton, collapseButton])
+        trailingActions.orientation = .horizontal
+        trailingActions.alignment = .centerY
+        trailingActions.spacing = TemotoGestalt.atomicGap
+
+        let headerRow = NSStackView(views: [headerTapArea, NSView(), trailingActions])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = TemotoGestalt.siblingGap
@@ -408,7 +444,7 @@ final class DisplayCardView: NSView {
     private func makeRowCaption(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = TemotoTypography.formLabel
-        label.textColor = .secondaryLabelColor
+        label.textColor = TemotoColor.formLabel
         label.translatesAutoresizingMaskIntoConstraints = false
         label.widthAnchor.constraint(equalToConstant: TemotoGestalt.formLabelWidth).isActive = true
         label.setContentHuggingPriority(.required, for: .horizontal)
@@ -488,16 +524,29 @@ final class DisplayCardView: NSView {
         }
 
         let hasConfigGroup = shouldShowInputs || hasModes || showHiDPIStrip
-        configDivider.isHidden = !hasConfigGroup
-        configGroup.isHidden = !hasConfigGroup
+        let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
+        let hasCollapsibleDetails = hasConfigGroup || hasColorSection
+
+        isCollapsed = hasCollapsibleDetails && settings.isDisplayCardCollapsed(for: info.displayUUID)
+        collapseButton.isHidden = !hasCollapsibleDetails
+        collapseButton.setSymbol(
+            isCollapsed ? "chevron.right" : "chevron.down",
+            pointSize: 11,
+            weight: .semibold
+        )
+        collapseButton.setAccessibilityLabel(isCollapsed ? "展开显示设置" : "折叠显示设置")
+
+        let showConfig = !isCollapsed && hasConfigGroup
+        configDivider.isHidden = !showConfig
+        configGroup.isHidden = !showConfig
         mainStack.setCustomSpacing(
-            hasConfigGroup ? TemotoGestalt.siblingGap : TemotoGestalt.groupGap,
+            showConfig ? TemotoGestalt.siblingGap : TemotoGestalt.groupGap,
             after: slidersGroup
         )
 
-        let showColorMode = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
+        let showColorMode = !isCollapsed && hasColorSection
         colorModeSection.isHidden = !showColorMode
-        if showColorMode {
+        if hasColorSection {
             colorModeSection.update(from: info)
         }
 
@@ -508,15 +557,16 @@ final class DisplayCardView: NSView {
 
     private func visibilitySignature() -> Int {
         var mask = 0
-        if !volumeRowStack.isHidden { mask |= 1 << 0 }
-        if !configGroup.isHidden { mask |= 1 << 1 }
-        if !inputRowStack.isHidden { mask |= 1 << 2 }
-        if !resolutionRowStack.isHidden { mask |= 1 << 3 }
-        if !refreshPopUp.isHidden { mask |= 1 << 4 }
-        if !hidpiActionRow.isHidden { mask |= 1 << 5 }
-        if !colorModeSection.isHidden { mask |= 1 << 6 }
-        if colorModeSection.isExpanded { mask |= 1 << 7 }
-        if !statusBannerContainer.isHidden { mask |= 1 << 8 }
+        if isCollapsed { mask |= 1 << 0 }
+        if !volumeRowStack.isHidden { mask |= 1 << 1 }
+        if !configGroup.isHidden { mask |= 1 << 2 }
+        if !inputRowStack.isHidden { mask |= 1 << 3 }
+        if !resolutionRowStack.isHidden { mask |= 1 << 4 }
+        if !refreshPopUp.isHidden { mask |= 1 << 5 }
+        if !hidpiActionRow.isHidden { mask |= 1 << 6 }
+        if !colorModeSection.isHidden { mask |= 1 << 7 }
+        if colorModeSection.isExpanded { mask |= 1 << 8 }
+        if !statusBannerContainer.isHidden { mask |= 1 << 9 }
         return mask
     }
 
@@ -745,15 +795,8 @@ final class DisplayCardView: NSView {
     }
 
     private func compactRefreshLabel(for mode: DisplayMode) -> String {
-        guard mode.refreshRate > 0 else { return "默认" }
-        let rounded = mode.refreshRate.rounded()
-        let numberText = abs(mode.refreshRate - rounded) < 0.05
-            ? "\(Int(rounded))"
-            : String(format: "%.2f", mode.refreshRate)
-        if mode.isVariableRefresh {
-            return "可变 \(numberText)Hz"
-        }
-        return "\(numberText) Hz"
+        let label = mode.compactRefreshLabel
+        return label.isEmpty ? "默认" : label
     }
 
     private func syncHiDPIActionButtons(from info: DisplayInfo) {
@@ -816,6 +859,16 @@ final class DisplayCardView: NSView {
 
     @objc private func handleOpenCardSettings() {
         actions.onOpenDisplaySettings(display)
+    }
+
+    @objc private func handleHeaderToggleCollapse() {
+        toggleCollapsed()
+    }
+
+    private func toggleCollapsed() {
+        guard !collapseButton.isHidden else { return }
+        settings.setDisplayCardCollapsed(!isCollapsed, for: display.displayUUID)
+        syncUI(from: display)
     }
 
     private func handleInputSourcePicked(tag idx: Int) {

@@ -27,6 +27,7 @@ public final class AppSettings {
         static let savedColorModes = "temoto.perDisplay.savedColorModes"
         static let colorModeProtectionDisabledUUIDs = "temoto.perDisplay.colorModeProtectionDisabledUUIDs"
         static let gpuDitheringDisabledUUIDs = "temoto.perDisplay.gpuDitheringDisabledUUIDs"
+        static let collapsedDisplayCardUUIDs = "temoto.perDisplay.collapsedDisplayCardUUIDs"
     }
 
     public init(defaults: UserDefaults = .standard, notificationCenter: NotificationCenter = .default) {
@@ -224,6 +225,14 @@ public final class AppSettings {
 
     public func setGPUDitheringDisabled(_ disabled: Bool, for uuid: String) {
         updateStringSet(forKey: Keys.gpuDitheringDisabledUUIDs, uuid: uuid, included: disabled)
+    }
+
+    public func isDisplayCardCollapsed(for uuid: String) -> Bool {
+        stringSet(forKey: Keys.collapsedDisplayCardUUIDs).contains(uuid)
+    }
+
+    public func setDisplayCardCollapsed(_ collapsed: Bool, for uuid: String) {
+        updateStringSet(forKey: Keys.collapsedDisplayCardUUIDs, uuid: uuid, included: collapsed)
     }
 
     private func stringSet(forKey key: String) -> Set<String> {

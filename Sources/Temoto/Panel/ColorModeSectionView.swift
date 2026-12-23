@@ -19,6 +19,8 @@ final class ColorModeSectionView: NSView {
     private let headerControl = ColorModeDisclosureHeaderView()
     private let bodyContainer = ColorModeBodyContainerView()
     private let bodyStack = NSStackView()
+    private let inlineDitheringContainer = ColorModeInlineSurfaceView()
+    private let inlineDitheringSwitch = NSSwitch()
 
     private let modesStack = NSStackView()
     private let otherRefreshRow = NSStackView()
@@ -88,9 +90,13 @@ final class ColorModeSectionView: NSView {
         buildModesBlock()
         buildProtectionBlock()
         buildDitheringBlock()
+        buildInlineDitheringRow()
 
         outerStack.addArrangedSubview(bodyContainer)
         bodyContainer.widthAnchor.constraint(equalTo: outerStack.widthAnchor).isActive = true
+
+        outerStack.addArrangedSubview(inlineDitheringContainer)
+        inlineDitheringContainer.widthAnchor.constraint(equalTo: outerStack.widthAnchor).isActive = true
     }
 
     private func buildModesBlock() {
@@ -235,6 +241,48 @@ final class ColorModeSectionView: NSView {
         ditheringNoteContainer.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
     }
 
+    private func buildInlineDitheringRow() {
+        inlineDitheringContainer.translatesAutoresizingMaskIntoConstraints = false
+        inlineDitheringContainer.isHidden = true
+
+        let icon = NSImageView()
+        let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+        let img = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)?
+            .withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        icon.image = img
+        icon.contentTintColor = .secondaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 15),
+            icon.heightAnchor.constraint(equalToConstant: 15)
+        ])
+
+        let titleLabel = NSTextField(labelWithString: "GPU 抖色")
+        titleLabel.font = TemotoTypography.control
+        titleLabel.textColor = .labelColor
+        titleLabel.toolTip = "控制 Apple Silicon 显示控制器的帧缓冲色彩抖动（Dithering）"
+
+        inlineDitheringSwitch.controlSize = .mini
+        inlineDitheringSwitch.target = self
+        inlineDitheringSwitch.action = #selector(handleDitheringSwitchChanged(_:))
+        inlineDitheringSwitch.setAccessibilityLabel("GPU 抖色")
+
+        let row = NSStackView(views: [icon, titleLabel, NSView(), inlineDitheringSwitch])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = TemotoGestalt.siblingGap
+        row.translatesAutoresizingMaskIntoConstraints = false
+        inlineDitheringContainer.addSubview(row)
+
+        NSLayoutConstraint.activate([
+            inlineDitheringContainer.heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            row.leadingAnchor.constraint(equalTo: inlineDitheringContainer.leadingAnchor, constant: TemotoSpace.x2),
+            row.trailingAnchor.constraint(equalTo: inlineDitheringContainer.trailingAnchor, constant: -TemotoSpace.x2),
+            row.centerYAnchor.constraint(equalTo: inlineDitheringContainer.centerYAnchor)
+        ])
+    }
+
     func update(from info: DisplayInfo) {
         isUpdatingControls = true
         defer { isUpdatingControls = false }
@@ -244,36 +292,38 @@ final class ColorModeSectionView: NSView {
         let dithering = info.gpuDitheringEnabled
 
         let oldSignature = layoutSignature()
-
-        let summaryText: String
-        let summaryStyle: TemotoBadgeView.Style
-        if let snapshot {
-            summaryText = snapshot.current.compactSummary
-            summaryStyle = snapshot.current.isHDR ? .teal : .neutral
-        } else if let dithering {
-            summaryText = dithering ? "抖色开启" : "抖色关闭"
-            summaryStyle = .neutral
-        } else {
-            summaryText = ""
-            summaryStyle = .neutral
-        }
-        let protectionEnabled = info.isColorModeProtected
-        let hasSavedOverride = (settings.savedColorMode(for: info.displayUUID) != nil)
-        let isActivelyGuarding = protectionEnabled && hasSavedOverride
-
-        headerControl.update(
-            summary: summaryText,
-            summaryStyle: summaryStyle,
-            isProtected: isActivelyGuarding,
-            isExpanded: isExpanded
-        )
-
         let hasSnapshot = (snapshot != nil)
-        modesStack.isHidden = !hasSnapshot
-        protectionSeparator.isHidden = !hasSnapshot
-        protectionRow.isHidden = !hasSnapshot
+        let hasDithering = (dithering != nil)
+        let isInlineDitheringOnly = !hasSnapshot && hasDithering
 
-        if let snapshot {
+        if isInlineDitheringOnly {
+            headerControl.isHidden = true
+            bodyContainer.isHidden = true
+            inlineDitheringContainer.isHidden = false
+            inlineDitheringSwitch.state = (dithering == true) ? .on : .off
+            lastRenderedSnapshot = nil
+        } else if hasSnapshot, let snapshot {
+            inlineDitheringContainer.isHidden = true
+            headerControl.isHidden = false
+            bodyContainer.isHidden = !isExpanded
+
+            let summaryText = snapshot.current.compactSummary
+            let summaryStyle: TemotoBadgeView.Style = snapshot.current.isHDR ? .teal : .neutral
+            let protectionEnabled = info.isColorModeProtected
+            let hasSavedOverride = (settings.savedColorMode(for: info.displayUUID) != nil)
+            let isActivelyGuarding = protectionEnabled && hasSavedOverride
+
+            headerControl.update(
+                summary: summaryText,
+                summaryStyle: summaryStyle,
+                isProtected: isActivelyGuarding,
+                isExpanded: isExpanded
+            )
+
+            modesStack.isHidden = false
+            protectionSeparator.isHidden = false
+            protectionRow.isHidden = false
+
             if lastRenderedSnapshot != snapshot {
                 rebuildModeRows(from: snapshot)
                 lastRenderedSnapshot = snapshot
@@ -307,23 +357,24 @@ final class ColorModeSectionView: NSView {
             shieldImg?.isTemplate = true
             protectionIconView.image = shieldImg
             protectionIconView.contentTintColor = shieldTint
+
+            ditheringSeparator.isHidden = !hasDithering
+            ditheringRow.isHidden = !hasDithering
+            if let dithering {
+                ditheringSwitch.state = dithering ? .on : .off
+                let is8Bit = (snapshot.current.bitDepth == 8)
+                ditheringNoteContainer.isHidden = !is8Bit
+            } else {
+                ditheringNoteContainer.isHidden = true
+            }
         } else {
+            headerControl.isHidden = true
+            bodyContainer.isHidden = true
+            inlineDitheringContainer.isHidden = true
             lastRenderedSnapshot = nil
-            otherRefreshRow.isHidden = true
         }
 
-        let hasDithering = (dithering != nil)
-        ditheringSeparator.isHidden = !(hasSnapshot && hasDithering)
-        ditheringRow.isHidden = !hasDithering
-        if let dithering {
-            ditheringSwitch.state = dithering ? .on : .off
-            let is8Bit = (snapshot?.current.bitDepth == 8)
-            ditheringNoteContainer.isHidden = !is8Bit
-        } else {
-            ditheringNoteContainer.isHidden = true
-        }
-
-        if isExpanded && layoutSignature() != oldSignature {
+        if layoutSignature() != oldSignature {
             onLayoutHeightChanged?()
         }
     }
@@ -331,7 +382,9 @@ final class ColorModeSectionView: NSView {
     func setExpanded(_ expanded: Bool) {
         guard isExpanded != expanded else { return }
         isExpanded = expanded
-        bodyContainer.isHidden = !expanded
+        if !headerControl.isHidden {
+            bodyContainer.isHidden = !expanded
+        }
         headerControl.setExpanded(expanded)
         onLayoutHeightChanged?()
     }
@@ -365,6 +418,9 @@ final class ColorModeSectionView: NSView {
 
     private func layoutSignature() -> Int {
         var sig = isExpanded ? 1 : 0
+        sig = sig * 31 + (headerControl.isHidden ? 0 : 1)
+        sig = sig * 31 + (bodyContainer.isHidden ? 0 : 1)
+        sig = sig * 31 + (inlineDitheringContainer.isHidden ? 0 : 1)
         sig = sig * 31 + modesStack.arrangedSubviews.count
         sig = sig * 31 + (otherRefreshRow.isHidden ? 0 : 1)
         sig = sig * 31 + (protectionRow.isHidden ? 0 : 1)
@@ -566,6 +622,37 @@ private final class ColorModeDisclosureHeaderView: NSControl {
                     ? (isDark ? 0.15 : 0.11)
                     : (isDark ? 0.09 : 0.07)
             ).cgColor
+        }
+    }
+}
+
+@MainActor
+private final class ColorModeInlineSurfaceView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = TemotoGestalt.controlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1.0
+        updateColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.temotoIsDarkAppearance
+            let base: NSColor = isDark ? .white : .black
+            self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.05 : 0.032).cgColor
+            self.layer?.borderColor = base.withAlphaComponent(isDark ? 0.09 : 0.07).cgColor
         }
     }
 }

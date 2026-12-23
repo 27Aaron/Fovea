@@ -244,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = MenuPanel(contentViewController: vc)
         panel.onDismiss = { [weak self] in
             self?.statusItem?.button?.highlight(false)
+            self?.panelViewController?.resetInteractiveStates()
         }
 
         panelViewController = vc
@@ -271,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DisplayManager.shared.refreshAllControls()
         probeCapabilitiesForExternalDisplaysIfNeeded()
 
+        vc.resetInteractiveStates()
         let height = vc.preferredPanelHeight()
         button.highlight(true)
         panel.showAnchored(to: button, contentHeight: height)

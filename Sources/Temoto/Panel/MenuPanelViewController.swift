@@ -49,10 +49,12 @@ final class MenuPanelViewController: NSViewController {
         dimension: TemotoGestalt.iconButtonSize
     )
 
-    private let scrollView = NSScrollView()
+    private let scrollView = TemotoOverlayScrollView()
     private let documentContainer = FlippedStackContainerView()
     private let cardsStack = NSStackView()
+    private let bottomFadeView = TemotoBottomOverflowFadeView()
     private let emptyStateView = NSView()
+    private var scrollObservers: [NSObjectProtocol] = []
 
     // Keyed by display UUID to reuse card views across refreshes without interrupting slider drags.
     private var cardsByUUID: [String: DisplayCardView] = [:]
@@ -86,12 +88,31 @@ final class MenuPanelViewController: NSViewController {
         updateGlassBorder()
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        updateBottomOverflowFade()
+    }
+
     func tearDown() {
+        for token in scrollObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        scrollObservers.removeAll()
         for card in cardsByUUID.values {
             card.tearDown()
         }
         cardsByUUID.removeAll()
         orderedUUIDs.removeAll()
+    }
+
+    func resetInteractiveStates() {
+        alignButton.resetInteractionState()
+        refreshButton.resetInteractionState()
+        settingsButton.resetInteractionState()
+        quitButton.resetInteractionState()
+        for card in cardsByUUID.values {
+            card.resetInteractionStates()
+        }
     }
 
     func updateDisplays(_ displays: [DisplayInfo]) {
@@ -196,8 +217,13 @@ final class MenuPanelViewController: NSViewController {
             .withSymbolConfiguration(iconConfig)
         img?.isTemplate = true
         brandIcon.image = img
+        brandIcon.imageScaling = .scaleProportionallyDown
         brandIcon.contentTintColor = .controlAccentColor
         brandIcon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            brandIcon.widthAnchor.constraint(equalToConstant: TemotoSpace.x4),
+            brandIcon.heightAnchor.constraint(equalToConstant: TemotoSpace.x4)
+        ])
 
         let titleLabel = NSTextField(labelWithString: "Temoto")
         titleLabel.font = TemotoTypography.panelTitle
@@ -225,6 +251,7 @@ final class MenuPanelViewController: NSViewController {
         let rightStack = NSStackView(views: [alignButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
+        rightStack.distribution = .gravityAreas
         rightStack.spacing = TemotoGestalt.atomicGap
         rightStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -245,6 +272,7 @@ final class MenuPanelViewController: NSViewController {
 
             rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
+            rightStack.heightAnchor.constraint(equalToConstant: TemotoGestalt.iconButtonSize),
 
             topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: TemotoGestalt.panelPadding),
             topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
@@ -255,6 +283,8 @@ final class MenuPanelViewController: NSViewController {
     private func buildScrollableBody() {
         let clipView = FlippedClipView()
         clipView.drawsBackground = false
+        clipView.postsBoundsChangedNotifications = true
+        clipView.postsFrameChangedNotifications = true
 
         scrollView.contentView = clipView
         scrollView.drawsBackground = false
@@ -263,9 +293,14 @@ final class MenuPanelViewController: NSViewController {
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
+        scrollView.scrollerInsets = NSEdgeInsets(top: TemotoSpace.x1, left: 0, bottom: TemotoSpace.x1, right: 2)
+        scrollView.onDidTile = { [weak self] in
+            self?.updateBottomOverflowFade()
+        }
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         documentContainer.translatesAutoresizingMaskIntoConstraints = false
+        documentContainer.postsFrameChangedNotifications = true
 
         cardsStack.orientation = .vertical
         cardsStack.alignment = .leading
@@ -275,6 +310,10 @@ final class MenuPanelViewController: NSViewController {
         documentContainer.addSubview(cardsStack)
         scrollView.documentView = documentContainer
         visualEffectView.addSubview(scrollView)
+
+        bottomFadeView.translatesAutoresizingMaskIntoConstraints = false
+        bottomFadeView.isHidden = true
+        visualEffectView.addSubview(bottomFadeView)
 
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
@@ -290,8 +329,42 @@ final class MenuPanelViewController: NSViewController {
             cardsStack.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor, constant: TemotoGestalt.panelPadding),
             cardsStack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -TemotoGestalt.panelPadding),
             cardsStack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: TemotoGestalt.panelPadding),
-            cardsStack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -TemotoGestalt.panelPadding)
+            cardsStack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -TemotoGestalt.panelPadding),
+
+            bottomFadeView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            bottomFadeView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            bottomFadeView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+            bottomFadeView.heightAnchor.constraint(equalToConstant: TemotoSpace.x4)
         ])
+
+        let boundsToken = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: clipView,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateBottomOverflowFade()
+            }
+        }
+        let clipFrameToken = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: clipView,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateBottomOverflowFade()
+            }
+        }
+        let docFrameToken = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: documentContainer,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updateBottomOverflowFade()
+            }
+        }
+        scrollObservers = [boundsToken, clipFrameToken, docFrameToken]
     }
 
     private func buildEmptyState() {
@@ -346,6 +419,23 @@ final class MenuPanelViewController: NSViewController {
     private func notifyPreferredHeightChanged() {
         let height = preferredPanelHeight()
         onPreferredHeightChanged?(height)
+        updateBottomOverflowFade()
+    }
+
+    private func updateBottomOverflowFade() {
+        guard !scrollView.isHidden else {
+            bottomFadeView.isHidden = true
+            return
+        }
+        let visibleHeight = scrollView.contentView.bounds.height
+        guard visibleHeight > 0 else {
+            bottomFadeView.isHidden = true
+            return
+        }
+        let docHeight = documentContainer.bounds.height
+        let visibleBottom = scrollView.contentView.bounds.origin.y + visibleHeight
+        let hasOverflowBelow = (docHeight - visibleBottom) > 6
+        bottomFadeView.isHidden = !hasOverflowBelow
     }
 
     @objc private func handleAlign() {
@@ -372,5 +462,31 @@ private final class PanelAppearanceAwareRootView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         onAppearanceChanged?()
+    }
+}
+
+@MainActor
+private final class TemotoBottomOverflowFadeView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let isDark = temotoIsDarkAppearance
+        let edgeColor = isDark
+            ? NSColor.black.withAlphaComponent(0.32)
+            : NSColor.black.withAlphaComponent(0.09)
+        let gradient = NSGradient(starting: edgeColor, ending: .clear)
+        gradient?.draw(in: bounds, angle: 90)
+
+        let hairline = (isDark ? NSColor.white : NSColor.black)
+            .withAlphaComponent(isDark ? 0.08 : 0.06)
+        hairline.setFill()
+        NSRect(
+            x: TemotoGestalt.panelPadding,
+            y: 0,
+            width: max(0, bounds.width - TemotoGestalt.panelPadding * 2),
+            height: 0.5
+        ).fill()
     }
 }

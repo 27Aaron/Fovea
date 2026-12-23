@@ -95,6 +95,9 @@ final class ScaffoldTests: XCTestCase {
             isVariableRefresh: true
         )
         XCTAssertEqual(vrr.refreshLabel, "可变 (最高 144 Hz)")
+        XCTAssertEqual(vrr.compactRefreshLabel, "可变 144 Hz")
+        XCTAssertEqual(mode.compactRefreshLabel, "120 Hz")
+        XCTAssertEqual(fractional.compactRefreshLabel, "59.94 Hz")
 
         let stop = DisplayMode.virtualMirrorStop(width: 2560, height: 1440, refreshRate: 60)
         XCTAssertLessThan(stop.id, 0)
@@ -200,6 +203,43 @@ final class ScaffoldTests: XCTestCase {
         let saved = settings.savedVirtualMirrorSize(for: uuid)
         XCTAssertEqual(saved?.width, 2560)
         XCTAssertEqual(saved?.height, 1440)
+
+        XCTAssertFalse(settings.isDisplayCardCollapsed(for: uuid))
+        settings.setDisplayCardCollapsed(true, for: uuid)
+        XCTAssertTrue(settings.isDisplayCardCollapsed(for: uuid))
+        settings.setDisplayCardCollapsed(false, for: uuid)
+        XCTAssertFalse(settings.isDisplayCardCollapsed(for: uuid))
+    }
+
+    func testResolvedBuiltinAndExternalDisplayNames() {
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: "Color LCD", isBuiltin: true, isRetina: true, displayID: 1),
+            "内建视网膜显示屏"
+        )
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: "built-in display", isBuiltin: true, isRetina: true, displayID: 1),
+            "内建视网膜显示屏"
+        )
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: "", isBuiltin: true, isRetina: false, displayID: 1),
+            "内置显示屏"
+        )
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: "Color LCD", isBuiltin: true, isRetina: false, displayID: 1),
+            "内置显示屏"
+        )
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: "27G7S-PRO", isBuiltin: false, isRetina: true, displayID: 2),
+            "27G7S-PRO"
+        )
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: "Color LCD", isBuiltin: false, isRetina: true, displayID: 2),
+            "Color LCD"
+        )
+        XCTAssertEqual(
+            CGHelpers.resolvedDisplayName(rawName: nil, isBuiltin: false, isRetina: false, displayID: 3),
+            "外接显示器 #3"
+        )
     }
 
     func testRunWithTimeoutReturnsValueAndFallback() async {

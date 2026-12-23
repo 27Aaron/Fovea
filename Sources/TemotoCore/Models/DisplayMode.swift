@@ -42,18 +42,29 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
 
     /// Empty when `refreshRate <= 0`.
     public var refreshLabel: String {
-        guard refreshRate > 0 else { return "" }
-        let rounded = refreshRate.rounded()
-        let numberText: String
-        if abs(refreshRate - rounded) < 0.05 {
-            numberText = "\(Int(rounded))"
-        } else {
-            numberText = String(format: "%.2f", refreshRate)
-        }
+        guard let numberText = formattedRefreshNumber else { return "" }
         if isVariableRefresh {
             return "可变 (最高 \(numberText) Hz)"
         }
         return "\(numberText) Hz"
+    }
+
+    /// Empty when `refreshRate <= 0`.
+    public var compactRefreshLabel: String {
+        guard let numberText = formattedRefreshNumber else { return "" }
+        if isVariableRefresh {
+            return "可变 \(numberText) Hz"
+        }
+        return "\(numberText) Hz"
+    }
+
+    private var formattedRefreshNumber: String? {
+        guard refreshRate > 0 else { return nil }
+        let rounded = refreshRate.rounded()
+        if abs(refreshRate - rounded) < 0.05 {
+            return "\(Int(rounded))"
+        }
+        return String(format: "%.2f", refreshRate)
     }
 
     public var scaleFactor: Double {

@@ -53,3 +53,19 @@ enum TemotoTypography {
     static let settingTitle = NSFont.systemFont(ofSize: 12.5, weight: .medium)
     static let monoMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
 }
+
+enum TemotoColor {
+    static let formLabel = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor.white.withAlphaComponent(0.72)
+            : NSColor.black.withAlphaComponent(0.60)
+    }
+
+    static let subtleSubtitle = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor.white.withAlphaComponent(0.66)
+            : NSColor.black.withAlphaComponent(0.55)
+    }
+}

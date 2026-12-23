@@ -86,22 +86,56 @@ public enum CGHelpers {
     }
 
     public static func displayName(for displayID: CGDirectDisplayID) -> String {
+        var rawName: String?
         if let info = displayInfoDictionary(for: displayID),
-           let names = info[kDisplayProductName] as? [String: String] {
-            if let preferred = preferredLocalizedName(from: names), !preferred.isEmpty {
-                return preferred
-            }
-        }
-        if Thread.isMainThread {
+           let names = info[kDisplayProductName] as? [String: String],
+           let preferred = preferredLocalizedName(from: names),
+           !preferred.isEmpty {
+            rawName = preferred
+        } else if Thread.isMainThread {
             if let screenName = MainActor.assumeIsolated({
                 NSScreen.screens.first { screen in
                     (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
                 }?.localizedName
             }), !screenName.isEmpty {
-                return screenName
+                rawName = screenName
             }
         }
-        return isBuiltin(displayID) ? "内置显示器" : "外接显示器 #\(displayID)"
+        let builtin = isBuiltin(displayID)
+        return resolvedDisplayName(
+            rawName: rawName,
+            isBuiltin: builtin,
+            isRetina: builtin ? hasRetinaSupport(for: displayID) : false,
+            displayID: displayID
+        )
+    }
+
+    public static func resolvedDisplayName(
+        rawName: String?,
+        isBuiltin: Bool,
+        isRetina: Bool,
+        displayID: CGDirectDisplayID
+    ) -> String {
+        let trimmed = rawName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if isBuiltin {
+            let lowered = trimmed.lowercased()
+            if trimmed.isEmpty || lowered == "color lcd" || lowered == "built-in display" {
+                return isRetina ? "内建视网膜显示屏" : "内置显示屏"
+            }
+            return trimmed
+        }
+        return trimmed.isEmpty ? "外接显示器 #\(displayID)" : trimmed
+    }
+
+    private static func hasRetinaSupport(for displayID: CGDirectDisplayID) -> Bool {
+        if let current = CGDisplayCopyDisplayMode(displayID), current.pixelWidth > current.width {
+            return true
+        }
+        let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+        if let modes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode] {
+            return modes.contains { $0.pixelWidth > $0.width }
+        }
+        return false
     }
 
     private static func preferredLocalizedName(from names: [String: String]) -> String? {

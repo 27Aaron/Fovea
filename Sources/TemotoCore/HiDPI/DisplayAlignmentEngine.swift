@@ -520,12 +520,66 @@ public enum DisplayAlignmentEngine {
         persistence: CGConfigureOption = .permanently
     ) async -> Bool {
         guard !displays.isEmpty else { return true }
+        let origins = orderedOrigins(for: displays)
+        if persistence == .forSession && originsMatchLiveBounds(origins) {
+            return true
+        }
+        return await CGHelpers.runWithTimeout(seconds: 10, fallback: false) {
+            commitOrigins(origins, persistence: persistence)
+        }
+    }
+
+    @discardableResult
+    public static func applyArrangementSync(
+        _ displays: [AlignedDisplaySnapshot],
+        persistence: CGConfigureOption = .forSession
+    ) -> Bool {
+        guard !displays.isEmpty else { return true }
+        let origins = orderedOrigins(for: displays)
+        if persistence == .forSession && originsMatchLiveBounds(origins) {
+            return true
+        }
+        return commitOrigins(origins, persistence: persistence)
+    }
+
+    private static func orderedOrigins(
+        for displays: [AlignedDisplaySnapshot]
+    ) -> [(id: CGDirectDisplayID, x: Int32, y: Int32)] {
         // Emit the (0, 0) main display first so CoreGraphics anchors global coordinates on it.
         let ordered = displays.sorted { lhs, rhs in
             if lhs.isMain != rhs.isMain { return lhs.isMain }
             return lhs.displayID < rhs.displayID
         }
-        let origins = ordered.map { (id: $0.displayID, x: $0.frame.originX, y: $0.frame.originY) }
-        return await MirrorService.shared.applyOrigins(origins, persistence: persistence)
+        return ordered.map { (id: $0.displayID, x: $0.frame.originX, y: $0.frame.originY) }
+    }
+
+    private static func originsMatchLiveBounds(
+        _ origins: [(id: CGDirectDisplayID, x: Int32, y: Int32)],
+        tolerance: Double = 0.5
+    ) -> Bool {
+        origins.allSatisfy { entry in
+            let bounds = CGDisplayBounds(entry.id)
+            guard bounds.size.width > 0, bounds.size.height > 0 else { return false }
+            return abs(bounds.origin.x - Double(entry.x)) <= tolerance
+                && abs(bounds.origin.y - Double(entry.y)) <= tolerance
+        }
+    }
+
+    private static func commitOrigins(
+        _ origins: [(id: CGDirectDisplayID, x: Int32, y: Int32)],
+        persistence: CGConfigureOption
+    ) -> Bool {
+        var config: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else {
+            return false
+        }
+        for entry in origins {
+            guard CGConfigureDisplayOrigin(cfg, entry.id, entry.x, entry.y) == .success else {
+                CGCancelDisplayConfiguration(cfg)
+                return false
+            }
+        }
+        // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
+        return CGCompleteDisplayConfiguration(cfg, persistence) == .success
     }
 }

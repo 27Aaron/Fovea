@@ -41,7 +41,6 @@ final class AlignmentLaserGuideView: NSView {
         let limit = state.isHorizontalLine ? bounds.height : bounds.width
         guard coord >= -2 && coord <= limit + 2 else { return }
 
-        let alphaScale: CGFloat = state.emphasized ? 1.0 : 0.72
         let snapped = round(coord) + 0.5
 
         let p0: CGPoint
@@ -54,29 +53,24 @@ final class AlignmentLaserGuideView: NSView {
             p1 = CGPoint(x: snapped, y: bounds.height)
         }
 
-        // Layered bloom + core so the laser reads clearly over both light and dark desktop windows.
+        // Restrained Apple-blue bloom + surgical white core so the crosshair reads on both light and dark content.
         ctx.saveGState()
         ctx.setLineCap(.butt)
 
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.12, green: 0.76, blue: 1.0, alpha: 0.16 * alphaScale).cgColor)
-        ctx.setLineWidth(12)
-        ctx.move(to: p0)
-        ctx.addLine(to: p1)
-        ctx.strokePath()
-
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.24, green: 0.86, blue: 1.0, alpha: 0.45 * alphaScale).cgColor)
+        let bloomAlpha: CGFloat = state.emphasized ? 0.60 : 0.40
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: bloomAlpha).cgColor)
         ctx.setLineWidth(4.0)
         ctx.move(to: p0)
         ctx.addLine(to: p1)
         ctx.strokePath()
 
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.92, green: 0.99, blue: 1.0, alpha: 0.96 * alphaScale).cgColor)
-        ctx.setLineWidth(1.25)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
+        ctx.setLineWidth(1.0)
         ctx.move(to: p0)
         ctx.addLine(to: p1)
         ctx.strokePath()
 
-        drawBezelReticle(state: state, snapped: snapped, alphaScale: alphaScale, in: ctx)
+        drawBezelReticle(state: state, snapped: snapped, in: ctx)
         ctx.restoreGState()
 
         if let text = state.readoutText, !text.isEmpty {
@@ -89,7 +83,7 @@ final class AlignmentLaserGuideView: NSView {
         }
     }
 
-    private func drawBezelReticle(state: AlignmentLaserState, snapped: CGFloat, alphaScale: CGFloat, in ctx: CGContext) {
+    private func drawBezelReticle(state: AlignmentLaserState, snapped: CGFloat, in ctx: CGContext) {
         let center: CGPoint
         switch state.seamEdge {
         case .left:
@@ -102,10 +96,10 @@ final class AlignmentLaserGuideView: NSView {
             center = CGPoint(x: snapped, y: bounds.height - 16)
         }
 
-        let ringRect = CGRect(x: center.x - 5.5, y: center.y - 5.5, width: 11, height: 11)
-        ctx.setFillColor(NSColor(calibratedRed: 0.08, green: 0.14, blue: 0.20, alpha: 0.82 * alphaScale).cgColor)
+        let ringRect = CGRect(x: center.x - 5.0, y: center.y - 5.0, width: 10, height: 10)
+        ctx.setFillColor(NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.11, alpha: 0.72).cgColor)
         ctx.fillEllipse(in: ringRect)
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.72, green: 0.96, blue: 1.0, alpha: 0.96 * alphaScale).cgColor)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
         ctx.setLineWidth(1.5)
         ctx.strokeEllipse(in: ringRect)
     }
@@ -135,7 +129,7 @@ final class AlignmentLaserGuideView: NSView {
         let badgeFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
         let badgeAttrs: [NSAttributedString.Key: Any] = [
             .font: badgeFont,
-            .foregroundColor: NSColor(calibratedRed: 0.62, green: 0.95, blue: 1.0, alpha: 1.0)
+            .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.82, blue: 1.0, alpha: 1.0)
         ]
         let badgeSize = (snapBadge as NSString?)?.size(withAttributes: badgeAttrs) ?? .zero
 
@@ -162,13 +156,13 @@ final class AlignmentLaserGuideView: NSView {
             color: NSColor.black.withAlphaComponent(0.35).cgColor
         )
         ctx.addPath(path)
-        ctx.setFillColor(NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.15, alpha: 0.90).cgColor)
+        ctx.setFillColor(NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.12, alpha: 0.88).cgColor)
         ctx.fillPath()
         ctx.restoreGState()
 
         ctx.saveGState()
         ctx.addPath(path)
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.42, green: 0.90, blue: 1.0, alpha: 0.55).cgColor)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.18).cgColor)
         ctx.setLineWidth(1.0)
         ctx.strokePath()
 
@@ -189,7 +183,7 @@ final class AlignmentLaserGuideView: NSView {
             )
             let bPath = CGPath(roundedRect: bRect, cornerWidth: 5, cornerHeight: 5, transform: nil)
             ctx.addPath(bPath)
-            ctx.setFillColor(NSColor(calibratedRed: 0.12, green: 0.74, blue: 0.98, alpha: 0.28).cgColor)
+            ctx.setFillColor(NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 0.26).cgColor)
             ctx.fillPath()
 
             (snapBadge as NSString).draw(

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import QuartzCore
 import TemotoCore
 
 @MainActor
@@ -20,6 +21,15 @@ final class ScreenAlignmentController {
         let anchorPartnerLocalCoord: Double
     }
 
+    private struct CursorCompensationAnchor {
+        let displayID: CGDirectDisplayID
+        let oldOriginX: Int32
+        let oldOriginY: Int32
+        let cursorCG: CGPoint
+    }
+
+    private static let seamProximityThresholdPt: Double = 140.0
+
     private(set) var isActive = false
 
     private var initialSnapshot: [AlignedDisplaySnapshot] = []
@@ -27,17 +37,25 @@ final class ScreenAlignmentController {
     private var workingSnapshot: [AlignedDisplaySnapshot] = []
     private var seams: [DisplaySeam] = []
     private var activeSeamID: String?
+    private var focusedDisplayID: CGDirectDisplayID?
+    private var lastLaserGlobalAxis: Double?
+    private var lastPolledMouseAppKit: NSPoint?
 
+    private var stateOverlays: [CGDirectDisplayID: (panel: AlignmentOverlayPanel, view: AlignmentDisplayStateView)] = [:]
     private var edgeOverlays: [EdgeKey: (panel: AlignmentOverlayPanel, view: AlignmentEdgeOverlayView)] = [:]
     private var laserOverlays: [CGDirectDisplayID: (panel: AlignmentOverlayPanel, view: AlignmentLaserGuideView)] = [:]
     private var controlPill: AlignmentControlPillPanel?
 
     private var dragSession: ActiveDragSession?
     private var localKeyMonitor: Any?
+    private var focusPollTimer: Timer?
     private var readoutClearTimer: Timer?
-    private var isApplying = false
+    private var nudgeDebounceTimer: Timer?
+    private var nudgeOriginSnapshot: [AlignedDisplaySnapshot]?
+    private var pendingNudgeReadout: String?
+    private var pendingNudgeTargetDisplayID: CGDirectDisplayID?
     private var sessionToken = UUID()
-    private var pendingCommitTask: Task<Void, Never>?
+    private var reconcileTask: Task<Void, Never>?
 
     private init() {}
 
@@ -65,16 +83,22 @@ final class ScreenAlignmentController {
 
         isActive = true
         sessionToken = UUID()
-        isApplying = false
         initialSnapshot = displays
         committedSnapshot = displays
         workingSnapshot = displays
         seams = DisplayAlignmentMath.detectSeams(in: displays)
         activeSeamID = seams.first?.id
+        lastLaserGlobalAxis = seams.first.map { ($0.passableRange.lowerBound + $0.passableRange.upperBound) * 0.5 }
+        focusedDisplayID = displayContaining(appKitPoint: NSEvent.mouseLocation, in: displays)?.displayID
+            ?? displays.first(where: \.isMain)?.displayID
+            ?? displays.first?.displayID
 
         rebuildAllOverlays()
-        showCenteredLaserForActiveSeam(readoutText: nil, snapBadge: nil)
+        syncDisplayFocusStates(animated: false)
+        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: nil, snapBadge: nil)
+        lastPolledMouseAppKit = NSEvent.mouseLocation
         installKeyboardMonitor()
+        startFocusPollTimer()
 
         NSApp.activate(ignoringOtherApps: true)
         controlPill?.makeKeyAndOrderFront(nil)
@@ -82,11 +106,13 @@ final class ScreenAlignmentController {
 
     func finish() {
         guard isActive else { return }
-        let inFlight = pendingCommitTask
+        let finalSnapshot = workingSnapshot
+        let shouldPersist = hasModifications
         tearDownOverlaysAndState()
-        if let inFlight {
+
+        if shouldPersist {
             Task { @MainActor in
-                await inFlight.value
+                _ = await DisplayAlignmentEngine.applyArrangement(finalSnapshot, persistence: .permanently)
                 DisplayManager.shared.refreshDisplays()
             }
         } else {
@@ -96,14 +122,12 @@ final class ScreenAlignmentController {
 
     func cancelAndRestore() {
         guard isActive else { return }
-        let shouldRestore = hasModifications
+        let shouldRestore = needsOSRestore
         let snapshotToRestore = initialSnapshot
-        let inFlight = pendingCommitTask
         tearDownOverlaysAndState()
 
         if shouldRestore {
             Task { @MainActor in
-                await inFlight?.value
                 _ = await DisplayAlignmentEngine.applyArrangement(snapshotToRestore, persistence: .permanently)
                 DisplayManager.shared.refreshDisplays()
             }
@@ -112,20 +136,28 @@ final class ScreenAlignmentController {
 
     func cancelIfActive() {
         guard isActive else { return }
-        let shouldRestore = hasModifications
+        let shouldRestore = needsOSRestore
         let snapshotToRestore = initialSnapshot
         tearDownOverlaysAndState()
 
         if shouldRestore {
-            applyArrangementSynchronouslyForTermination(snapshotToRestore)
+            _ = DisplayAlignmentEngine.applyArrangementSync(snapshotToRestore, persistence: .permanently)
         }
     }
 
     private var hasModifications: Bool {
-        guard initialSnapshot.count == workingSnapshot.count else { return true }
-        let initialByID = Dictionary(uniqueKeysWithValues: initialSnapshot.map { ($0.displayID, $0.frame) })
-        for item in workingSnapshot {
-            guard let orig = initialByID[item.displayID],
+        originsDiffer(initialSnapshot, workingSnapshot) || originsDiffer(initialSnapshot, committedSnapshot)
+    }
+
+    private var needsOSRestore: Bool {
+        originsDiffer(initialSnapshot, committedSnapshot)
+    }
+
+    private func originsDiffer(_ lhs: [AlignedDisplaySnapshot], _ rhs: [AlignedDisplaySnapshot]) -> Bool {
+        guard lhs.count == rhs.count else { return true }
+        let lhsByID = Dictionary(uniqueKeysWithValues: lhs.map { ($0.displayID, $0.frame) })
+        for item in rhs {
+            guard let orig = lhsByID[item.displayID],
                   orig.originX == item.frame.originX,
                   orig.originY == item.frame.originY else {
                 return true
@@ -165,20 +197,47 @@ final class ScreenAlignmentController {
         CGPoint(x: point.x, y: primaryScreenHeight() - point.y)
     }
 
+    private func displayContaining(
+        appKitPoint: NSPoint,
+        in displays: [AlignedDisplaySnapshot]
+    ) -> AlignedDisplaySnapshot? {
+        let cg = cgPoint(fromAppKit: appKitPoint)
+        return displays.first { snapshot in
+            cg.x >= CGFloat(snapshot.frame.minX) && cg.x < CGFloat(snapshot.frame.maxX) &&
+            cg.y >= CGFloat(snapshot.frame.minY) && cg.y < CGFloat(snapshot.frame.maxY)
+        }
+    }
+
+    private func cancelPendingNudgeDebounce() {
+        nudgeDebounceTimer?.invalidate()
+        nudgeDebounceTimer = nil
+        nudgeOriginSnapshot = nil
+        pendingNudgeReadout = nil
+        pendingNudgeTargetDisplayID = nil
+    }
+
     private func tearDownOverlaysAndState() {
         isActive = false
         sessionToken = UUID()
-        isApplying = false
-        pendingCommitTask?.cancel()
-        pendingCommitTask = nil
+        reconcileTask?.cancel()
+        reconcileTask = nil
         dragSession = nil
+        cancelPendingNudgeDebounce()
         readoutClearTimer?.invalidate()
         readoutClearTimer = nil
+        focusPollTimer?.invalidate()
+        focusPollTimer = nil
 
         if let monitor = localKeyMonitor {
             NSEvent.removeMonitor(monitor)
             localKeyMonitor = nil
         }
+
+        for entry in stateOverlays.values {
+            entry.view.stopAnimations()
+            entry.panel.orderOut(nil)
+        }
+        stateOverlays.removeAll()
 
         for entry in edgeOverlays.values {
             entry.panel.orderOut(nil)
@@ -198,9 +257,79 @@ final class ScreenAlignmentController {
         workingSnapshot = []
         seams = []
         activeSeamID = nil
+        focusedDisplayID = nil
+        lastLaserGlobalAxis = nil
+        lastPolledMouseAppKit = nil
+    }
+
+    private func canUpdateOverlaysInPlace(
+        for newCommitted: [AlignedDisplaySnapshot],
+        newSeams: [DisplaySeam]
+    ) -> Bool {
+        let existingIDs = Set(laserOverlays.keys)
+        let incomingIDs = Set(newCommitted.map(\.displayID))
+        guard existingIDs == incomingIDs,
+              Set(stateOverlays.keys) == incomingIDs,
+              !existingIDs.isEmpty else {
+            return false
+        }
+
+        for display in newCommitted {
+            for edge in AlignmentEdge.allCases {
+                let key = EdgeKey(displayID: display.displayID, edge: edge)
+                guard let entry = edgeOverlays[key] else { return false }
+                let wasInteractive = !entry.panel.ignoresMouseEvents
+                let willBeInteractive = newSeams.contains { $0.edge(for: display.displayID) == edge }
+                if wasInteractive != willBeInteractive {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    private func updateOverlaysInPlace() {
+        let workingByID = Dictionary(uniqueKeysWithValues: workingSnapshot.map { ($0.displayID, $0) })
+
+        for committed in committedSnapshot {
+            let screenRect = appKitRect(fromCG: committed.frame)
+            let displayState = workingByID[committed.displayID] ?? committed
+            let isFocused = (committed.displayID == focusedDisplayID)
+
+            if let stateEntry = stateOverlays[committed.displayID] {
+                stateEntry.panel.setFrame(screenRect, display: true)
+                stateEntry.view.frame = NSRect(origin: .zero, size: screenRect.size)
+                stateEntry.view.updateDisplayName(displayState.name)
+            }
+
+            if let laserEntry = laserOverlays[committed.displayID] {
+                laserEntry.panel.setFrame(screenRect, display: true)
+                laserEntry.view.frame = NSRect(origin: .zero, size: screenRect.size)
+                laserEntry.view.needsDisplay = true
+            }
+
+            for edge in AlignmentEdge.allCases {
+                let key = EdgeKey(displayID: committed.displayID, edge: edge)
+                guard let edgeEntry = edgeOverlays[key] else { continue }
+                let segments = passableSegments(for: displayState, edge: edge)
+                let stripRect = edgeStripRect(in: screenRect, edge: edge, interactive: !segments.isEmpty)
+                edgeEntry.panel.setFrame(stripRect, display: true)
+                edgeEntry.view.frame = NSRect(origin: .zero, size: stripRect.size)
+                edgeEntry.view.update(display: displayState, passableSegments: segments, isFocusedDisplay: isFocused)
+            }
+        }
+
+        updateControlPillAndPosition()
+        controlPill?.orderFrontRegardless()
     }
 
     private func rebuildAllOverlays() {
+        for entry in stateOverlays.values {
+            entry.view.stopAnimations()
+            entry.panel.orderOut(nil)
+        }
+        stateOverlays.removeAll()
+
         for entry in edgeOverlays.values {
             entry.panel.orderOut(nil)
         }
@@ -216,8 +345,23 @@ final class ScreenAlignmentController {
         for committed in committedSnapshot {
             let screenRect = appKitRect(fromCG: committed.frame)
             let displayState = workingByID[committed.displayID] ?? committed
+            let isFocused = (committed.displayID == focusedDisplayID)
 
-            let laserPanel = AlignmentOverlayPanel(contentRect: screenRect, interactive: false, levelOffset: 1)
+            let statePanel = AlignmentOverlayPanel(contentRect: screenRect, interactive: false, levelOffset: 0)
+            let stateView = AlignmentDisplayStateView(
+                frame: NSRect(origin: .zero, size: screenRect.size),
+                displayName: displayState.name
+            )
+            stateView.setDisplayState(
+                isFocused: isFocused,
+                isDragging: dragSession?.draggingDisplayID == committed.displayID,
+                animated: false
+            )
+            statePanel.contentView = stateView
+            statePanel.orderFrontRegardless()
+            stateOverlays[committed.displayID] = (statePanel, stateView)
+
+            let laserPanel = AlignmentOverlayPanel(contentRect: screenRect, interactive: false, levelOffset: 2)
             let laserView = AlignmentLaserGuideView(frame: NSRect(origin: .zero, size: screenRect.size))
             laserPanel.contentView = laserView
             laserPanel.orderFrontRegardless()
@@ -227,22 +371,25 @@ final class ScreenAlignmentController {
                 let segments = passableSegments(for: displayState, edge: edge)
                 let isInteractive = !segments.isEmpty
                 let stripRect = edgeStripRect(in: screenRect, edge: edge, interactive: isInteractive)
-                let edgePanel = AlignmentOverlayPanel(contentRect: stripRect, interactive: isInteractive, levelOffset: 0)
+                let edgePanel = AlignmentOverlayPanel(contentRect: stripRect, interactive: isInteractive, levelOffset: 1)
                 let edgeView = AlignmentEdgeOverlayView(
                     frame: NSRect(origin: .zero, size: stripRect.size),
                     display: displayState,
                     edge: edge
                 )
+                edgeView.onSeamHoverMoved = { [weak self] dispID, seamID, mouseLoc in
+                    self?.handleSeamHoverMoved(displayID: dispID, seamID: seamID, mouseAppKit: mouseLoc)
+                }
                 edgeView.onSeamDragBegan = { [weak self] dispID, seamID, mouseLoc in
                     self?.handleDragBegan(displayID: dispID, seamID: seamID, startMouseAppKit: mouseLoc)
                 }
                 edgeView.onSeamDragChanged = { [weak self] dispID, seamID, mouseLoc, optionHeld in
                     self?.handleDragChanged(displayID: dispID, seamID: seamID, currentMouseAppKit: mouseLoc, optionHeld: optionHeld)
                 }
-                edgeView.onSeamDragEnded = { [weak self] _, _ in
-                    self?.handleDragEnded()
+                edgeView.onSeamDragEnded = { [weak self] dispID, _ in
+                    self?.handleDragEnded(draggedDisplayID: dispID)
                 }
-                edgeView.update(display: displayState, passableSegments: segments)
+                edgeView.update(display: displayState, passableSegments: segments, isFocusedDisplay: isFocused)
                 edgePanel.contentView = edgeView
                 edgePanel.orderFrontRegardless()
                 edgeOverlays[EdgeKey(displayID: committed.displayID, edge: edge)] = (edgePanel, edgeView)
@@ -279,13 +426,105 @@ final class ScreenAlignmentController {
         for (key, entry) in edgeOverlays {
             guard let displayState = workingByID[key.displayID] else { continue }
             let segments = passableSegments(for: displayState, edge: key.edge)
-            entry.view.update(display: displayState, passableSegments: segments)
+            entry.view.update(
+                display: displayState,
+                passableSegments: segments,
+                isFocusedDisplay: key.displayID == focusedDisplayID
+            )
         }
         controlPill?.update(
             seams: seams,
             activeSeam: activeSeam,
             displays: workingSnapshot,
             canReset: hasModifications
+        )
+    }
+
+    private func syncDisplayFocusStates(animated: Bool) {
+        let draggingID = dragSession?.draggingDisplayID
+        for (displayID, entry) in stateOverlays {
+            entry.view.setDisplayState(
+                isFocused: displayID == focusedDisplayID,
+                isDragging: displayID == draggingID,
+                animated: animated
+            )
+        }
+    }
+
+    private func startFocusPollTimer() {
+        focusPollTimer?.invalidate()
+        focusPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollCursorFocusAndProximity()
+            }
+        }
+    }
+
+    private func pollCursorFocusAndProximity() {
+        guard isActive else { return }
+
+        let mouseAppKit = NSEvent.mouseLocation
+        let targetFocusedID: CGDirectDisplayID?
+        if let session = dragSession {
+            targetFocusedID = session.draggingDisplayID
+        } else {
+            targetFocusedID = displayContaining(appKitPoint: mouseAppKit, in: committedSnapshot)?.displayID
+                ?? focusedDisplayID
+        }
+
+        if targetFocusedID != focusedDisplayID {
+            focusedDisplayID = targetFocusedID
+            syncDisplayFocusStates(animated: true)
+            refreshEdgeVisualsInPlace()
+        }
+
+        guard dragSession == nil, nudgeDebounceTimer == nil, let focusedID = focusedDisplayID else {
+            return
+        }
+        if let pill = controlPill, pill.frame.contains(mouseAppKit) {
+            return
+        }
+        if let prev = lastPolledMouseAppKit,
+           abs(prev.x - mouseAppKit.x) < 0.5 && abs(prev.y - mouseAppKit.y) < 0.5 {
+            return
+        }
+        lastPolledMouseAppKit = mouseAppKit
+
+        let mouseCG = cgPoint(fromAppKit: mouseAppKit)
+        var nearestSeam: (seam: DisplaySeam, distance: Double)?
+        for seam in seams where seam.contains(focusedID) {
+            let dist = seam.isVerticalSeam
+                ? abs(Double(mouseCG.x) - seam.seamCoordinate)
+                : abs(Double(mouseCG.y) - seam.seamCoordinate)
+            guard dist <= Self.seamProximityThresholdPt else { continue }
+            if nearestSeam == nil || dist < nearestSeam!.distance {
+                nearestSeam = (seam, dist)
+            }
+        }
+
+        guard let match = nearestSeam else { return }
+        if activeSeamID != match.seam.id {
+            activeSeamID = match.seam.id
+            refreshEdgeVisualsInPlace()
+            updateControlPillAndPosition()
+        }
+
+        let axis = clampAxis(
+            match.seam.isVerticalSeam ? Double(mouseCG.y) : Double(mouseCG.x),
+            into: match.seam.passableRange
+        )
+        if let prevAxis = lastLaserGlobalAxis, abs(prevAxis - axis) < 0.5 {
+            return
+        }
+        lastLaserGlobalAxis = axis
+        updateLasers(
+            for: match.seam,
+            globalAxisCoord: axis,
+            emphasized: false,
+            readoutDisplayID: focusedID,
+            readoutText: nil,
+            snapBadge: nil,
+            pointerCG: nil
         )
     }
 
@@ -356,18 +595,55 @@ final class ScreenAlignmentController {
         return result
     }
 
+    private func handleSeamHoverMoved(displayID: CGDirectDisplayID, seamID: String, mouseAppKit: NSPoint) {
+        guard dragSession == nil, nudgeDebounceTimer == nil,
+              let seam = seams.first(where: { $0.id == seamID }) else {
+            return
+        }
+
+        if focusedDisplayID != displayID {
+            focusedDisplayID = displayID
+            syncDisplayFocusStates(animated: true)
+            refreshEdgeVisualsInPlace()
+        }
+        if activeSeamID != seam.id {
+            activeSeamID = seam.id
+            refreshEdgeVisualsInPlace()
+            updateControlPillAndPosition()
+        }
+
+        let mouseCG = cgPoint(fromAppKit: mouseAppKit)
+        let axis = clampAxis(seam.isVerticalSeam ? Double(mouseCG.y) : Double(mouseCG.x), into: seam.passableRange)
+        lastLaserGlobalAxis = axis
+        updateLasers(
+            for: seam,
+            globalAxisCoord: axis,
+            emphasized: false,
+            readoutDisplayID: displayID,
+            readoutText: nil,
+            snapBadge: nil,
+            pointerCG: nil
+        )
+    }
+
     private func handleDragBegan(displayID: CGDirectDisplayID, seamID: String, startMouseAppKit: NSPoint) {
-        guard !isApplying, let seam = seams.first(where: { $0.id == seamID }),
+        guard let seam = seams.first(where: { $0.id == seamID }),
               let partnerID = seam.partner(of: displayID),
               let partnerSnapshot = workingSnapshot.first(where: { $0.displayID == partnerID }) else {
             return
         }
 
+        cancelPendingNudgeDebounce()
+        reconcileTask?.cancel()
+        reconcileTask = nil
         readoutClearTimer?.invalidate()
+
         activeSeamID = seam.id
+        focusedDisplayID = displayID
         let startCG = cgPoint(fromAppKit: startMouseAppKit)
-        let pointerAxis = seam.isVerticalSeam ? Double(startCG.y) : Double(startCG.x)
+        let pointerAxis = clampAxis(seam.isVerticalSeam ? Double(startCG.y) : Double(startCG.x), into: seam.passableRange)
         let partnerMin = Double(seam.isVerticalSeam ? partnerSnapshot.frame.minY : partnerSnapshot.frame.minX)
+        lastLaserGlobalAxis = pointerAxis
 
         dragSession = ActiveDragSession(
             draggingDisplayID: displayID,
@@ -378,6 +654,7 @@ final class ScreenAlignmentController {
             anchorPartnerLocalCoord: pointerAxis - partnerMin
         )
 
+        syncDisplayFocusStates(animated: true)
         refreshEdgeVisualsInPlace()
         updateLasers(
             for: seam,
@@ -420,6 +697,7 @@ final class ScreenAlignmentController {
         let partnerFrame = workingSnapshot.first(where: { $0.displayID == session.partnerDisplayID })?.frame
         let partnerOrigin = Double(currentSeam.isVerticalSeam ? (partnerFrame?.minY ?? 0) : (partnerFrame?.minX ?? 0))
         let laserGlobal = partnerOrigin + session.anchorPartnerLocalCoord
+        lastLaserGlobalAxis = laserGlobal
 
         updateLasers(
             for: currentSeam,
@@ -432,11 +710,18 @@ final class ScreenAlignmentController {
         )
     }
 
-    private func handleDragEnded() {
+    private func handleDragEnded(draggedDisplayID: CGDirectDisplayID) {
         guard dragSession != nil else { return }
         dragSession = nil
+        syncDisplayFocusStates(animated: true)
         let target = workingSnapshot
-        commitAndResnapshot(target, readoutText: nil, snapBadge: nil)
+        commitSessionInFrame(
+            target,
+            preferredLaserAxis: lastLaserGlobalAxis,
+            readoutText: nil,
+            snapBadge: nil,
+            preferredAnchorDisplayID: draggedDisplayID
+        )
     }
 
     private func installKeyboardMonitor() {
@@ -466,7 +751,7 @@ final class ScreenAlignmentController {
     }
 
     private func handleArrowNudge(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
-        guard !isApplying, let seam = activeSeam else { return }
+        guard dragSession == nil, let seam = activeSeam else { return }
 
         let step: Double
         if modifiers.contains(.option) {
@@ -503,6 +788,10 @@ final class ScreenAlignmentController {
             targetDisplayID = seam.displayB
         }
 
+        if nudgeOriginSnapshot == nil {
+            nudgeOriginSnapshot = workingSnapshot
+        }
+
         let preview = DisplayAlignmentMath.previewDrag(
             draggingDisplayID: targetDisplayID,
             along: seam,
@@ -510,20 +799,80 @@ final class ScreenAlignmentController {
             snapEnabled: false,
             in: workingSnapshot
         )
-        let readout = formatDelta(points: preview.appliedDeltaPoints, mm: preview.appliedDeltaMM)
-        commitAndResnapshot(preview.displays, readoutText: readout, snapBadge: nil)
+
+        workingSnapshot = preview.displays
+        seams = DisplayAlignmentMath.detectSeams(in: workingSnapshot)
+        refreshEdgeVisualsInPlace()
+
+        let currentSeam = seams.first(where: { $0.id == seam.id }) ?? seam
+        let readout = cumulativeNudgeReadout(for: targetDisplayID, along: currentSeam)
+            ?? formatDelta(points: preview.appliedDeltaPoints, mm: preview.appliedDeltaMM)
+
+        let laserAxis = clampedLaserAxis(preferred: lastLaserGlobalAxis, for: currentSeam)
+        lastLaserGlobalAxis = laserAxis
+        readoutClearTimer?.invalidate()
+        updateLasers(
+            for: currentSeam,
+            globalAxisCoord: laserAxis,
+            emphasized: true,
+            readoutDisplayID: targetDisplayID,
+            readoutText: readout,
+            snapBadge: nil,
+            pointerCG: nil
+        )
+
+        pendingNudgeReadout = readout
+        pendingNudgeTargetDisplayID = targetDisplayID
+        nudgeDebounceTimer?.invalidate()
+        nudgeDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.flushPendingNudgeCommit()
+            }
+        }
+    }
+
+    private func cumulativeNudgeReadout(for displayID: CGDirectDisplayID, along seam: DisplaySeam) -> String? {
+        guard let originList = nudgeOriginSnapshot,
+              let orig = originList.first(where: { $0.displayID == displayID }),
+              let curr = workingSnapshot.first(where: { $0.displayID == displayID }),
+              let edge = seam.edge(for: displayID) else {
+            return nil
+        }
+        let deltaPts = Double(seam.isVerticalSeam ? (curr.frame.originY - orig.frame.originY) : (curr.frame.originX - orig.frame.originX))
+        let ppm = curr.pointsPerMM(along: edge)
+        let deltaMM = ppm > 0 ? deltaPts / ppm : 0
+        return formatDelta(points: deltaPts, mm: deltaMM)
+    }
+
+    private func flushPendingNudgeCommit() {
+        guard isActive, nudgeDebounceTimer != nil else { return }
+        let readout = pendingNudgeReadout
+        let anchorID = pendingNudgeTargetDisplayID
+        let target = workingSnapshot
+        cancelPendingNudgeDebounce()
+        commitSessionInFrame(
+            target,
+            preferredLaserAxis: lastLaserGlobalAxis,
+            readoutText: readout,
+            snapBadge: nil,
+            preferredAnchorDisplayID: anchorID
+        )
     }
 
     private func selectSeam(id: String) {
         guard seams.contains(where: { $0.id == id }) else { return }
         activeSeamID = id
+        if let seam = activeSeam {
+            lastLaserGlobalAxis = (seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5
+        }
         refreshEdgeVisualsInPlace()
         updateControlPillAndPosition()
-        showCenteredLaserForActiveSeam(readoutText: nil, snapBadge: nil)
+        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: nil, snapBadge: nil)
     }
 
     private func performQuickAlign(_ mode: QuickAlignMode) {
-        guard !isApplying, let seam = activeSeam else { return }
+        guard let seam = activeSeam else { return }
+        cancelPendingNudgeDebounce()
         let updated = DisplayAlignmentMath.quickAlign(seam: seam, mode: mode, in: workingSnapshot)
         let label: String
         switch mode {
@@ -531,69 +880,181 @@ final class ScreenAlignmentController {
         case .center: label = "居中对齐"
         case .trailing: label = seam.isVerticalSeam ? "底对齐" : "右对齐"
         }
-        commitAndResnapshot(updated, readoutText: label, snapBadge: nil)
+        commitSessionInFrame(updated, preferredLaserAxis: lastLaserGlobalAxis, readoutText: label, snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performSwapSides() {
-        guard !isApplying, let seam = activeSeam else { return }
+        guard let seam = activeSeam else { return }
+        cancelPendingNudgeDebounce()
         let updated = DisplayAlignmentMath.swapSides(seam: seam, in: workingSnapshot)
-        commitAndResnapshot(updated, readoutText: "已互换位置", snapBadge: nil)
+        commitSessionInFrame(updated, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已互换位置", snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performResetToInitial() {
-        guard !isApplying, hasModifications else { return }
-        commitAndResnapshot(initialSnapshot, readoutText: "已还原初始排列", snapBadge: nil)
+        guard hasModifications else { return }
+        cancelPendingNudgeDebounce()
+        commitSessionInFrame(initialSnapshot, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已还原初始排列", snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
-    private func commitAndResnapshot(
+    private func captureCursorCompensationAnchor(preferredDisplayID: CGDirectDisplayID?) -> CursorCompensationAnchor? {
+        let cursorCG = cgPoint(fromAppKit: NSEvent.mouseLocation)
+        let match = committedSnapshot.first { snapshot in
+            cursorCG.x >= CGFloat(snapshot.frame.minX) && cursorCG.x < CGFloat(snapshot.frame.maxX) &&
+            cursorCG.y >= CGFloat(snapshot.frame.minY) && cursorCG.y < CGFloat(snapshot.frame.maxY)
+        } ?? preferredDisplayID.flatMap { id in committedSnapshot.first(where: { $0.displayID == id }) }
+
+        guard let match else { return nil }
+        return CursorCompensationAnchor(
+            displayID: match.displayID,
+            oldOriginX: match.frame.originX,
+            oldOriginY: match.frame.originY,
+            cursorCG: cursorCG
+        )
+    }
+
+    private func compensateCursorPosition(using anchor: CursorCompensationAnchor) {
+        let newBounds = CGDisplayBounds(anchor.displayID)
+        guard newBounds.width > 4, newBounds.height > 4 else { return }
+        let dx = newBounds.origin.x - CGFloat(anchor.oldOriginX)
+        let dy = newBounds.origin.y - CGFloat(anchor.oldOriginY)
+        guard abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
+        let targetX = max(newBounds.minX + 2, min(newBounds.maxX - 2, anchor.cursorCG.x + dx))
+        let targetY = max(newBounds.minY + 2, min(newBounds.maxY - 2, anchor.cursorCG.y + dy))
+        CGWarpMouseCursorPosition(CGPoint(x: targetX, y: targetY))
+        // Re-associate immediately so macOS does not pause pointer motion for 250ms after warping.
+        CGAssociateMouseAndMouseCursorPosition(1)
+    }
+
+    private func commitSessionInFrame(
         _ targetDisplays: [AlignedDisplaySnapshot],
+        preferredLaserAxis: Double?,
         readoutText: String?,
-        snapBadge: String?
+        snapBadge: String?,
+        preferredAnchorDisplayID: CGDirectDisplayID?
     ) {
+        reconcileTask?.cancel()
+        reconcileTask = nil
+
+        if !originsDiffer(committedSnapshot, targetDisplays) {
+            workingSnapshot = committedSnapshot
+            seams = DisplayAlignmentMath.detectSeams(in: committedSnapshot)
+            refreshEdgeVisualsInPlace()
+            showLaserForActiveSeam(
+                preferredAxis: preferredLaserAxis ?? lastLaserGlobalAxis,
+                readoutText: readoutText,
+                snapBadge: snapBadge
+            )
+            lastPolledMouseAppKit = NSEvent.mouseLocation
+            if readoutText != nil {
+                scheduleReadoutClear()
+            }
+            return
+        }
+
+        let cursorAnchor = captureCursorCompensationAnchor(preferredDisplayID: preferredAnchorDisplayID)
+
+        // Commit origins, warp cursor, and reposition overlays in one synchronous frame to prevent release jitter.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        _ = DisplayAlignmentEngine.applyArrangementSync(targetDisplays, persistence: .forSession)
+        if let cursorAnchor {
+            compensateCursorPosition(using: cursorAnchor)
+        }
+        lastPolledMouseAppKit = NSEvent.mouseLocation
+
+        let live = DisplayAlignmentEngine.captureActiveDisplays()
+        let newSeams = DisplayAlignmentMath.detectSeams(in: live)
+        let reuseInPlace = canUpdateOverlaysInPlace(for: live, newSeams: newSeams)
+
+        committedSnapshot = live
+        workingSnapshot = live
+        seams = newSeams
+        if activeSeamID == nil || !seams.contains(where: { $0.id == activeSeamID }) {
+            activeSeamID = seams.first?.id
+        }
+
+        if reuseInPlace {
+            updateOverlaysInPlace()
+        } else {
+            rebuildAllOverlays()
+        }
+
+        showLaserForActiveSeam(
+            preferredAxis: preferredLaserAxis ?? lastLaserGlobalAxis,
+            readoutText: readoutText,
+            snapBadge: snapBadge
+        )
+
+        CATransaction.commit()
+
+        if readoutText != nil {
+            scheduleReadoutClear()
+        }
+        scheduleSafetyReconcile()
+    }
+
+    private func scheduleSafetyReconcile() {
         let token = sessionToken
-        isApplying = true
-        workingSnapshot = targetDisplays
-        seams = DisplayAlignmentMath.detectSeams(in: workingSnapshot)
+        reconcileTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard let self,
+                  !Task.isCancelled,
+                  self.isActive,
+                  self.sessionToken == token,
+                  self.dragSession == nil,
+                  self.nudgeDebounceTimer == nil else {
+                return
+            }
+            let settled = DisplayAlignmentEngine.captureActiveDisplays()
+            guard self.originsDiffer(self.committedSnapshot, settled) else { return }
 
-        pendingCommitTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            _ = await DisplayAlignmentEngine.applyArrangement(targetDisplays, persistence: .permanently)
-            guard !Task.isCancelled, self.isActive, self.sessionToken == token else { return }
-            // Short settle wait so CoreGraphics and NSScreen frames reflect the committed origins.
-            try? await Task.sleep(nanoseconds: 90_000_000)
-            guard !Task.isCancelled, self.isActive, self.sessionToken == token else { return }
-
-            let live = DisplayAlignmentEngine.captureActiveDisplays()
-            self.committedSnapshot = live
-            self.workingSnapshot = live
-            self.seams = DisplayAlignmentMath.detectSeams(in: live)
+            let newSeams = DisplayAlignmentMath.detectSeams(in: settled)
+            let reuseInPlace = self.canUpdateOverlaysInPlace(for: settled, newSeams: newSeams)
+            self.committedSnapshot = settled
+            self.workingSnapshot = settled
+            self.seams = newSeams
             if self.activeSeamID == nil || !self.seams.contains(where: { $0.id == self.activeSeamID }) {
                 self.activeSeamID = self.seams.first?.id
             }
-            self.pendingCommitTask = nil
-            self.isApplying = false
 
-            self.rebuildAllOverlays()
-            self.showCenteredLaserForActiveSeam(readoutText: readoutText, snapBadge: snapBadge)
-            self.controlPill?.makeKeyAndOrderFront(nil)
-
-            if readoutText != nil {
-                self.scheduleReadoutClear()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if reuseInPlace {
+                self.updateOverlaysInPlace()
+            } else {
+                self.rebuildAllOverlays()
             }
+            self.showLaserForActiveSeam(preferredAxis: self.lastLaserGlobalAxis, readoutText: nil, snapBadge: nil)
+            CATransaction.commit()
         }
     }
 
-    private func showCenteredLaserForActiveSeam(readoutText: String?, snapBadge: String?) {
+    private func clampAxis(_ axis: Double, into range: ClosedRange<Double>) -> Double {
+        let span = range.upperBound - range.lowerBound
+        let inset = span > 20 ? 4.0 : 0.0
+        return max(range.lowerBound + inset, min(range.upperBound - inset, axis))
+    }
+
+    private func clampedLaserAxis(preferred: Double?, for seam: DisplaySeam) -> Double {
+        if let preferred {
+            return clampAxis(preferred, into: seam.passableRange)
+        }
+        return (seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5
+    }
+
+    private func showLaserForActiveSeam(preferredAxis: Double?, readoutText: String?, snapBadge: String?) {
         guard let seam = activeSeam else {
             clearAllLasers()
             return
         }
-        let midAxis = (seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5
+        let axis = clampedLaserAxis(preferred: preferredAxis, for: seam)
+        lastLaserGlobalAxis = axis
         let readoutOwner = workingSnapshot.first(where: { $0.displayID == seam.displayB && !$0.isMain })?.displayID
             ?? seam.displayA
         updateLasers(
             for: seam,
-            globalAxisCoord: midAxis,
+            globalAxisCoord: axis,
             emphasized: readoutText != nil,
             readoutDisplayID: readoutOwner,
             readoutText: readoutText,
@@ -664,8 +1125,8 @@ final class ScreenAlignmentController {
         readoutClearTimer?.invalidate()
         readoutClearTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isActive, self.dragSession == nil else { return }
-                self.showCenteredLaserForActiveSeam(readoutText: nil, snapBadge: nil)
+                guard let self, self.isActive, self.dragSession == nil, self.nudgeDebounceTimer == nil else { return }
+                self.showLaserForActiveSeam(preferredAxis: self.lastLaserGlobalAxis, readoutText: nil, snapBadge: nil)
             }
         }
     }
@@ -676,22 +1137,5 @@ final class ScreenAlignmentController {
         let safeMM = abs(mm) < 0.05 ? 0.0 : mm
         let mmSign = safeMM > 0 ? "+" : ""
         return String(format: "%@%d pt · %@%.1f mm", ptSign, ptInt, mmSign, safeMM)
-    }
-
-    private func applyArrangementSynchronouslyForTermination(_ displays: [AlignedDisplaySnapshot]) {
-        guard !displays.isEmpty else { return }
-        let ordered = displays.sorted { lhs, rhs in
-            if lhs.isMain != rhs.isMain { return lhs.isMain }
-            return lhs.displayID < rhs.displayID
-        }
-        var config: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else { return }
-        for item in ordered {
-            if CGConfigureDisplayOrigin(cfg, item.displayID, item.frame.originX, item.frame.originY) != .success {
-                CGCancelDisplayConfiguration(cfg)
-                return
-            }
-        }
-        _ = CGCompleteDisplayConfiguration(cfg, .permanently)
     }
 }

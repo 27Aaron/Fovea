@@ -40,7 +40,7 @@ final class AlignmentControlPillPanel: NSPanel {
             defer: false
         )
         isFloatingPanel = true
-        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 2)
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 3)
         backgroundColor = .clear
         isOpaque = false
         hasShadow = true

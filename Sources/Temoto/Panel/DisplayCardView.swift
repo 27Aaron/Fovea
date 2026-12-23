@@ -32,40 +32,35 @@ final class DisplayCardView: NSView {
     private let displayIconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
-    private let hidpiBadge = TemotoBadgeView(text: "HiDPI", style: .accent)
-    private let virtualBadge = TemotoBadgeView(text: "虚拟镜像", style: .indigo)
+    private let hidpiBadge = TemotoBadgeView(text: "HiDPI", style: .accent, compact: true)
+    private let virtualBadge = TemotoBadgeView(text: "虚拟镜像", style: .indigo, compact: true)
     private let cardSettingsButton = TemotoIconButton(
         symbolName: "slider.horizontal.3",
         accessibilityLabel: "显示器设置",
         tooltip: "此显示器高级设置",
-        pointSize: 11,
+        pointSize: 12,
         weight: .medium,
-        dimension: 22
+        dimension: TemotoGestalt.iconButtonSize
     )
 
+    private let slidersGroup = NSStackView()
     private let brightnessSlider = TemotoPillSlider()
     private let brightnessModeBadge = TemotoBadgeView(text: "原生", style: .neutral)
 
     private let volumeRowStack = NSStackView()
-    private let muteButton = TemotoIconButton(
-        symbolName: "speaker.slash",
-        accessibilityLabel: "静音切换",
-        tooltip: "静音 / 取消静音",
-        pointSize: 11,
-        weight: .semibold,
-        dimension: 24
-    )
     private let volumeSlider = TemotoPillSlider()
     private let volumeBadge = TemotoBadgeView(text: "DDC", style: .neutral)
 
+    private let configDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
+    private let configGroup = NSStackView()
+
     private let inputRowStack = NSStackView()
-    private let inputPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let inputPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: true)
     private var displayedInputSources: [DDCInputSource] = []
 
-    private let resolutionDivider = TemotoSeparatorView()
     private let resolutionRowStack = NSStackView()
-    private let resolutionPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let refreshPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let resolutionPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: true)
+    private let refreshPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: false)
 
     private struct ResolutionGroup {
         let width: Int
@@ -81,7 +76,6 @@ final class DisplayCardView: NSView {
     private let nativeHiDPIButton = TemotoActionPillButton(title: "开启原生 HiDPI", symbolName: "sparkles")
     private let virtualHiDPIButton = TemotoActionPillButton(title: "虚拟 HiDPI 镜像", symbolName: "rectangle.on.rectangle")
 
-    private let colorModeDivider = TemotoSeparatorView()
     private lazy var colorModeSection = ColorModeSectionView(settings: settings)
 
     private let statusBannerContainer = NSView()
@@ -171,7 +165,7 @@ final class DisplayCardView: NSView {
 
         mainStack.orientation = .vertical
         mainStack.alignment = .leading
-        mainStack.spacing = 9
+        mainStack.spacing = TemotoGestalt.groupGap
         mainStack.translatesAutoresizingMaskIntoConstraints = false
         cardContainer.addSubview(mainStack)
 
@@ -181,18 +175,15 @@ final class DisplayCardView: NSView {
             cardContainer.topAnchor.constraint(equalTo: topAnchor),
             cardContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            mainStack.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: 12),
-            mainStack.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -12),
-            mainStack.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: 11),
-            mainStack.bottomAnchor.constraint(equalTo: cardContainer.bottomAnchor, constant: -11)
+            mainStack.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: TemotoGestalt.cardPadding),
+            mainStack.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -TemotoGestalt.cardPadding),
+            mainStack.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: TemotoGestalt.cardPadding),
+            mainStack.bottomAnchor.constraint(equalTo: cardContainer.bottomAnchor, constant: -TemotoGestalt.cardPadding)
         ])
 
         buildHeaderRow()
-        buildBrightnessRow()
-        buildVolumeRow()
-        buildInputSourceRow()
-        buildResolutionSection()
-        buildHiDPIActionRow()
+        buildSlidersGroup()
+        buildConfigGroup()
         buildColorModeSection()
         buildStatusBanner()
     }
@@ -202,17 +193,17 @@ final class DisplayCardView: NSView {
         displayIconView.contentTintColor = .secondaryLabelColor
         displayIconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            displayIconView.widthAnchor.constraint(equalToConstant: 20),
-            displayIconView.heightAnchor.constraint(equalToConstant: 20)
+            displayIconView.widthAnchor.constraint(equalToConstant: TemotoSpace.x5),
+            displayIconView.heightAnchor.constraint(equalToConstant: TemotoSpace.x5)
         ])
 
-        nameLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        nameLabel.font = TemotoTypography.cardTitle
         nameLabel.textColor = .labelColor
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.maximumNumberOfLines = 1
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        subtitleLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        subtitleLabel.font = TemotoTypography.cardSubtitle
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
@@ -221,12 +212,12 @@ final class DisplayCardView: NSView {
         let subtitleRow = NSStackView(views: [subtitleLabel, hidpiBadge, virtualBadge])
         subtitleRow.orientation = .horizontal
         subtitleRow.alignment = .centerY
-        subtitleRow.spacing = 5
+        subtitleRow.spacing = TemotoGestalt.atomicGap
 
         let titleColumn = NSStackView(views: [nameLabel, subtitleRow])
         titleColumn.orientation = .vertical
         titleColumn.alignment = .leading
-        titleColumn.spacing = 2
+        titleColumn.spacing = TemotoGestalt.atomicGap
         titleColumn.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         cardSettingsButton.target = self
@@ -235,14 +226,19 @@ final class DisplayCardView: NSView {
         let headerRow = NSStackView(views: [displayIconView, titleColumn, NSView(), cardSettingsButton])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
-        headerRow.spacing = 8
+        headerRow.spacing = TemotoGestalt.siblingGap
         headerRow.translatesAutoresizingMaskIntoConstraints = false
 
         mainStack.addArrangedSubview(headerRow)
         headerRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
     }
 
-    private func buildBrightnessRow() {
+    private func buildSlidersGroup() {
+        slidersGroup.orientation = .vertical
+        slidersGroup.alignment = .leading
+        slidersGroup.spacing = TemotoGestalt.siblingGap
+        slidersGroup.translatesAutoresizingMaskIntoConstraints = false
+
         brightnessSlider.symbolName = "sun.max.fill"
         brightnessSlider.setAccessibilityLabel("显示器亮度")
         brightnessSlider.onValueChanged = { [weak self] sliderValue, isContinuous in
@@ -250,26 +246,23 @@ final class DisplayCardView: NSView {
             self.handleBrightnessSliderInput(sliderValue, isContinuous: isContinuous)
         }
 
-        brightnessModeBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        brightnessModeBadge.widthAnchor.constraint(equalToConstant: TemotoGestalt.trailingBadgeWidth).isActive = true
 
-        let row = NSStackView(views: [brightnessSlider, brightnessModeBadge])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 7
-        row.translatesAutoresizingMaskIntoConstraints = false
-
-        mainStack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
-    }
-
-    private func buildVolumeRow() {
-        muteButton.target = self
-        muteButton.action = #selector(handleToggleMute)
+        let brightnessRow = NSStackView(views: [brightnessSlider, brightnessModeBadge])
+        brightnessRow.orientation = .horizontal
+        brightnessRow.alignment = .centerY
+        brightnessRow.spacing = TemotoGestalt.siblingGap
+        brightnessRow.translatesAutoresizingMaskIntoConstraints = false
 
         volumeSlider.minimumValue = 0
         volumeSlider.maximumValue = 100
         volumeSlider.symbolName = "speaker.wave.2.fill"
         volumeSlider.setAccessibilityLabel("音量")
+        volumeSlider.toolTip = "拖动调节音量，点击左侧喇叭图标切换静音"
+        volumeSlider.onLeadingIconClick = { [weak self] in
+            guard let self else { return }
+            self.actions.onToggleMute(self.display)
+        }
         volumeSlider.onValueChanged = { [weak self] sliderValue, isContinuous in
             guard let self, !self.isUpdatingControls else { return }
             let level = Int(sliderValue.rounded())
@@ -277,77 +270,64 @@ final class DisplayCardView: NSView {
             self.actions.onVolumeChanged(self.display, level, isContinuous)
         }
 
-        volumeBadge.widthAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        volumeBadge.widthAnchor.constraint(equalToConstant: TemotoGestalt.trailingBadgeWidth).isActive = true
 
         volumeRowStack.orientation = .horizontal
         volumeRowStack.alignment = .centerY
-        volumeRowStack.spacing = 6
+        volumeRowStack.spacing = TemotoGestalt.siblingGap
         volumeRowStack.translatesAutoresizingMaskIntoConstraints = false
         volumeRowStack.addArrangedSubview(volumeSlider)
-        volumeRowStack.addArrangedSubview(muteButton)
         volumeRowStack.addArrangedSubview(volumeBadge)
 
-        mainStack.addArrangedSubview(volumeRowStack)
-        volumeRowStack.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        slidersGroup.addArrangedSubview(brightnessRow)
+        slidersGroup.addArrangedSubview(volumeRowStack)
+        brightnessRow.widthAnchor.constraint(equalTo: slidersGroup.widthAnchor).isActive = true
+        volumeRowStack.widthAnchor.constraint(equalTo: slidersGroup.widthAnchor).isActive = true
+
+        mainStack.addArrangedSubview(slidersGroup)
+        slidersGroup.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
     }
 
-    private func buildInputSourceRow() {
-        let label = makeRowCaption("信号源")
+    private func buildConfigGroup() {
+        mainStack.addArrangedSubview(configDivider)
+        configDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        mainStack.setCustomSpacing(TemotoGestalt.siblingGap, after: configDivider)
 
-        inputPopUp.controlSize = .small
-        inputPopUp.font = .systemFont(ofSize: 11.5, weight: .medium)
-        (inputPopUp.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
-        inputPopUp.target = self
-        inputPopUp.action = #selector(handleInputSourcePicked)
-        inputPopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        inputPopUp.setContentHuggingPriority(.init(1), for: .horizontal)
+        configGroup.orientation = .vertical
+        configGroup.alignment = .leading
+        configGroup.spacing = TemotoGestalt.siblingGap
+        configGroup.translatesAutoresizingMaskIntoConstraints = false
+
+        let inputLabel = makeRowCaption("信号源")
+        inputPopUp.onSelectTag = { [weak self] idx in
+            self?.handleInputSourcePicked(tag: idx)
+        }
 
         inputRowStack.orientation = .horizontal
         inputRowStack.alignment = .centerY
-        inputRowStack.spacing = 8
+        inputRowStack.spacing = TemotoGestalt.siblingGap
         inputRowStack.translatesAutoresizingMaskIntoConstraints = false
-        inputRowStack.addArrangedSubview(label)
+        inputRowStack.addArrangedSubview(inputLabel)
         inputRowStack.addArrangedSubview(inputPopUp)
 
-        mainStack.addArrangedSubview(inputRowStack)
-        inputRowStack.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
-    }
+        let resLabel = makeRowCaption("分辨率")
+        resolutionPopUp.onSelectTag = { [weak self] idx in
+            self?.handleResolutionPicked(tag: idx)
+        }
 
-    private func buildResolutionSection() {
-        mainStack.addArrangedSubview(resolutionDivider)
-        resolutionDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
-
-        let label = makeRowCaption("分辨率")
-
-        resolutionPopUp.controlSize = .small
-        resolutionPopUp.font = .systemFont(ofSize: 11.5, weight: .medium)
-        (resolutionPopUp.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
-        resolutionPopUp.target = self
-        resolutionPopUp.action = #selector(handleResolutionPicked)
-        resolutionPopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        resolutionPopUp.setContentHuggingPriority(.init(1), for: .horizontal)
-
-        refreshPopUp.controlSize = .small
-        refreshPopUp.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        refreshPopUp.target = self
-        refreshPopUp.action = #selector(handleRefreshRatePicked)
-        refreshPopUp.setContentHuggingPriority(.required, for: .horizontal)
-        refreshPopUp.setContentCompressionResistancePriority(.required, for: .horizontal)
-        refreshPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
+        refreshPopUp.onSelectTag = { [weak self] idx in
+            self?.handleRefreshRatePicked(tag: idx)
+        }
+        refreshPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
 
         resolutionRowStack.orientation = .horizontal
         resolutionRowStack.alignment = .centerY
-        resolutionRowStack.spacing = 6
+        resolutionRowStack.spacing = TemotoGestalt.siblingGap
         resolutionRowStack.translatesAutoresizingMaskIntoConstraints = false
-        resolutionRowStack.addArrangedSubview(label)
+        resolutionRowStack.addArrangedSubview(resLabel)
         resolutionRowStack.addArrangedSubview(resolutionPopUp)
         resolutionRowStack.addArrangedSubview(refreshPopUp)
 
-        mainStack.addArrangedSubview(resolutionRowStack)
-        resolutionRowStack.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
-    }
-
-    private func buildHiDPIActionRow() {
         nativeHiDPIButton.toolTip = "写入系统 Display Override 配置启用原生 HiDPI 平滑缩放（需要管理员密码）"
         nativeHiDPIButton.onClick = { [weak self] in
             self?.handleNativeHiDPIClicked()
@@ -361,17 +341,23 @@ final class DisplayCardView: NSView {
         hidpiActionRow.orientation = .horizontal
         hidpiActionRow.alignment = .centerY
         hidpiActionRow.distribution = .fillEqually
-        hidpiActionRow.spacing = 7
+        hidpiActionRow.spacing = TemotoGestalt.siblingGap
         hidpiActionRow.translatesAutoresizingMaskIntoConstraints = false
         hidpiActionRow.addArrangedSubview(nativeHiDPIButton)
         hidpiActionRow.addArrangedSubview(virtualHiDPIButton)
 
-        mainStack.addArrangedSubview(hidpiActionRow)
-        hidpiActionRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        configGroup.addArrangedSubview(inputRowStack)
+        configGroup.addArrangedSubview(resolutionRowStack)
+        configGroup.addArrangedSubview(hidpiActionRow)
+        inputRowStack.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
+        resolutionRowStack.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
+        hidpiActionRow.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
+
+        mainStack.addArrangedSubview(configGroup)
+        configGroup.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
     }
 
     private func buildColorModeSection() {
-        colorModeDivider.isHidden = true
         colorModeSection.isHidden = true
 
         colorModeSection.onSelectColorMode = { [weak self] mode in
@@ -394,8 +380,6 @@ final class DisplayCardView: NSView {
             self?.onLayoutHeightMayHaveChanged?()
         }
 
-        mainStack.addArrangedSubview(colorModeDivider)
-        colorModeDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
         mainStack.addArrangedSubview(colorModeSection)
         colorModeSection.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
     }
@@ -404,15 +388,15 @@ final class DisplayCardView: NSView {
         statusBannerContainer.translatesAutoresizingMaskIntoConstraints = false
         statusBannerContainer.isHidden = true
 
-        statusBannerLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        statusBannerLabel.font = TemotoTypography.caption
         statusBannerLabel.textColor = .secondaryLabelColor
         statusBannerLabel.maximumNumberOfLines = 2
         statusBannerLabel.translatesAutoresizingMaskIntoConstraints = false
 
         statusBannerContainer.addSubview(statusBannerLabel)
         NSLayoutConstraint.activate([
-            statusBannerLabel.leadingAnchor.constraint(equalTo: statusBannerContainer.leadingAnchor, constant: 2),
-            statusBannerLabel.trailingAnchor.constraint(equalTo: statusBannerContainer.trailingAnchor, constant: -2),
+            statusBannerLabel.leadingAnchor.constraint(equalTo: statusBannerContainer.leadingAnchor, constant: TemotoGestalt.atomicGap),
+            statusBannerLabel.trailingAnchor.constraint(equalTo: statusBannerContainer.trailingAnchor, constant: -TemotoGestalt.atomicGap),
             statusBannerLabel.topAnchor.constraint(equalTo: statusBannerContainer.topAnchor),
             statusBannerLabel.bottomAnchor.constraint(equalTo: statusBannerContainer.bottomAnchor)
         ])
@@ -423,10 +407,10 @@ final class DisplayCardView: NSView {
 
     private func makeRowCaption(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 11.5, weight: .medium)
+        label.font = TemotoTypography.formLabel
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        label.widthAnchor.constraint(equalToConstant: TemotoGestalt.formLabelWidth).isActive = true
         label.setContentHuggingPriority(.required, for: .horizontal)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         return label
@@ -492,7 +476,6 @@ final class DisplayCardView: NSView {
         }
 
         let hasModes = !info.availableModes.isEmpty || (info.isVirtualHiDPIMirrorActive && info.currentMode != nil)
-        resolutionDivider.isHidden = !hasModes && (info.isBuiltin || info.isVirtual)
         resolutionRowStack.isHidden = !hasModes
         if hasModes {
             syncResolutionPopUps(from: info)
@@ -504,8 +487,15 @@ final class DisplayCardView: NSView {
             syncHiDPIActionButtons(from: info)
         }
 
+        let hasConfigGroup = shouldShowInputs || hasModes || showHiDPIStrip
+        configDivider.isHidden = !hasConfigGroup
+        configGroup.isHidden = !hasConfigGroup
+        mainStack.setCustomSpacing(
+            hasConfigGroup ? TemotoGestalt.siblingGap : TemotoGestalt.groupGap,
+            after: slidersGroup
+        )
+
         let showColorMode = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
-        colorModeDivider.isHidden = !showColorMode
         colorModeSection.isHidden = !showColorMode
         if showColorMode {
             colorModeSection.update(from: info)
@@ -519,13 +509,14 @@ final class DisplayCardView: NSView {
     private func visibilitySignature() -> Int {
         var mask = 0
         if !volumeRowStack.isHidden { mask |= 1 << 0 }
-        if !inputRowStack.isHidden { mask |= 1 << 1 }
-        if !resolutionRowStack.isHidden { mask |= 1 << 2 }
-        if !refreshPopUp.isHidden { mask |= 1 << 3 }
-        if !hidpiActionRow.isHidden { mask |= 1 << 4 }
-        if !colorModeSection.isHidden { mask |= 1 << 5 }
-        if colorModeSection.isExpanded { mask |= 1 << 6 }
-        if !statusBannerContainer.isHidden { mask |= 1 << 7 }
+        if !configGroup.isHidden { mask |= 1 << 1 }
+        if !inputRowStack.isHidden { mask |= 1 << 2 }
+        if !resolutionRowStack.isHidden { mask |= 1 << 3 }
+        if !refreshPopUp.isHidden { mask |= 1 << 4 }
+        if !hidpiActionRow.isHidden { mask |= 1 << 5 }
+        if !colorModeSection.isHidden { mask |= 1 << 6 }
+        if colorModeSection.isExpanded { mask |= 1 << 7 }
+        if !statusBannerContainer.isHidden { mask |= 1 << 8 }
         return mask
     }
 
@@ -582,11 +573,9 @@ final class DisplayCardView: NSView {
     private func updateVolumeSliderVisuals(volume: Int, isMuted: Bool) {
         volumeSlider.isDimmedStyle = isMuted
         if isMuted {
-            muteButton.setSymbol("speaker.slash.fill", pointSize: 11, weight: .semibold)
-            muteButton.isActiveState = true
-            muteButton.toolTip = "取消静音"
             volumeSlider.symbolName = "speaker.slash.fill"
             volumeSlider.valueFormatter = { _ in "静音" }
+            volumeSlider.toolTip = "点击左侧喇叭图标取消静音，或拖动调节音量"
         } else {
             let sym: String
             if volume == 0 {
@@ -598,11 +587,9 @@ final class DisplayCardView: NSView {
             } else {
                 sym = "speaker.wave.3.fill"
             }
-            muteButton.setSymbol("speaker.slash", pointSize: 11, weight: .medium)
-            muteButton.isActiveState = false
-            muteButton.toolTip = "静音"
             volumeSlider.symbolName = sym
             volumeSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
+            volumeSlider.toolTip = "拖动调节音量，点击左侧喇叭图标切换静音"
         }
     }
 
@@ -613,7 +600,6 @@ final class DisplayCardView: NSView {
         }
         displayedInputSources = sources
 
-        inputPopUp.removeAllItems()
         let menu = NSMenu()
 
         if info.currentInputSource == nil {
@@ -632,7 +618,7 @@ final class DisplayCardView: NSView {
             menu.addItem(item)
         }
 
-        inputPopUp.menu = menu
+        inputPopUp.setMenu(menu)
         if let current = info.currentInputSource,
            let selectedIndex = sources.firstIndex(where: { $0.code == current.code }) {
             inputPopUp.selectItem(withTag: selectedIndex)
@@ -727,7 +713,7 @@ final class DisplayCardView: NSView {
             menu.addItem(item)
         }
 
-        resolutionPopUp.menu = menu
+        resolutionPopUp.setMenu(menu)
         if isVirtualMirror, info.currentMode != nil {
             resolutionPopUp.selectItem(withTag: -1)
         } else if let selectedGroupIndex {
@@ -749,7 +735,7 @@ final class DisplayCardView: NSView {
                 }
                 rateMenu.addItem(item)
             }
-            refreshPopUp.menu = rateMenu
+            refreshPopUp.setMenu(rateMenu)
             refreshPopUp.selectItem(withTag: selectedRateIdx)
             refreshPopUp.isHidden = false
         } else {
@@ -828,24 +814,18 @@ final class DisplayCardView: NSView {
         actions.onBrightnessChanged(display, hardwareBrightness, gammaFactor, isContinuous)
     }
 
-    @objc private func handleToggleMute() {
-        actions.onToggleMute(display)
-    }
-
     @objc private func handleOpenCardSettings() {
         actions.onOpenDisplaySettings(display)
     }
 
-    @objc private func handleInputSourcePicked() {
-        let idx = inputPopUp.selectedTag()
+    private func handleInputSourcePicked(tag idx: Int) {
         guard idx >= 0, idx < displayedInputSources.count else { return }
         let source = displayedInputSources[idx]
         actions.onSelectInputSource(display, source)
         showTransientMessage("已发送切换信号源指令：\(source.name)")
     }
 
-    @objc private func handleResolutionPicked() {
-        let idx = resolutionPopUp.selectedTag()
+    private func handleResolutionPicked(tag idx: Int) {
         guard idx >= 0, idx < resolutionGroups.count else { return }
         let group = resolutionGroups[idx]
         let preferredRate = display.currentMode?.refreshRate ?? 60
@@ -855,8 +835,7 @@ final class DisplayCardView: NSView {
         actions.onSelectDisplayMode(display, chosen)
     }
 
-    @objc private func handleRefreshRatePicked() {
-        let idx = refreshPopUp.selectedTag()
+    private func handleRefreshRatePicked(tag idx: Int) {
         guard idx >= 0, idx < currentRefreshModes.count else { return }
         let mode = currentRefreshModes[idx]
         actions.onSelectDisplayMode(display, mode)

@@ -3,9 +3,9 @@ import TemotoCore
 
 @MainActor
 final class MenuPanel: NSPanel {
-    static let panelWidth: CGFloat = 356
-    private static let screenPadding: CGFloat = 8
-    private static let statusBarGap: CGFloat = 6
+    static let panelWidth: CGFloat = TemotoGestalt.panelWidth
+    private static let screenPadding: CGFloat = TemotoSpace.x2
+    private static let statusBarGap: CGFloat = TemotoSpace.x2
 
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?

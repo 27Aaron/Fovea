@@ -24,15 +24,16 @@ final class ColorModeSectionView: NSView {
     private let otherRefreshRow = NSStackView()
     private let otherRefreshLabel = NSTextField(labelWithString: "")
 
-    private let protectionSeparator = TemotoSeparatorView()
+    private let protectionSeparator = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
     private let protectionRow = NSStackView()
     private let protectionIconView = NSImageView()
     private let protectionResetButton = ColorModeMiniResetButton()
     private let protectionSwitch = NSSwitch()
 
-    private let ditheringSeparator = TemotoSeparatorView()
+    private let ditheringSeparator = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
     private let ditheringRow = NSStackView()
     private let ditheringSwitch = NSSwitch()
+    private let ditheringNoteContainer = NSView()
     private let ditheringNoteLabel = NSTextField(wrappingLabelWithString: "当前连接为 8-bit，抖色可减少渐变断层；易眼疲劳可关闭")
 
     init(settings: AppSettings? = nil) {
@@ -51,7 +52,7 @@ final class ColorModeSectionView: NSView {
 
         outerStack.orientation = .vertical
         outerStack.alignment = .leading
-        outerStack.spacing = 6
+        outerStack.spacing = TemotoGestalt.siblingGap
         outerStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(outerStack)
 
@@ -73,15 +74,15 @@ final class ColorModeSectionView: NSView {
 
         bodyStack.orientation = .vertical
         bodyStack.alignment = .leading
-        bodyStack.spacing = 6
+        bodyStack.spacing = TemotoGestalt.siblingGap
         bodyStack.translatesAutoresizingMaskIntoConstraints = false
         bodyContainer.addSubview(bodyStack)
 
         NSLayoutConstraint.activate([
-            bodyStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor, constant: 8),
-            bodyStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor, constant: -8),
-            bodyStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor, constant: 7),
-            bodyStack.bottomAnchor.constraint(equalTo: bodyContainer.bottomAnchor, constant: -8)
+            bodyStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor, constant: TemotoGestalt.subSurfacePadding),
+            bodyStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor, constant: -TemotoGestalt.subSurfacePadding),
+            bodyStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor, constant: TemotoGestalt.subSurfacePadding),
+            bodyStack.bottomAnchor.constraint(equalTo: bodyContainer.bottomAnchor, constant: -TemotoGestalt.subSurfacePadding)
         ])
 
         buildModesBlock()
@@ -95,7 +96,7 @@ final class ColorModeSectionView: NSView {
     private func buildModesBlock() {
         modesStack.orientation = .vertical
         modesStack.alignment = .leading
-        modesStack.spacing = 3
+        modesStack.spacing = TemotoGestalt.atomicGap
         modesStack.translatesAutoresizingMaskIntoConstraints = false
 
         bodyStack.addArrangedSubview(modesStack)
@@ -114,15 +115,15 @@ final class ColorModeSectionView: NSView {
             infoIcon.heightAnchor.constraint(equalToConstant: 13)
         ])
 
-        otherRefreshLabel.font = .systemFont(ofSize: 10.5, weight: .regular)
+        otherRefreshLabel.font = TemotoTypography.microCaption
         otherRefreshLabel.textColor = .secondaryLabelColor
         otherRefreshLabel.lineBreakMode = .byTruncatingTail
         otherRefreshLabel.maximumNumberOfLines = 1
 
         otherRefreshRow.orientation = .horizontal
         otherRefreshRow.alignment = .centerY
-        otherRefreshRow.spacing = 5
-        otherRefreshRow.edgeInsets = NSEdgeInsets(top: 2, left: 4, bottom: 0, right: 4)
+        otherRefreshRow.spacing = TemotoGestalt.atomicGap
+        otherRefreshRow.edgeInsets = NSEdgeInsets(top: 0, left: TemotoSpace.x1, bottom: 0, right: TemotoSpace.x1)
         otherRefreshRow.translatesAutoresizingMaskIntoConstraints = false
         otherRefreshRow.addArrangedSubview(infoIcon)
         otherRefreshRow.addArrangedSubview(otherRefreshLabel)
@@ -144,7 +145,7 @@ final class ColorModeSectionView: NSView {
         ])
 
         let titleLabel = NSTextField(labelWithString: "自动设定保护")
-        titleLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        titleLabel.font = TemotoTypography.formLabel
         titleLabel.textColor = .labelColor
         titleLabel.toolTip = "睡眠唤醒、热插拔或切换刷新率后自动恢复已选色彩模式"
 
@@ -161,8 +162,8 @@ final class ColorModeSectionView: NSView {
 
         protectionRow.orientation = .horizontal
         protectionRow.alignment = .centerY
-        protectionRow.spacing = 6
-        protectionRow.edgeInsets = NSEdgeInsets(top: 1, left: 2, bottom: 1, right: 2)
+        protectionRow.spacing = TemotoGestalt.siblingGap
+        protectionRow.edgeInsets = NSEdgeInsets(top: 0, left: TemotoSpace.x1, bottom: 0, right: TemotoSpace.x1)
         protectionRow.translatesAutoresizingMaskIntoConstraints = false
         protectionRow.addArrangedSubview(protectionIconView)
         protectionRow.addArrangedSubview(titleLabel)
@@ -192,7 +193,7 @@ final class ColorModeSectionView: NSView {
         ])
 
         let titleLabel = NSTextField(labelWithString: "GPU 抖色")
-        titleLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        titleLabel.font = TemotoTypography.formLabel
         titleLabel.textColor = .labelColor
         titleLabel.toolTip = "控制 Apple Silicon 显示控制器的帧缓冲色彩抖动（Dithering）"
 
@@ -203,8 +204,8 @@ final class ColorModeSectionView: NSView {
 
         ditheringRow.orientation = .horizontal
         ditheringRow.alignment = .centerY
-        ditheringRow.spacing = 6
-        ditheringRow.edgeInsets = NSEdgeInsets(top: 1, left: 2, bottom: 1, right: 2)
+        ditheringRow.spacing = TemotoGestalt.siblingGap
+        ditheringRow.edgeInsets = NSEdgeInsets(top: 0, left: TemotoSpace.x1, bottom: 0, right: TemotoSpace.x1)
         ditheringRow.translatesAutoresizingMaskIntoConstraints = false
         ditheringRow.addArrangedSubview(icon)
         ditheringRow.addArrangedSubview(titleLabel)
@@ -214,14 +215,24 @@ final class ColorModeSectionView: NSView {
         bodyStack.addArrangedSubview(ditheringRow)
         ditheringRow.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
-        ditheringNoteLabel.font = .systemFont(ofSize: 10, weight: .regular)
+        ditheringNoteContainer.translatesAutoresizingMaskIntoConstraints = false
+        ditheringNoteContainer.isHidden = true
+
+        ditheringNoteLabel.font = TemotoTypography.microCaption
         ditheringNoteLabel.textColor = .secondaryLabelColor
         ditheringNoteLabel.maximumNumberOfLines = 2
         ditheringNoteLabel.translatesAutoresizingMaskIntoConstraints = false
-        ditheringNoteLabel.isHidden = true
+        ditheringNoteContainer.addSubview(ditheringNoteLabel)
 
-        bodyStack.addArrangedSubview(ditheringNoteLabel)
-        ditheringNoteLabel.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        NSLayoutConstraint.activate([
+            ditheringNoteLabel.leadingAnchor.constraint(equalTo: ditheringNoteContainer.leadingAnchor, constant: TemotoSpace.x1),
+            ditheringNoteLabel.trailingAnchor.constraint(equalTo: ditheringNoteContainer.trailingAnchor, constant: -TemotoSpace.x1),
+            ditheringNoteLabel.topAnchor.constraint(equalTo: ditheringNoteContainer.topAnchor),
+            ditheringNoteLabel.bottomAnchor.constraint(equalTo: ditheringNoteContainer.bottomAnchor)
+        ])
+
+        bodyStack.addArrangedSubview(ditheringNoteContainer)
+        ditheringNoteContainer.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
     }
 
     func update(from info: DisplayInfo) {
@@ -307,9 +318,9 @@ final class ColorModeSectionView: NSView {
         if let dithering {
             ditheringSwitch.state = dithering ? .on : .off
             let is8Bit = (snapshot?.current.bitDepth == 8)
-            ditheringNoteLabel.isHidden = !is8Bit
+            ditheringNoteContainer.isHidden = !is8Bit
         } else {
-            ditheringNoteLabel.isHidden = true
+            ditheringNoteContainer.isHidden = true
         }
 
         if isExpanded && layoutSignature() != oldSignature {
@@ -358,7 +369,7 @@ final class ColorModeSectionView: NSView {
         sig = sig * 31 + (otherRefreshRow.isHidden ? 0 : 1)
         sig = sig * 31 + (protectionRow.isHidden ? 0 : 1)
         sig = sig * 31 + (ditheringRow.isHidden ? 0 : 1)
-        sig = sig * 31 + (ditheringNoteLabel.isHidden ? 0 : 1)
+        sig = sig * 31 + (ditheringNoteContainer.isHidden ? 0 : 1)
         return sig
     }
 
@@ -401,8 +412,9 @@ private final class ColorModeDisclosureHeaderView: NSControl {
     private func configure() {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1.0
         setAccessibilityRole(.disclosureTriangle)
         setAccessibilityLabel("色彩模式")
 
@@ -419,7 +431,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             iconView.heightAnchor.constraint(equalToConstant: 15)
         ])
 
-        titleLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        titleLabel.font = TemotoTypography.control
         titleLabel.textColor = .labelColor
 
         let shieldCfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
@@ -444,17 +456,27 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         ])
         setExpanded(false)
 
-        let row = NSStackView(views: [iconView, titleLabel, NSView(), protectedDot, summaryBadge, chevronView])
+        let leadingGroup = NSStackView(views: [iconView, titleLabel])
+        leadingGroup.orientation = .horizontal
+        leadingGroup.alignment = .centerY
+        leadingGroup.spacing = TemotoGestalt.siblingGap
+
+        let trailingGroup = NSStackView(views: [protectedDot, summaryBadge, chevronView])
+        trailingGroup.orientation = .horizontal
+        trailingGroup.alignment = .centerY
+        trailingGroup.spacing = TemotoGestalt.atomicGap + 2
+
+        let row = NSStackView(views: [leadingGroup, NSView(), trailingGroup])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 6
+        row.spacing = TemotoGestalt.siblingGap
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 26),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+            heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoSpace.x2),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoSpace.x2),
             row.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
         updateBackground()
@@ -478,6 +500,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         )?.withSymbolConfiguration(cfg)
         img?.isTemplate = true
         chevronView.image = img
+        updateBackground()
     }
 
     override func updateTrackingAreas() {
@@ -527,13 +550,22 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
             let base: NSColor = isDark ? .white : .black
+            let bgAlpha: CGFloat
             if self.isPressed {
-                self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.13 : 0.09).cgColor
+                bgAlpha = isDark ? 0.14 : 0.095
             } else if self.isHovered {
-                self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.08 : 0.05).cgColor
+                bgAlpha = isDark ? 0.095 : 0.06
+            } else if self.expandedState {
+                bgAlpha = isDark ? 0.075 : 0.045
             } else {
-                self.layer?.backgroundColor = NSColor.clear.cgColor
+                bgAlpha = isDark ? 0.05 : 0.032
             }
+            self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
+            self.layer?.borderColor = base.withAlphaComponent(
+                self.isHovered || self.isPressed
+                    ? (isDark ? 0.15 : 0.11)
+                    : (isDark ? 0.09 : 0.07)
+            ).cgColor
         }
     }
 }
@@ -543,9 +575,9 @@ private final class ColorModeBodyContainerView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 9
+        layer?.cornerRadius = TemotoGestalt.subSurfaceRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 0.75
+        layer?.borderWidth = 1.0
         updateColors()
     }
 
@@ -598,7 +630,7 @@ private final class ColorModeOptionRowView: NSControl {
     private func buildUI(mode: DisplayColorMode) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 6.5
+        layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
         setAccessibilityRole(.button)
         setAccessibilityLabel(mode.fullSummary)
@@ -627,7 +659,7 @@ private final class ColorModeOptionRowView: NSControl {
         var leftViews: [NSView] = [indicator, bitDepthLabel]
         if mode.isPreferred {
             let star = NSTextField(labelWithString: "★")
-            star.font = .systemFont(ofSize: 10, weight: .semibold)
+            star.font = TemotoTypography.badge
             star.textColor = .systemOrange
             star.toolTip = "系统推荐默认色彩模式"
             star.setContentHuggingPriority(.required, for: .horizontal)
@@ -637,7 +669,7 @@ private final class ColorModeOptionRowView: NSControl {
         let leftStack = NSStackView(views: leftViews)
         leftStack.orientation = .horizontal
         leftStack.alignment = .centerY
-        leftStack.spacing = 4
+        leftStack.spacing = TemotoGestalt.atomicGap
 
         var badgeViews: [NSView] = []
         badgeViews.append(
@@ -680,19 +712,19 @@ private final class ColorModeOptionRowView: NSControl {
         let badgesStack = NSStackView(views: badgeViews)
         badgesStack.orientation = .horizontal
         badgesStack.alignment = .centerY
-        badgesStack.spacing = 3.5
+        badgesStack.spacing = TemotoGestalt.atomicGap
 
         let row = NSStackView(views: [leftStack, NSView(), badgesStack])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 6
+        row.spacing = TemotoGestalt.siblingGap
         row.translatesAutoresizingMaskIntoConstraints = false
         addSubview(row)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 26),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoSpace.x2),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoSpace.x2),
             row.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
 
@@ -783,20 +815,20 @@ private final class ColorModeMiniResetButton: NSControl {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 5
+        layer?.cornerRadius = TemotoGestalt.badgeRadius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.75
         setAccessibilityRole(.button)
         setAccessibilityLabel("恢复自动色彩模式")
 
-        label.font = .systemFont(ofSize: 10, weight: .medium)
+        label.font = TemotoTypography.badge
         label.textColor = .secondaryLabelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
 
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoSpace.x2),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoSpace.x2),
             label.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2)
         ])

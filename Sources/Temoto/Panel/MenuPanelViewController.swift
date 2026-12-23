@@ -20,17 +20,17 @@ final class MenuPanelViewController: NSViewController {
         symbolName: "align.vertical.center",
         accessibilityLabel: "屏幕对齐校准",
         tooltip: "屏幕对齐校准",
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 26
+        dimension: TemotoGestalt.iconButtonSize
     )
     private let refreshButton = TemotoIconButton(
         symbolName: "arrow.clockwise",
         accessibilityLabel: "刷新显示器",
         tooltip: "重新扫描显示器与状态",
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 26
+        dimension: TemotoGestalt.iconButtonSize
     )
     private let settingsButton = TemotoIconButton(
         symbolName: "gearshape",
@@ -38,15 +38,15 @@ final class MenuPanelViewController: NSViewController {
         tooltip: "偏好设置…",
         pointSize: 12.5,
         weight: .medium,
-        dimension: 26
+        dimension: TemotoGestalt.iconButtonSize
     )
     private let quitButton = TemotoIconButton(
         symbolName: "power",
         accessibilityLabel: "退出 Temoto",
         tooltip: "退出 Temoto",
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 26
+        dimension: TemotoGestalt.iconButtonSize
     )
 
     private let scrollView = NSScrollView()
@@ -58,8 +58,8 @@ final class MenuPanelViewController: NSViewController {
     private var cardsByUUID: [String: DisplayCardView] = [:]
     private var orderedUUIDs: [String] = []
 
-    private let headerHeight: CGFloat = 46
-    private let verticalPadding: CGFloat = 20
+    private let headerHeight: CGFloat = TemotoGestalt.headerHeight
+    private let verticalPadding: CGFloat = TemotoGestalt.panelPadding * 2
 
     init(cardActions: DisplayCardActions, settings: AppSettings? = nil) {
         self.cardActions = cardActions
@@ -163,7 +163,7 @@ final class MenuPanelViewController: NSViewController {
             return headerHeight + 132
         }
         let stackSize = cardsStack.fittingSize
-        return headerHeight + stackSize.height + verticalPadding + 4
+        return headerHeight + stackSize.height + verticalPadding + 2
     }
 
     private func buildGlassContainer(in root: NSView) {
@@ -171,7 +171,7 @@ final class MenuPanelViewController: NSViewController {
         visualEffectView.blendingMode = .behindWindow
         visualEffectView.state = .active
         visualEffectView.wantsLayer = true
-        visualEffectView.layer?.cornerRadius = 16
+        visualEffectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         visualEffectView.layer?.cornerCurve = .continuous
         visualEffectView.layer?.borderWidth = 1.0
         visualEffectView.layer?.masksToBounds = true
@@ -200,7 +200,7 @@ final class MenuPanelViewController: NSViewController {
         brandIcon.translatesAutoresizingMaskIntoConstraints = false
 
         let titleLabel = NSTextField(labelWithString: "Temoto")
-        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.font = TemotoTypography.panelTitle
         titleLabel.textColor = .labelColor
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -219,16 +219,16 @@ final class MenuPanelViewController: NSViewController {
         let leftStack = NSStackView(views: [brandIcon, titleLabel, countBadge])
         leftStack.orientation = .horizontal
         leftStack.alignment = .centerY
-        leftStack.spacing = 7
+        leftStack.spacing = TemotoGestalt.siblingGap
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
         let rightStack = NSStackView(views: [alignButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
-        rightStack.spacing = 2
+        rightStack.spacing = TemotoGestalt.atomicGap
         rightStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let topDivider = TemotoSeparatorView()
+        let topDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
 
         headerView.addSubview(leftStack)
         headerView.addSubview(rightStack)
@@ -240,14 +240,14 @@ final class MenuPanelViewController: NSViewController {
             headerView.topAnchor.constraint(equalTo: visualEffectView.topAnchor),
             headerView.heightAnchor.constraint(equalToConstant: headerHeight),
 
-            leftStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 14),
+            leftStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: TemotoSpace.x4),
             leftStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
-            rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -10),
+            rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
-            topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: 12),
-            topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -12),
+            topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: TemotoGestalt.panelPadding),
+            topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
             topDivider.topAnchor.constraint(equalTo: headerView.bottomAnchor)
         ])
     }
@@ -269,7 +269,7 @@ final class MenuPanelViewController: NSViewController {
 
         cardsStack.orientation = .vertical
         cardsStack.alignment = .leading
-        cardsStack.spacing = 10
+        cardsStack.spacing = TemotoGestalt.cardGap
         cardsStack.translatesAutoresizingMaskIntoConstraints = false
 
         documentContainer.addSubview(cardsStack)
@@ -287,10 +287,10 @@ final class MenuPanelViewController: NSViewController {
             documentContainer.topAnchor.constraint(equalTo: clipView.topAnchor),
             documentContainer.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
 
-            cardsStack.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor, constant: 12),
-            cardsStack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -12),
-            cardsStack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: 10),
-            cardsStack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -10)
+            cardsStack.leadingAnchor.constraint(equalTo: documentContainer.leadingAnchor, constant: TemotoGestalt.panelPadding),
+            cardsStack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -TemotoGestalt.panelPadding),
+            cardsStack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: TemotoGestalt.panelPadding),
+            cardsStack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -TemotoGestalt.panelPadding)
         ])
     }
 
@@ -307,7 +307,7 @@ final class MenuPanelViewController: NSViewController {
         icon.contentTintColor = .tertiaryLabelColor
 
         let label = NSTextField(labelWithString: "未检测到可用显示器")
-        label.font = .systemFont(ofSize: 12.5, weight: .medium)
+        label.font = TemotoTypography.settingTitle
         label.textColor = .secondaryLabelColor
 
         let rescan = TemotoActionPillButton(title: "重新扫描", symbolName: "arrow.clockwise")
@@ -318,7 +318,7 @@ final class MenuPanelViewController: NSViewController {
         let stack = NSStackView(views: [icon, label, rescan])
         stack.orientation = .vertical
         stack.alignment = .centerX
-        stack.spacing = 10
+        stack.spacing = TemotoGestalt.groupGap
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         emptyStateView.addSubview(stack)

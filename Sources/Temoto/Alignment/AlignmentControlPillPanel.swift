@@ -18,7 +18,7 @@ final class AlignmentControlPillPanel: NSPanel {
 
     private let seamIconView = NSImageView()
     private let seamTitleLabel = NSTextField(labelWithString: "")
-    private let seamPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let seamPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: false)
     private let hintLabel = NSTextField(labelWithString: "拖动蓝边或按方向键微调 · ⌥ 精细/禁用吸附")
 
     private let leadingButton = TemotoActionPillButton(title: "顶对齐", symbolName: "align.vertical.top")
@@ -121,7 +121,7 @@ final class AlignmentControlPillPanel: NSPanel {
                 }
                 menu.addItem(item)
             }
-            seamPopUp.menu = menu
+            seamPopUp.setMenu(menu)
             if let activeID = activeSeam?.id, let idx = seamIDs.firstIndex(of: activeID) {
                 seamPopUp.selectItem(withTag: idx)
             }
@@ -155,7 +155,7 @@ final class AlignmentControlPillPanel: NSPanel {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 18
+        effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.borderWidth = 1.0
         effectView.translatesAutoresizingMaskIntoConstraints = false
@@ -164,34 +164,33 @@ final class AlignmentControlPillPanel: NSPanel {
         seamIconView.contentTintColor = .controlAccentColor
         seamIconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            seamIconView.widthAnchor.constraint(equalToConstant: 16),
-            seamIconView.heightAnchor.constraint(equalToConstant: 16)
+            seamIconView.widthAnchor.constraint(equalToConstant: TemotoSpace.x4),
+            seamIconView.heightAnchor.constraint(equalToConstant: TemotoSpace.x4)
         ])
 
-        seamTitleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        seamTitleLabel.font = TemotoTypography.panelTitle
         seamTitleLabel.textColor = .labelColor
         seamTitleLabel.lineBreakMode = .byTruncatingTail
         seamTitleLabel.maximumNumberOfLines = 1
 
-        seamPopUp.controlSize = .small
-        seamPopUp.font = .systemFont(ofSize: 11, weight: .medium)
-        seamPopUp.target = self
-        seamPopUp.action = #selector(handleSeamSelected)
+        seamPopUp.onSelectTag = { [weak self] idx in
+            self?.handleSeamSelected(index: idx)
+        }
         seamPopUp.isHidden = true
 
-        hintLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        hintLabel.font = TemotoTypography.caption
         hintLabel.textColor = .secondaryLabelColor
         hintLabel.lineBreakMode = .byTruncatingTail
         hintLabel.maximumNumberOfLines = 1
 
         let spacer = NSView()
         spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: 12).isActive = true
+        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: TemotoGestalt.groupGap).isActive = true
 
         let topRow = NSStackView(views: [seamIconView, seamTitleLabel, seamPopUp, spacer, hintLabel])
         topRow.orientation = .horizontal
         topRow.alignment = .centerY
-        topRow.spacing = 8
+        topRow.spacing = TemotoGestalt.siblingGap
 
         leadingButton.onClick = { [weak self] in self?.actions.onQuickAlign(.leading) }
         centerButton.onClick = { [weak self] in self?.actions.onQuickAlign(.center) }
@@ -208,7 +207,7 @@ final class AlignmentControlPillPanel: NSPanel {
         vDivider.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             vDivider.widthAnchor.constraint(equalToConstant: 1),
-            vDivider.heightAnchor.constraint(equalToConstant: 18)
+            vDivider.heightAnchor.constraint(equalToConstant: TemotoSpace.x5)
         ])
 
         let buttonRow = NSStackView(views: [
@@ -222,12 +221,12 @@ final class AlignmentControlPillPanel: NSPanel {
         ])
         buttonRow.orientation = .horizontal
         buttonRow.alignment = .centerY
-        buttonRow.spacing = 7
+        buttonRow.spacing = TemotoGestalt.siblingGap
 
         rootStack = NSStackView(views: [topRow, buttonRow])
         rootStack.orientation = .vertical
         rootStack.alignment = .leading
-        rootStack.spacing = 9
+        rootStack.spacing = TemotoGestalt.siblingGap
         rootStack.translatesAutoresizingMaskIntoConstraints = false
         effectView.addSubview(rootStack)
 
@@ -237,10 +236,10 @@ final class AlignmentControlPillPanel: NSPanel {
             effectView.topAnchor.constraint(equalTo: root.topAnchor),
             effectView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
-            rootStack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 16),
-            rootStack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -16),
-            rootStack.topAnchor.constraint(equalTo: effectView.topAnchor, constant: 12),
-            rootStack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -12),
+            rootStack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: TemotoSpace.x4),
+            rootStack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -TemotoSpace.x4),
+            rootStack.topAnchor.constraint(equalTo: effectView.topAnchor, constant: TemotoSpace.x3),
+            rootStack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -TemotoSpace.x3),
 
             topRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor)
         ])
@@ -275,8 +274,7 @@ final class AlignmentControlPillPanel: NSPanel {
         }
     }
 
-    @objc private func handleSeamSelected() {
-        let idx = seamPopUp.selectedTag()
+    private func handleSeamSelected(index idx: Int) {
         guard idx >= 0, idx < seamIDs.count else { return }
         actions.onSelectSeam(seamIDs[idx])
     }

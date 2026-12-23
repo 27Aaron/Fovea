@@ -2,6 +2,8 @@ import AppKit
 
 @MainActor
 final class TemotoPillSlider: NSControl {
+    private static let leadingIconHitWidth: CGFloat = 32
+
     var minimumValue: Double = 0 {
         didSet {
             if maximumValue <= minimumValue { maximumValue = minimumValue + 1 }
@@ -49,6 +51,13 @@ final class TemotoPillSlider: NSControl {
         didSet { needsDisplay = true }
     }
 
+    var onLeadingIconClick: (() -> Void)? {
+        didSet {
+            window?.invalidateCursorRects(for: self)
+            needsDisplay = true
+        }
+    }
+
     var isUserInteracting: Bool {
         if isDragging { return true }
         // Brief settle window so delayed DDC readbacks after mouseUp do not snap the slider back.
@@ -64,6 +73,8 @@ final class TemotoPillSlider: NSControl {
     private var isDragging = false
     private var lastDragEndTime: Date?
     private var isHovered = false
+    private var isLeadingIconHovered = false
+    private var isLeadingIconPressed = false
     private var trackingAreaRef: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
@@ -82,12 +93,12 @@ final class TemotoPillSlider: NSControl {
         setAccessibilityRole(.slider)
         setAccessibilityValue(formattedValueText())
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 26)
+            heightAnchor.constraint(equalToConstant: TemotoGestalt.sliderHeight)
         ])
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: 26)
+        NSSize(width: NSView.noIntrinsicMetric, height: TemotoGestalt.sliderHeight)
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -99,6 +110,13 @@ final class TemotoPillSlider: NSControl {
         value = newValue
     }
 
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard onLeadingIconClick != nil else { return }
+        let iconRect = NSRect(x: 0, y: 0, width: min(bounds.width, Self.leadingIconHitWidth), height: bounds.height)
+        addCursorRect(iconRect, cursor: .pointingHand)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef {
@@ -106,7 +124,7 @@ final class TemotoPillSlider: NSControl {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -116,16 +134,67 @@ final class TemotoPillSlider: NSControl {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
+        updateLeadingIconHover(for: event)
         needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let prev = isLeadingIconHovered
+        updateLeadingIconHover(for: event)
+        if prev != isLeadingIconHovered {
+            needsDisplay = true
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
+        isLeadingIconHovered = false
         needsDisplay = true
+    }
+
+    private func updateLeadingIconHover(for event: NSEvent) {
+        guard onLeadingIconClick != nil else {
+            isLeadingIconHovered = false
+            return
+        }
+        let local = convert(event.locationInWindow, from: nil)
+        isLeadingIconHovered = bounds.contains(local) && local.x <= Self.leadingIconHitWidth
     }
 
     override func mouseDown(with event: NSEvent) {
         guard isEnabled, let window else { return }
+        let local = convert(event.locationInWindow, from: nil)
+
+        if let iconClick = onLeadingIconClick, local.x <= Self.leadingIconHitWidth {
+            isLeadingIconPressed = true
+            needsDisplay = true
+
+            var releasedInside = true
+            while true {
+                guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) else {
+                    break
+                }
+                let pt = convert(next.locationInWindow, from: nil)
+                let inside = bounds.contains(pt) && pt.x <= Self.leadingIconHitWidth + 4
+                if next.type == .leftMouseDragged {
+                    if isLeadingIconPressed != inside {
+                        isLeadingIconPressed = inside
+                        needsDisplay = true
+                    }
+                } else {
+                    releasedInside = inside
+                    break
+                }
+            }
+
+            isLeadingIconPressed = false
+            needsDisplay = true
+            if releasedInside {
+                iconClick()
+            }
+            return
+        }
+
         isDragging = true
         updateValue(forWindowPoint: event.locationInWindow, continuous: true)
 
@@ -246,8 +315,8 @@ final class TemotoPillSlider: NSControl {
         let activeFillColor: NSColor
         if !isEnabled || isDimmedStyle {
             activeFillColor = isDark
-                ? NSColor.white.withAlphaComponent(0.32)
-                : NSColor.white.withAlphaComponent(0.70)
+                ? NSColor.white.withAlphaComponent(0.26)
+                : NSColor.white.withAlphaComponent(0.68)
         } else if let customFillTint {
             activeFillColor = activeFillTintColor(customFillTint, isDark: isDark)
         } else {
@@ -283,6 +352,21 @@ final class TemotoPillSlider: NSControl {
             fillPath.stroke()
         }
 
+        // Tactile circular highlight behind the clickable leading icon zone (e.g. volume mute toggle).
+        if onLeadingIconClick != nil && (isLeadingIconHovered || isLeadingIconPressed) {
+            let haloInset: CGFloat = 3
+            let haloDiameter = rect.height - haloInset * 2
+            let haloRect = NSRect(x: rect.minX + haloInset, y: rect.minY + haloInset, width: haloDiameter, height: haloDiameter)
+            let haloColor: NSColor
+            if isDimmedStyle && isDark {
+                haloColor = NSColor.white.withAlphaComponent(isLeadingIconPressed ? 0.24 : 0.14)
+            } else {
+                haloColor = NSColor.black.withAlphaComponent(isLeadingIconPressed ? 0.15 : 0.085)
+            }
+            haloColor.setFill()
+            NSBezierPath(ovalIn: haloRect).fill()
+        }
+
         ctx.restoreGState()
 
         trackBorderColor.setStroke()
@@ -292,15 +376,15 @@ final class TemotoPillSlider: NSControl {
         let overTrackColor: NSColor
         let overFillColor: NSColor
         if isDark {
-            overTrackColor = NSColor.white.withAlphaComponent(isEnabled ? 0.76 : 0.40)
-            overFillColor = (customFillTint != nil)
-                ? NSColor.white.withAlphaComponent(0.95)
+            overTrackColor = NSColor.white.withAlphaComponent(isEnabled ? 0.78 : 0.40)
+            overFillColor = (customFillTint != nil || isDimmedStyle)
+                ? NSColor.white.withAlphaComponent(isDimmedStyle ? 0.85 : 0.95)
                 : NSColor(calibratedWhite: 0.12, alpha: isEnabled ? 0.90 : 0.55)
         } else {
-            overTrackColor = NSColor.black.withAlphaComponent(isEnabled ? 0.56 : 0.30)
+            overTrackColor = NSColor.black.withAlphaComponent(isEnabled ? 0.58 : 0.30)
             overFillColor = (customFillTint != nil)
                 ? NSColor.white.withAlphaComponent(0.96)
-                : NSColor.black.withAlphaComponent(isEnabled ? 0.76 : 0.45)
+                : NSColor.black.withAlphaComponent(isEnabled ? (isDimmedStyle ? 0.58 : 0.76) : 0.45)
         }
 
         // Draw icon and label twice (full track, then clipped to fill) for split contrast.
@@ -320,7 +404,7 @@ final class TemotoPillSlider: NSControl {
     }
 
     private func drawOverlayContent(in rect: NSRect, color: NSColor) {
-        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
         if let symbolImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
             .withSymbolConfiguration(symbolConfig) {
             let tinted = tintedTemplateImage(symbolImage, color: color)
@@ -338,14 +422,13 @@ final class TemotoPillSlider: NSControl {
         }
 
         let text = formattedValueText() as NSString
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
+            .font: TemotoTypography.sliderValue,
             .foregroundColor: color
         ]
         let textSize = text.size(withAttributes: attrs)
         let textRect = NSRect(
-            x: rect.maxX - textSize.width - 9,
+            x: rect.maxX - textSize.width - 10,
             y: rect.midY - textSize.height * 0.5 - 0.5,
             width: ceil(textSize.width),
             height: ceil(textSize.height)

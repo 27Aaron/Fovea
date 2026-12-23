@@ -1,0 +1,55 @@
+import AppKit
+
+enum TemotoSpace {
+    static let x1: CGFloat = 4
+    static let x2: CGFloat = 8
+    static let x3: CGFloat = 12
+    static let x4: CGFloat = 16
+    static let x5: CGFloat = 20
+    static let x6: CGFloat = 24
+}
+
+enum TemotoGestalt {
+    static let atomicGap: CGFloat = TemotoSpace.x1
+    static let siblingGap: CGFloat = TemotoSpace.x2
+    static let groupGap: CGFloat = TemotoSpace.x3
+    static let cardGap: CGFloat = TemotoSpace.x3
+    static let sectionGap: CGFloat = TemotoSpace.x4
+
+    static let panelWidth: CGFloat = 368
+    static let panelPadding: CGFloat = TemotoSpace.x3
+    static let panelRadius: CGFloat = TemotoSpace.x4
+    static let cardPadding: CGFloat = TemotoSpace.x3
+    static let cardRadius: CGFloat = TemotoSpace.x3
+    static let subSurfacePadding: CGFloat = TemotoSpace.x2
+    static let subSurfaceRadius: CGFloat = TemotoSpace.x2
+    static let controlRadius: CGFloat = TemotoSpace.x2
+    static let badgeRadius: CGFloat = TemotoSpace.x1
+    static let windowPadding: CGFloat = TemotoSpace.x5
+
+    static let headerHeight: CGFloat = 48
+    static let sliderHeight: CGFloat = 28
+    static let sliderRadius: CGFloat = 14
+    static let controlHeight: CGFloat = 28
+    static let actionButtonHeight: CGFloat = 32
+    static let iconButtonSize: CGFloat = 28
+    static let formLabelWidth: CGFloat = 44
+    static let trailingBadgeWidth: CGFloat = 40
+}
+
+enum TemotoTypography {
+    static let panelTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+    static let cardTitle = NSFont.systemFont(ofSize: 14, weight: .semibold)
+    static let cardSubtitle = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    static let formLabel = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    static let control = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+    static let actionButton = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let sliderValue = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    static let badge = NSFont.systemFont(ofSize: 10, weight: .semibold)
+    static let badgeCompact = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+    static let caption = NSFont.systemFont(ofSize: 11, weight: .regular)
+    static let microCaption = NSFont.systemFont(ofSize: 10.5, weight: .regular)
+    static let settingTitle = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+    static let monoMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+}

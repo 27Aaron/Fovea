@@ -187,13 +187,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         switch tab {
         case .general:
             tabView = buildGeneralTabView()
-            targetHeight = 320
+            targetHeight = 328
         case .shortcuts:
             tabView = buildShortcutsTabView()
-            targetHeight = 365
+            targetHeight = 372
         case .displays:
             tabView = buildDisplaysTabView()
-            targetHeight = 460
+            targetHeight = 464
         }
 
         tabView.translatesAutoresizingMaskIntoConstraints = false
@@ -234,7 +234,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 14
+        stack.spacing = TemotoGestalt.groupGap
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         let (launchRow, launchSwitch) = makeSettingRow(
@@ -246,7 +246,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         launchAtLoginSwitch = launchSwitch
 
         let launchHint = NSTextField(labelWithString: "")
-        launchHint.font = .systemFont(ofSize: 11)
+        launchHint.font = TemotoTypography.caption
         launchHint.textColor = .systemOrange
         launchHint.isHidden = true
         launchStatusLabel = launchHint
@@ -269,9 +269,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         stack.addArrangedSubview(launchRow)
         stack.addArrangedSubview(launchHint)
-        stack.addArrangedSubview(TemotoSeparatorView())
+        stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(osdRow)
-        stack.addArrangedSubview(TemotoSeparatorView())
+        stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(subZeroRow)
 
         for arranged in stack.arrangedSubviews {
@@ -283,23 +283,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
         let footer = NSTextField(labelWithString: "Temoto v\(version) · Pure Swift & AppKit · GPLv3")
-        footer.font = .systemFont(ofSize: 11)
+        footer.font = TemotoTypography.caption
         footer.textColor = .tertiaryLabelColor
         footer.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            card.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+            card.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            card.topAnchor.constraint(equalTo: root.topAnchor, constant: TemotoGestalt.windowPadding),
 
-            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: TemotoSpace.x4),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -TemotoSpace.x4),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: TemotoSpace.x4),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -TemotoSpace.x4),
 
             footer.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14)
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -TemotoSpace.x4)
         ])
 
         return root
@@ -314,7 +314,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let keysStack = NSStackView()
         keysStack.orientation = .vertical
         keysStack.alignment = .leading
-        keysStack.spacing = 14
+        keysStack.spacing = TemotoGestalt.groupGap
         keysStack.translatesAutoresizingMaskIntoConstraints = false
 
         let (brightRow, brightSwitch) = makeSettingRow(
@@ -334,7 +334,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         volumeKeySwitch = volSwitch
 
         keysStack.addArrangedSubview(brightRow)
-        keysStack.addArrangedSubview(TemotoSeparatorView())
+        keysStack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         keysStack.addArrangedSubview(volRow)
         for arranged in keysStack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: keysStack.widthAnchor).isActive = true
@@ -357,19 +357,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         axStatusDot = dot
 
         let statusTitle = NSTextField(labelWithString: "")
-        statusTitle.font = .systemFont(ofSize: 13, weight: .semibold)
+        statusTitle.font = TemotoTypography.panelTitle
         statusTitle.textColor = .labelColor
         axStatusTitleLabel = statusTitle
 
         let statusSub = NSTextField(wrappingLabelWithString: "")
-        statusSub.font = .systemFont(ofSize: 11.5)
+        statusSub.font = TemotoTypography.caption
         statusSub.textColor = .secondaryLabelColor
         axStatusSubtitleLabel = statusSub
 
         let statusHeader = NSStackView(views: [dot, statusTitle])
         statusHeader.orientation = .horizontal
         statusHeader.alignment = .centerY
-        statusHeader.spacing = 8
+        statusHeader.spacing = TemotoGestalt.siblingGap
 
         let requestBtn = NSButton(title: "请求授权", target: self, action: #selector(handleRequestAccessibility))
         requestBtn.bezelStyle = .rounded
@@ -383,35 +383,35 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let btnRow = NSStackView(views: [requestBtn, openSettingsBtn])
         btnRow.orientation = .horizontal
-        btnRow.spacing = 10
+        btnRow.spacing = TemotoGestalt.siblingGap
 
         let axStack = NSStackView(views: [statusHeader, statusSub, btnRow])
         axStack.orientation = .vertical
         axStack.alignment = .leading
-        axStack.spacing = 10
+        axStack.spacing = TemotoGestalt.groupGap
         axStack.translatesAutoresizingMaskIntoConstraints = false
 
         axCard.addSubview(axStack)
         root.addSubview(axCard)
 
         NSLayoutConstraint.activate([
-            keysCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            keysCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            keysCard.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+            keysCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            keysCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            keysCard.topAnchor.constraint(equalTo: root.topAnchor, constant: TemotoGestalt.windowPadding),
 
-            keysStack.leadingAnchor.constraint(equalTo: keysCard.leadingAnchor, constant: 16),
-            keysStack.trailingAnchor.constraint(equalTo: keysCard.trailingAnchor, constant: -16),
-            keysStack.topAnchor.constraint(equalTo: keysCard.topAnchor, constant: 14),
-            keysStack.bottomAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: -14),
+            keysStack.leadingAnchor.constraint(equalTo: keysCard.leadingAnchor, constant: TemotoSpace.x4),
+            keysStack.trailingAnchor.constraint(equalTo: keysCard.trailingAnchor, constant: -TemotoSpace.x4),
+            keysStack.topAnchor.constraint(equalTo: keysCard.topAnchor, constant: TemotoSpace.x4),
+            keysStack.bottomAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: -TemotoSpace.x4),
 
-            axCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            axCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            axCard.topAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: 14),
+            axCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            axCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            axCard.topAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: TemotoGestalt.sectionGap),
 
-            axStack.leadingAnchor.constraint(equalTo: axCard.leadingAnchor, constant: 16),
-            axStack.trailingAnchor.constraint(equalTo: axCard.trailingAnchor, constant: -16),
-            axStack.topAnchor.constraint(equalTo: axCard.topAnchor, constant: 14),
-            axStack.bottomAnchor.constraint(equalTo: axCard.bottomAnchor, constant: -14)
+            axStack.leadingAnchor.constraint(equalTo: axCard.leadingAnchor, constant: TemotoSpace.x4),
+            axStack.trailingAnchor.constraint(equalTo: axCard.trailingAnchor, constant: -TemotoSpace.x4),
+            axStack.topAnchor.constraint(equalTo: axCard.topAnchor, constant: TemotoSpace.x4),
+            axStack.bottomAnchor.constraint(equalTo: axCard.bottomAnchor, constant: -TemotoSpace.x4)
         ])
 
         return root
@@ -436,7 +436,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 12
+        stack.spacing = TemotoGestalt.cardGap
         stack.translatesAutoresizingMaskIntoConstraints = false
         displaysListStack = stack
 
@@ -444,7 +444,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         scroll.documentView = doc
         root.addSubview(scroll)
 
-        let bottomDivider = TemotoSeparatorView()
+        let bottomDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
         root.addSubview(bottomDivider)
 
         let copyButton = NSButton(
@@ -456,13 +456,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         copyButton.translatesAutoresizingMaskIntoConstraints = false
 
         let feedback = NSTextField(labelWithString: "")
-        feedback.font = .systemFont(ofSize: 11.5)
+        feedback.font = TemotoTypography.formLabel
         feedback.textColor = .systemGreen
         feedback.translatesAutoresizingMaskIntoConstraints = false
         copyFeedbackLabel = feedback
 
         let tip = NSTextField(labelWithString: "包含显示器型号、DDC 状态、分辨率与权限信息，不含个人隐私")
-        tip.font = .systemFont(ofSize: 11)
+        tip.font = TemotoTypography.caption
         tip.textColor = .tertiaryLabelColor
         tip.translatesAutoresizingMaskIntoConstraints = false
 
@@ -481,23 +481,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             doc.topAnchor.constraint(equalTo: clip.topAnchor),
             doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
 
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -20),
-            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -16),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: TemotoSpace.x4),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -TemotoSpace.x4),
 
             bottomDivider.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             bottomDivider.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             bottomDivider.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -52),
 
-            copyButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
+            copyButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
             copyButton.centerYAnchor.constraint(equalTo: root.bottomAnchor, constant: -26),
 
-            feedback.trailingAnchor.constraint(equalTo: copyButton.leadingAnchor, constant: -10),
+            feedback.trailingAnchor.constraint(equalTo: copyButton.leadingAnchor, constant: -TemotoSpace.x3),
             feedback.centerYAnchor.constraint(equalTo: copyButton.centerYAnchor),
 
-            tip.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-            tip.trailingAnchor.constraint(lessThanOrEqualTo: feedback.leadingAnchor, constant: -8),
+            tip.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            tip.trailingAnchor.constraint(lessThanOrEqualTo: feedback.leadingAnchor, constant: -TemotoGestalt.siblingGap),
             tip.centerYAnchor.constraint(equalTo: copyButton.centerYAnchor)
         ])
 
@@ -536,11 +536,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let inner = NSStackView()
         inner.orientation = .vertical
         inner.alignment = .leading
-        inner.spacing = 10
+        inner.spacing = TemotoGestalt.groupGap
         inner.translatesAutoresizingMaskIntoConstraints = false
 
         let titleLabel = NSTextField(labelWithString: display.name)
-        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.font = TemotoTypography.cardTitle
         titleLabel.textColor = .labelColor
 
         let kindBadge = TemotoBadgeView(
@@ -551,7 +551,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let headRow = NSStackView(views: [titleLabel, kindBadge])
         headRow.orientation = .horizontal
         headRow.alignment = .centerY
-        headRow.spacing = 8
+        headRow.spacing = TemotoGestalt.siblingGap
 
         let metaText = String(
             format: "Vendor 0x%04X · Product 0x%04X · %d×%d · UUID %@",
@@ -562,20 +562,24 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             String(display.displayUUID.prefix(12))
         )
         let metaLabel = NSTextField(labelWithString: metaText)
-        metaLabel.font = .monospacedSystemFont(ofSize: 10.5, weight: .regular)
+        metaLabel.font = TemotoTypography.monoMeta
         metaLabel.textColor = .tertiaryLabelColor
         metaLabel.lineBreakMode = .byTruncatingTail
 
-        inner.addArrangedSubview(headRow)
-        inner.addArrangedSubview(metaLabel)
+        let headerGroup = NSStackView(views: [headRow, metaLabel])
+        headerGroup.orientation = .vertical
+        headerGroup.alignment = .leading
+        headerGroup.spacing = TemotoGestalt.atomicGap
+
+        inner.addArrangedSubview(headerGroup)
 
         if display.isBuiltin {
             let note = NSTextField(labelWithString: "内置显示器由 macOS 原生管理亮度与音频，无需 DDC 高级覆盖。")
-            note.font = .systemFont(ofSize: 11.5)
+            note.font = TemotoTypography.caption
             note.textColor = .secondaryLabelColor
             inner.addArrangedSubview(note)
         } else {
-            inner.addArrangedSubview(TemotoSeparatorView())
+            inner.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
 
             let forceVolRow = makeDisplayToggleRow(
                 title: "强制启用 DDC 音量（只写模式）",
@@ -612,10 +616,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         card.addSubview(inner)
         NSLayoutConstraint.activate([
-            inner.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            inner.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-            inner.topAnchor.constraint(equalTo: card.topAnchor, constant: 12),
-            inner.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12)
+            inner.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: TemotoSpace.x4),
+            inner.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -TemotoSpace.x4),
+            inner.topAnchor.constraint(equalTo: card.topAnchor, constant: TemotoGestalt.cardPadding),
+            inner.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -TemotoGestalt.cardPadding)
         ])
 
         return card
@@ -658,17 +662,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func wrapSettingRow(title: String, subtitle: String, control: NSView) -> NSView {
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        titleLabel.font = TemotoTypography.settingTitle
         titleLabel.textColor = .labelColor
 
         let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
-        subtitleLabel.font = .systemFont(ofSize: 11)
+        subtitleLabel.font = TemotoTypography.caption
         subtitleLabel.textColor = .secondaryLabelColor
 
         let textCol = NSStackView(views: [titleLabel, subtitleLabel])
         textCol.orientation = .vertical
         textCol.alignment = .leading
-        textCol.spacing = 2
+        textCol.spacing = TemotoGestalt.atomicGap
         textCol.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         control.setContentHuggingPriority(.required, for: .horizontal)
@@ -677,7 +681,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let row = NSStackView(views: [textCol, control])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 14
+        row.spacing = TemotoGestalt.sectionGap
         row.translatesAutoresizingMaskIntoConstraints = false
         return row
     }

@@ -15,7 +15,7 @@ final class OSDHUDController {
         self.settings = settings ?? .shared
         self.notificationCenter = notificationCenter
 
-        let size = NSSize(width: 244, height: 74)
+        let size = NSSize(width: 248, height: 72)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -153,7 +153,7 @@ private final class OSDHUDContentView: NSView {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 18
+        effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.borderWidth = 1
         effectView.translatesAutoresizingMaskIntoConstraints = false
@@ -169,7 +169,7 @@ private final class OSDHUDContentView: NSView {
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        valueLabel.font = TemotoTypography.controlMono
         valueLabel.textColor = .secondaryLabelColor
         valueLabel.alignment = .right
         valueLabel.maximumNumberOfLines = 1
@@ -180,7 +180,7 @@ private final class OSDHUDContentView: NSView {
         let topRow = NSStackView(views: [iconView, titleLabel, valueLabel])
         topRow.orientation = .horizontal
         topRow.alignment = .centerY
-        topRow.spacing = 8
+        topRow.spacing = TemotoGestalt.siblingGap
         topRow.translatesAutoresizingMaskIntoConstraints = false
 
         segmentBar.translatesAutoresizingMaskIntoConstraints = false
@@ -194,17 +194,17 @@ private final class OSDHUDContentView: NSView {
             effectView.topAnchor.constraint(equalTo: topAnchor),
             effectView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            iconView.widthAnchor.constraint(equalToConstant: 20),
-            iconView.heightAnchor.constraint(equalToConstant: 20),
+            iconView.widthAnchor.constraint(equalToConstant: TemotoSpace.x5),
+            iconView.heightAnchor.constraint(equalToConstant: TemotoSpace.x5),
 
-            topRow.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 16),
-            topRow.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -16),
-            topRow.topAnchor.constraint(equalTo: effectView.topAnchor, constant: 15),
+            topRow.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: TemotoSpace.x4),
+            topRow.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -TemotoSpace.x4),
+            topRow.topAnchor.constraint(equalTo: effectView.topAnchor, constant: TemotoSpace.x4),
 
-            segmentBar.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 16),
-            segmentBar.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -16),
-            segmentBar.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -16),
-            segmentBar.heightAnchor.constraint(equalToConstant: 8)
+            segmentBar.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: TemotoSpace.x4),
+            segmentBar.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -TemotoSpace.x4),
+            segmentBar.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -TemotoSpace.x4),
+            segmentBar.heightAnchor.constraint(equalToConstant: TemotoSpace.x2)
         ])
 
         updateBorderColor()
@@ -283,9 +283,9 @@ private final class OSDHUDContentView: NSView {
         valueLabel.stringValue = detailText
 
         let titleWidth = titleLabel.fittingSize.width
-        let valueWidth = detailText.isEmpty ? 0 : valueLabel.fittingSize.width + 8
-        let needed = ceil(16 + 20 + 8 + titleWidth + valueWidth + 16)
-        return max(244, min(360, needed))
+        let valueWidth = detailText.isEmpty ? 0 : valueLabel.fittingSize.width + TemotoGestalt.siblingGap
+        let needed = ceil(TemotoSpace.x4 + TemotoSpace.x5 + TemotoGestalt.siblingGap + titleWidth + valueWidth + TemotoSpace.x4)
+        return max(248, min(360, needed))
     }
 }
 

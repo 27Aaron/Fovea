@@ -1,4 +1,5 @@
 import AppKit
+import TemotoCore
 
 extension NSView {
     var temotoIsDarkAppearance: Bool {
@@ -18,7 +19,7 @@ final class FlippedStackContainerView: NSView {
 
 @MainActor
 final class TemotoCardContainerView: NSView {
-    var cornerRadius: CGFloat = 12 {
+    var cornerRadius: CGFloat = TemotoGestalt.cardRadius {
         didSet { layer?.cornerRadius = cornerRadius }
     }
 
@@ -55,13 +56,13 @@ final class TemotoCardContainerView: NSView {
             if isDark {
                 self.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.065).cgColor
                 self.layer?.borderColor = self.isHighlightedBorder
-                    ? NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor
-                    : NSColor.white.withAlphaComponent(0.11).cgColor
+                    ? NSColor.controlAccentColor.withAlphaComponent(0.48).cgColor
+                    : NSColor.white.withAlphaComponent(0.10).cgColor
             } else {
-                self.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.68).cgColor
+                self.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
                 self.layer?.borderColor = self.isHighlightedBorder
                     ? NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor
-                    : NSColor.black.withAlphaComponent(0.08).cgColor
+                    : NSColor.black.withAlphaComponent(0.075).cgColor
             }
         }
     }
@@ -69,11 +70,14 @@ final class TemotoCardContainerView: NSView {
 
 @MainActor
 final class TemotoSeparatorView: NSView {
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+    private let hairlineAlpha: CGFloat
+
+    init(thickness: CGFloat = 1.0, alpha: CGFloat = 0.08) {
+        self.hairlineAlpha = alpha
+        super.init(frame: .zero)
         wantsLayer = true
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 1).isActive = true
+        heightAnchor.constraint(equalToConstant: thickness).isActive = true
         updateColor()
     }
 
@@ -89,9 +93,8 @@ final class TemotoSeparatorView: NSView {
 
     private func updateColor() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let alpha: CGFloat = self.temotoIsDarkAppearance ? 0.10 : 0.08
             let color: NSColor = self.temotoIsDarkAppearance ? .white : .black
-            self.layer?.backgroundColor = color.withAlphaComponent(alpha).cgColor
+            self.layer?.backgroundColor = color.withAlphaComponent(self.hairlineAlpha).cgColor
         }
     }
 }
@@ -142,19 +145,20 @@ final class TemotoBadgeView: NSView {
     private func configure(text: String) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = isCompact ? 4.5 : 5
+        layer?.cornerRadius = TemotoGestalt.badgeRadius
         layer?.cornerCurve = .continuous
 
         label.stringValue = text
-        label.font = .systemFont(ofSize: isCompact ? 9.5 : 10, weight: .semibold)
+        label.font = isCompact ? TemotoTypography.badgeCompact : TemotoTypography.badge
+        label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
-        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        let hPad: CGFloat = isCompact ? 4.5 : 6
-        let vPad: CGFloat = isCompact ? 1.5 : 2
+        let hPad: CGFloat = isCompact ? TemotoSpace.x1 : 6
+        let vPad: CGFloat = isCompact ? 2 : 3
         addSubview(label)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: hPad),
@@ -163,7 +167,7 @@ final class TemotoBadgeView: NSView {
             label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -vPad)
         ])
 
-        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.defaultHigh, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         updateAppearanceColors()
     }
@@ -179,11 +183,13 @@ final class TemotoBadgeView: NSView {
             switch self.style {
             case .neutral:
                 self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.11 : 0.07).cgColor
-                self.label.textColor = .secondaryLabelColor
+                    .withAlphaComponent(isDark ? 0.11 : 0.065).cgColor
+                self.label.textColor = isDark
+                    ? NSColor.white.withAlphaComponent(0.78)
+                    : NSColor.black.withAlphaComponent(0.62)
             case .accent:
                 self.layer?.backgroundColor = NSColor.controlAccentColor
-                    .withAlphaComponent(isDark ? 0.24 : 0.15).cgColor
+                    .withAlphaComponent(isDark ? 0.24 : 0.14).cgColor
                 self.label.textColor = isDark
                     ? NSColor.controlAccentColor.blended(withFraction: 0.25, of: .white) ?? .controlAccentColor
                     : .controlAccentColor
@@ -238,7 +244,7 @@ final class TemotoIconButton: NSButton {
         tooltip: String? = nil,
         pointSize: CGFloat = 12.5,
         weight: NSFont.Weight = .medium,
-        dimension: CGFloat = 26
+        dimension: CGFloat = TemotoGestalt.iconButtonSize
     ) {
         self.dimension = dimension
         super.init(frame: NSRect(x: 0, y: 0, width: dimension, height: dimension))
@@ -348,6 +354,7 @@ final class TemotoActionPillButton: NSControl {
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false
     private var isPressed = false
+    private let buttonHeight: CGFloat
 
     var onClick: (() -> Void)?
 
@@ -374,12 +381,13 @@ final class TemotoActionPillButton: NSControl {
 
     override var isEnabled: Bool {
         didSet {
-            alphaValue = isEnabled ? 1.0 : 0.5
+            alphaValue = isEnabled ? 1.0 : 0.48
             updateAppearance()
         }
     }
 
-    init(title: String = "", symbolName: String? = nil) {
+    init(title: String = "", symbolName: String? = nil, height: CGFloat = TemotoGestalt.actionButtonHeight) {
+        self.buttonHeight = height
         super.init(frame: .zero)
         configure(title: title, symbolName: symbolName)
     }
@@ -393,7 +401,7 @@ final class TemotoActionPillButton: NSControl {
         titleLabel.stringValue = title
         setAccessibilityLabel(title)
         if let symbolName {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            let cfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
             let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
                 .withSymbolConfiguration(cfg)
             img?.isTemplate = true
@@ -411,7 +419,7 @@ final class TemotoActionPillButton: NSControl {
     private func configure(title: String, symbolName: String?) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 8
+        layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 1
 
@@ -425,14 +433,14 @@ final class TemotoActionPillButton: NSControl {
         spinner.isHidden = true
         spinner.translatesAutoresizingMaskIntoConstraints = false
 
-        titleLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        titleLabel.font = TemotoTypography.actionButton
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
-        stackView.spacing = 5
+        stackView.spacing = TemotoGestalt.atomicGap + 2
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(spinner)
         stackView.addArrangedSubview(iconView)
@@ -440,11 +448,11 @@ final class TemotoActionPillButton: NSControl {
 
         addSubview(stackView)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 28),
+            heightAnchor.constraint(equalToConstant: buttonHeight),
             stackView.centerXAnchor.constraint(equalTo: centerXAnchor),
             stackView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 9),
-            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -9)
+            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: TemotoSpace.x2 + 2),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -(TemotoSpace.x2 + 2))
         ])
 
         setAccessibilityRole(.button)
@@ -528,6 +536,235 @@ final class TemotoActionPillButton: NSControl {
                 self.titleLabel.textColor = .labelColor
                 self.iconView.contentTintColor = .secondaryLabelColor
             }
+        }
+    }
+}
+
+@MainActor
+final class TemotoPopUpButton: NSControl {
+    var onSelectTag: ((Int) -> Void)?
+
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let chevronView = NSImageView()
+    private var popUpMenu = NSMenu()
+    private var currentSelectedTag: Int = -1
+    private var isPlaceholderSelection = false
+    private var trackingAreaRef: NSTrackingArea?
+    private var isHovered = false
+    private var isPressed = false
+    private let expandsToFill: Bool
+
+    override var isEnabled: Bool {
+        didSet {
+            alphaValue = isEnabled ? 1.0 : 0.48
+            updateAppearance()
+        }
+    }
+
+    init(monospacedDigits: Bool = false, expandsToFill: Bool = true) {
+        self.expandsToFill = expandsToFill
+        super.init(frame: .zero)
+        configure(monospacedDigits: monospacedDigits)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func selectedTagValue() -> Int {
+        currentSelectedTag
+    }
+
+    func setMenu(_ menu: NSMenu) {
+        popUpMenu = menu
+        for item in menu.items where !item.isSeparatorItem && item.isEnabled {
+            item.target = self
+            item.action = #selector(handleMenuItemSelected(_:))
+        }
+        if let checked = menu.items.first(where: { $0.state == .on }) {
+            currentSelectedTag = checked.tag
+            isPlaceholderSelection = !checked.isEnabled
+            titleLabel.stringValue = checked.title
+        } else if let first = menu.items.first(where: { !$0.isSeparatorItem }) {
+            currentSelectedTag = first.tag
+            isPlaceholderSelection = !first.isEnabled
+            titleLabel.stringValue = first.title
+        } else {
+            currentSelectedTag = -1
+            isPlaceholderSelection = false
+            titleLabel.stringValue = ""
+        }
+        setAccessibilityValue(titleLabel.stringValue)
+        updateAppearance()
+        invalidateIntrinsicContentSize()
+    }
+
+    func selectItem(withTag tag: Int) {
+        currentSelectedTag = tag
+        var matchedTitle: String?
+        var matchedEnabled = true
+        for item in popUpMenu.items where !item.isSeparatorItem {
+            let match = (item.tag == tag)
+            item.state = (match && item.isEnabled) ? .on : .off
+            if match {
+                matchedTitle = item.title
+                matchedEnabled = item.isEnabled
+            }
+        }
+        if let matchedTitle {
+            isPlaceholderSelection = !matchedEnabled
+            titleLabel.stringValue = matchedTitle
+            setAccessibilityValue(matchedTitle)
+            updateAppearance()
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        let textW = ceil(titleLabel.intrinsicContentSize.width)
+        let width = max(56, textW + TemotoSpace.x3 + TemotoSpace.x2 + 12 + TemotoSpace.x2)
+        return NSSize(width: width, height: TemotoGestalt.controlHeight)
+    }
+
+    private func configure(monospacedDigits: Bool) {
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = TemotoGestalt.controlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1.0
+        setAccessibilityRole(.popUpButton)
+
+        titleLabel.font = monospacedDigits ? TemotoTypography.controlMono : TemotoTypography.control
+        titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .required, for: .horizontal)
+        titleLabel.setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
+
+        let chevronCfg = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        let chevronImg = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(chevronCfg)
+        chevronImg?.isTemplate = true
+        chevronView.image = chevronImg
+        chevronView.contentTintColor = .secondaryLabelColor
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        chevronView.setContentHuggingPriority(.required, for: .horizontal)
+        chevronView.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        addSubview(titleLabel)
+        addSubview(chevronView)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoSpace.x2 + 2),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: chevronView.leadingAnchor, constant: -TemotoSpace.x1 - 2),
+
+            chevronView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoSpace.x2),
+            chevronView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            chevronView.widthAnchor.constraint(equalToConstant: 12),
+            chevronView.heightAnchor.constraint(equalToConstant: 12)
+        ])
+
+        setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
+        setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .required, for: .horizontal)
+        updateAppearance()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        updateAppearance()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, !popUpMenu.items.isEmpty else { return }
+        presentMenu()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled, !popUpMenu.items.isEmpty else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 125 || event.keyCode == 126 {
+            presentMenu()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func presentMenu() {
+        isPressed = true
+        updateAppearance()
+
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            isPressed = false
+            updateAppearance()
+        }
+        popUpMenu.minimumWidth = max(bounds.width, 110)
+        popUpMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: -TemotoSpace.x1), in: self)
+    }
+
+    @objc private func handleMenuItemSelected(_ sender: NSMenuItem) {
+        selectItem(withTag: sender.tag)
+        onSelectTag?(sender.tag)
+        if let action {
+            sendAction(action, to: target)
+        }
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.temotoIsDarkAppearance
+            let base: NSColor = isDark ? .white : .black
+            let bgAlpha: CGFloat
+            if self.isPressed {
+                bgAlpha = isDark ? 0.16 : 0.10
+            } else if self.isHovered {
+                bgAlpha = isDark ? 0.115 : 0.07
+            } else {
+                bgAlpha = isDark ? 0.075 : 0.045
+            }
+            self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
+            self.layer?.borderColor = base.withAlphaComponent(
+                self.isHovered || self.isPressed
+                    ? (isDark ? 0.18 : 0.13)
+                    : (isDark ? 0.11 : 0.085)
+            ).cgColor
+            self.titleLabel.textColor = self.isPlaceholderSelection ? .secondaryLabelColor : .labelColor
+            self.chevronView.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor
         }
     }
 }

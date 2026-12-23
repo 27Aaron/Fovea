@@ -1,0 +1,24 @@
+# SwiftPM & Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+*.xcuserstate
+
+# Packaging outputs & intermediate artifacts
+dist/
+*.dmg
+*.app
+Resources/AppIcon.iconset/
+
+# macOS & Editors
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

@@ -1,0 +1,175 @@
+import Foundation
+import CoreGraphics
+import ColorSync
+import IOKit
+import IOKit.graphics
+import AppKit
+
+public enum CGHelpers {
+    public static let appleVendorID: UInt32 = 0x0610
+
+    private typealias CoreDisplayInfoFn = @convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?
+
+    private static let coreDisplayCreateInfoDictionary: CoreDisplayInfoFn? = privateSymbol(
+        PrivateFramework.coreDisplay,
+        "CoreDisplay_DisplayCreateInfoDictionary",
+        as: CoreDisplayInfoFn.self
+    )
+
+    public static func onlineDisplays() -> [CGDirectDisplayID] {
+        enumerateDisplays(CGGetOnlineDisplayList)
+    }
+
+    public static func activeDisplays() -> [CGDirectDisplayID] {
+        enumerateDisplays(CGGetActiveDisplayList)
+    }
+
+    private static func enumerateDisplays(
+        _ fetch: (UInt32, UnsafeMutablePointer<CGDirectDisplayID>?, UnsafeMutablePointer<UInt32>?) -> CGError
+    ) -> [CGDirectDisplayID] {
+        var count: UInt32 = 0
+        guard fetch(0, nil, &count) == .success, count > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard fetch(count, &ids, &count) == .success else { return [] }
+        return Array(ids.prefix(Int(count)))
+    }
+
+    /// Returns `nil` while the display is offline or disabled.
+    public static func uuidString(for displayID: CGDirectDisplayID) -> String? {
+        guard let cfUUID = CGDisplayCreateUUIDFromDisplayID(displayID) else { return nil }
+        return CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String?
+    }
+
+    /// Falls back to a vendor/product/serial/id string when CoreGraphics has no UUID.
+    public static func stableUUID(for displayID: CGDirectDisplayID) -> String {
+        if let uuid = uuidString(for: displayID), !uuid.isEmpty {
+            return uuid
+        }
+        return String(
+            format: "fallback-%04X-%04X-%08X-%u",
+            vendorID(for: displayID),
+            productID(for: displayID),
+            serialNumber(for: displayID),
+            displayID
+        )
+    }
+
+    public static func vendorID(for displayID: CGDirectDisplayID) -> UInt32 {
+        CGDisplayVendorNumber(displayID)
+    }
+
+    public static func productID(for displayID: CGDirectDisplayID) -> UInt32 {
+        CGDisplayModelNumber(displayID)
+    }
+
+    public static func serialNumber(for displayID: CGDirectDisplayID) -> UInt32 {
+        CGDisplaySerialNumber(displayID)
+    }
+
+    public static func isBuiltin(_ displayID: CGDirectDisplayID) -> Bool {
+        CGDisplayIsBuiltin(displayID) != 0
+    }
+
+    public static func isAppleVendor(_ displayID: CGDirectDisplayID) -> Bool {
+        CGDisplayVendorNumber(displayID) == appleVendorID
+    }
+
+    public static func displayInfoDictionary(for displayID: CGDirectDisplayID) -> [String: Any]? {
+        guard let cfDict = coreDisplayCreateInfoDictionary?(displayID)?.takeRetainedValue() else {
+            return nil
+        }
+        return cfDict as? [String: Any]
+    }
+
+    public static func ioDisplayLocation(for displayID: CGDirectDisplayID) -> String? {
+        displayInfoDictionary(for: displayID)?[kIODisplayLocationKey] as? String
+    }
+
+    public static func displayName(for displayID: CGDirectDisplayID) -> String {
+        if let info = displayInfoDictionary(for: displayID),
+           let names = info[kDisplayProductName] as? [String: String] {
+            if let preferred = preferredLocalizedName(from: names), !preferred.isEmpty {
+                return preferred
+            }
+        }
+        if Thread.isMainThread {
+            if let screenName = MainActor.assumeIsolated({
+                NSScreen.screens.first { screen in
+                    (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
+                }?.localizedName
+            }), !screenName.isEmpty {
+                return screenName
+            }
+        }
+        return isBuiltin(displayID) ? "内置显示器" : "外接显示器 #\(displayID)"
+    }
+
+    private static func preferredLocalizedName(from names: [String: String]) -> String? {
+        for language in Locale.preferredLanguages {
+            if let match = names[language], !match.isEmpty { return match }
+            let prefix = language.split(separator: "-").first.map(String.init) ?? language
+            if let match = names[prefix], !match.isEmpty { return match }
+        }
+        if let english = names["en_US"] ?? names["en"], !english.isEmpty {
+            return english
+        }
+        return names.values.first { !$0.isEmpty }
+    }
+
+    /// Expects `point` in Quartz global display coordinates.
+    public static func displayAtPoint(_ point: CGPoint) -> CGDirectDisplayID? {
+        var displayID: CGDirectDisplayID = kCGNullDirectDisplay
+        var count: UInt32 = 0
+        let err = CGGetDisplaysWithPoint(point, 1, &displayID, &count)
+        guard err == .success, count > 0, displayID != kCGNullDirectDisplay else {
+            return nil
+        }
+        return displayID
+    }
+
+    /// Falls back to `CGMainDisplayID()`.
+    public static func displayUnderMouse() -> CGDirectDisplayID {
+        if let location = CGEvent(source: nil)?.location,
+           let id = displayAtPoint(location) {
+            return id
+        }
+        return CGMainDisplayID()
+    }
+
+    /// Runs `operation` on a background queue; returns `fallback` after `seconds` (background work continues to completion).
+    public static func runWithTimeout<T: Sendable>(
+        seconds: Double,
+        fallback: T,
+        operation: @escaping @Sendable () -> T
+    ) async -> T {
+        await withCheckedContinuation { continuation in
+            let gate = OneShotGate()
+
+            DispatchQueue.global(qos: .userInitiated).async {
+                let value = operation()
+                if gate.claim() {
+                    continuation.resume(returning: value)
+                }
+            }
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + max(0.01, seconds)) {
+                if gate.claim() {
+                    continuation.resume(returning: fallback)
+                }
+            }
+        }
+    }
+}
+
+private final class OneShotGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !claimed else { return false }
+        claimed = true
+        return true
+    }
+}

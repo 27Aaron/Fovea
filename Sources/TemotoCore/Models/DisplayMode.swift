@@ -1,0 +1,82 @@
+import Foundation
+
+public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
+    public let id: Int32
+    public let width: Int
+    public let height: Int
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+    public let refreshRate: Double
+    public let isHiDPI: Bool
+    public let isNative: Bool
+    public let isVirtualMirrorStop: Bool
+    public let isVariableRefresh: Bool
+
+    public init(
+        id: Int32,
+        width: Int,
+        height: Int,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        refreshRate: Double,
+        isHiDPI: Bool,
+        isNative: Bool,
+        isVirtualMirrorStop: Bool = false,
+        isVariableRefresh: Bool = false
+    ) {
+        self.id = id
+        self.width = width
+        self.height = height
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.refreshRate = refreshRate
+        self.isHiDPI = isHiDPI
+        self.isNative = isNative
+        self.isVirtualMirrorStop = isVirtualMirrorStop
+        self.isVariableRefresh = isVariableRefresh
+    }
+
+    public var displayLabel: String {
+        "\(width)×\(height)"
+    }
+
+    /// Empty when `refreshRate <= 0`.
+    public var refreshLabel: String {
+        guard refreshRate > 0 else { return "" }
+        let rounded = refreshRate.rounded()
+        let numberText: String
+        if abs(refreshRate - rounded) < 0.05 {
+            numberText = "\(Int(rounded))"
+        } else {
+            numberText = String(format: "%.2f", refreshRate)
+        }
+        if isVariableRefresh {
+            return "可变 (最高 \(numberText) Hz)"
+        }
+        return "\(numberText) Hz"
+    }
+
+    public var scaleFactor: Double {
+        guard width > 0 else { return 1.0 }
+        return Double(pixelWidth) / Double(width)
+    }
+
+    /// Uses a negative `id` to distinguish virtual mirror stops from physical CGS mode IDs.
+    public static func virtualMirrorStop(width: Int, height: Int, refreshRate: Double = 60) -> DisplayMode {
+        let clampedW = max(1, min(width, 0x7FFF))
+        let clampedH = max(1, min(height, 0x7FFF))
+        let syntheticID = -Int32((clampedW << 15) | clampedH)
+        return DisplayMode(
+            id: syntheticID,
+            width: width,
+            height: height,
+            pixelWidth: width * 2,
+            pixelHeight: height * 2,
+            refreshRate: refreshRate,
+            isHiDPI: true,
+            isNative: false,
+            isVirtualMirrorStop: true,
+            isVariableRefresh: false
+        )
+    }
+}

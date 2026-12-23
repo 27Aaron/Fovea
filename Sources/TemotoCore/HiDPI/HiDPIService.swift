@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import CoreGraphics
 import IOKit
 import IOKit.graphics
@@ -13,6 +14,7 @@ public final class HiDPIService {
 
     // Serializes privileged AppleScript prompts off the main thread.
     private static let scriptQueue = DispatchQueue(label: "com.temoto.app.privileged-command")
+    private static var screenParametersObserver: NSObjectProtocol?
 
     public init(
         overridesRoot: String = HiDPIOverrideCommand.defaultOverridesRoot,
@@ -41,11 +43,41 @@ public final class HiDPIService {
                 _ = await DisplayColorModeService.shared.restoreProtectedModeIfNeeded(for: display)
             }
         }
-        displayManager.onTopologyChanged = { [weak displayManager] online in
+        let liveDisplaysProvider: @MainActor () -> [DisplayInfo] = { [weak displayManager] in
+            displayManager?.displays ?? []
+        }
+
+        if let existingObserver = screenParametersObserver {
+            NotificationCenter.default.removeObserver(existingObserver)
+            screenParametersObserver = nil
+        }
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                DisplayColorModeService.shared.scheduleProtectedRestore(
+                    using: liveDisplaysProvider,
+                    delays: [0.4, 1.5]
+                )
+                DitherService.shared.scheduleReapply(
+                    using: liveDisplaysProvider,
+                    delays: [0.4, 1.5]
+                )
+            }
+        }
+
+        displayManager.onTopologyChanged = { online in
             MirroredModeService.shared.reconcile(online: online)
-            guard let displays = displayManager?.displays else { return }
-            DisplayColorModeService.shared.reapplyProtectedModes(for: displays, afterDelay: 0.6)
-            DitherService.shared.reapply(for: displays, afterDelay: 1.0)
+            DisplayColorModeService.shared.scheduleProtectedRestore(
+                using: liveDisplaysProvider,
+                delays: [0.5, 1.5, 3.0, 5.0]
+            )
+            DitherService.shared.scheduleReapply(
+                using: liveDisplaysProvider,
+                delays: [1.0, 3.0]
+            )
         }
         displayManager.onDisplaysWillSleep = { displays in
             ResolutionService.shared.snapshotModes(for: displays)
@@ -53,11 +85,21 @@ public final class HiDPIService {
         displayManager.onDisplaysDidWake = { displays in
             Task { @MainActor in
                 await ResolutionService.shared.restoreModesAfterWake(for: displays)
-                DisplayColorModeService.shared.reapplyProtectedModes(for: displays, afterDelay: 0.25)
-                DitherService.shared.reapply(for: displays, afterDelay: 0.5)
+                DisplayColorModeService.shared.scheduleProtectedRestore(
+                    using: liveDisplaysProvider,
+                    delays: [0.3, 1.5, 3.5]
+                )
+                DitherService.shared.scheduleReapply(
+                    using: liveDisplaysProvider,
+                    delays: [0.5, 2.5]
+                )
             }
         }
         displayManager.onWillTerminate = {
+            if let obs = screenParametersObserver {
+                NotificationCenter.default.removeObserver(obs)
+                screenParametersObserver = nil
+            }
             MirroredModeService.shared.teardownAll()
         }
     }

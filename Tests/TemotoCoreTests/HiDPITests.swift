@@ -531,63 +531,141 @@ final class HiDPITests: XCTestCase {
         XCTAssertEqual(single.otherRefreshModeCount, 0)
     }
 
-    func testSavedColorModeMatchingAcrossRefreshRatesAndRestoreCandidate() {
-        let timing60 = DisplayTiming(width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 60)
-        let timing120 = DisplayTiming(width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 120)
-        let timingOtherSize = DisplayTiming(width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 120)
+    func testSavedColorModeRestoresAcrossResolutionRefreshAndBitDepthFallback() {
+        let timingSaved = DisplayTiming(width: 2048, height: 858, pixelWidth: 4096, pixelHeight: 1716, refreshRate: 100)
+        let timingNewRes = DisplayTiming(width: 1920, height: 804, pixelWidth: 3840, pixelHeight: 1608, refreshRate: 100)
+        let timingNewRefresh = DisplayTiming(width: 2048, height: 858, pixelWidth: 4096, pixelHeight: 1716, refreshRate: 60)
 
-        let chosen60 = DisplayColorMode(
-            id: 1, width: 3840, height: 2160, refreshRate: 60,
-            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR"
-        )
-        let saved = SavedColorMode(chosen60, timing: timing60)
-
-        let rgb10At120 = DisplayColorMode(
-            id: 2, width: 3840, height: 2160, refreshRate: 120,
-            bitDepth: 10, colorMode: "rgbfullrange", hdrMode: "sdr"
-        )
-        let ycbcr8At120 = DisplayColorMode(
-            id: 3, width: 3840, height: 2160, refreshRate: 120,
-            bitDepth: 8, colorMode: "YCbCr422LimitedRange", hdrMode: "SDR"
+        let savedRGB8 = SavedColorMode(
+            DisplayColorMode(
+                id: 1, width: 4096, height: 1716, refreshRate: 100,
+                bitDepth: 8, colorMode: "RGBFullRange", hdrMode: "SDR"
+            ),
+            timing: timingSaved
         )
 
-        XCTAssertTrue(saved.matchesCurrentTiming(timing120))
-        XCTAssertFalse(saved.matchesCurrentTiming(timingOtherSize))
-        XCTAssertTrue(saved.matches(rgb10At120))
-        XCTAssertFalse(saved.matches(ycbcr8At120))
+        let rgb8AtNewRes = DisplayColorMode(
+            id: 10, width: 3440, height: 1440, refreshRate: 100,
+            bitDepth: 8, colorMode: "rgbfullrange", hdrMode: "sdr"
+        )
+        let ycbcr8Limited = DisplayColorMode(
+            id: 11, width: 3440, height: 1440, refreshRate: 100,
+            bitDepth: 8, colorMode: "YCbCr444LimitedRange", hdrMode: "SDR", isPreferred: true
+        )
 
-        let driftedSnap = DisplayColorModeSnapshot(
-            current: ycbcr8At120,
-            compatibleModes: [rgb10At120, ycbcr8At120]
+        let driftedAfterReplug = DisplayColorModeSnapshot(
+            current: ycbcr8Limited,
+            compatibleModes: [rgb8AtNewRes, ycbcr8Limited]
         )
         XCTAssertEqual(
             DisplayColorModeService.selectRestoreCandidate(
-                saved: saved,
-                currentTiming: timing120,
-                snapshot: driftedSnap
+                saved: savedRGB8,
+                currentTiming: timingNewRes,
+                snapshot: driftedAfterReplug
             )?.id,
-            2
+            10
         )
 
-        let alignedSnap = DisplayColorModeSnapshot(
-            current: rgb10At120,
-            compatibleModes: [rgb10At120, ycbcr8At120]
+        let rgb8At60 = DisplayColorMode(
+            id: 12, width: 4096, height: 1716, refreshRate: 60,
+            bitDepth: 8, colorMode: "RGBFullRange", hdrMode: "SDR"
+        )
+        let driftedAt60 = DisplayColorModeSnapshot(
+            current: DisplayColorMode(
+                id: 13, width: 4096, height: 1716, refreshRate: 60,
+                bitDepth: 8, colorMode: "YCbCr444LimitedRange", hdrMode: "SDR"
+            ),
+            compatibleModes: [rgb8At60, ycbcr8Limited]
+        )
+        XCTAssertEqual(
+            DisplayColorModeService.selectRestoreCandidate(
+                saved: savedRGB8,
+                currentTiming: timingNewRefresh,
+                snapshot: driftedAt60
+            )?.id,
+            12
+        )
+
+        let alignedDifferentID = DisplayColorModeSnapshot(
+            current: rgb8AtNewRes,
+            compatibleModes: [rgb8AtNewRes, ycbcr8Limited]
         )
         XCTAssertNil(
             DisplayColorModeService.selectRestoreCandidate(
-                saved: saved,
-                currentTiming: timing120,
-                snapshot: alignedSnap
+                saved: savedRGB8,
+                currentTiming: timingNewRes,
+                snapshot: alignedDifferentID
             )
         )
 
+        let savedRGB12 = SavedColorMode(
+            DisplayColorMode(
+                id: 20, width: 3840, height: 2160, refreshRate: 60,
+                bitDepth: 12, colorMode: "RGBFullRange", hdrMode: "SDR"
+            ),
+            timing: timingSaved
+        )
+        let rgb8Fallback = DisplayColorMode(
+            id: 21, width: 3840, height: 2160, refreshRate: 144,
+            bitDepth: 8, colorMode: "RGBFullRange", hdrMode: "SDR"
+        )
+        let rgb10Fallback = DisplayColorMode(
+            id: 22, width: 3840, height: 2160, refreshRate: 144,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR"
+        )
+        let hdr10RGB = DisplayColorMode(
+            id: 23, width: 3840, height: 2160, refreshRate: 144,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "HDR10"
+        )
+        let fallbackDrifted = DisplayColorModeSnapshot(
+            current: ycbcr8Limited,
+            compatibleModes: [rgb8Fallback, ycbcr8Limited, rgb10Fallback, hdr10RGB]
+        )
+        XCTAssertEqual(
+            DisplayColorModeService.selectRestoreCandidate(
+                saved: savedRGB12,
+                currentTiming: timingNewRes,
+                snapshot: fallbackDrifted
+            )?.id,
+            22
+        )
+
+        let fallbackAlreadyActive = DisplayColorModeSnapshot(
+            current: rgb10Fallback,
+            compatibleModes: [rgb8Fallback, rgb10Fallback, ycbcr8Limited]
+        )
         XCTAssertNil(
             DisplayColorModeService.selectRestoreCandidate(
-                saved: saved,
-                currentTiming: timingOtherSize,
-                snapshot: driftedSnap
+                saved: savedRGB12,
+                currentTiming: timingNewRes,
+                snapshot: fallbackAlreadyActive
             )
         )
+    }
+
+    func testScheduleDeadlineMergingPreservesLongerHorizon() {
+        let now: UInt64 = 1_000_000_000
+        let initial: [UInt64] = [
+            now + 500_000_000,
+            now + 1_500_000_000,
+            now + 3_000_000_000,
+            now + 5_000_000_000
+        ]
+        let laterShort: [UInt64] = [
+            now + 1_100_000_000,
+            now + 1_600_000_000
+        ]
+        let merged = DisplayColorModeService.mergeDeadlines(
+            existing: initial,
+            incoming: laterShort,
+            now: now + 700_000_000
+        )
+        XCTAssertEqual(merged, [
+            now + 1_100_000_000,
+            now + 1_600_000_000,
+            now + 3_000_000_000,
+            now + 5_000_000_000
+        ])
     }
 
     @MainActor

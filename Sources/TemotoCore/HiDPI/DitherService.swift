@@ -12,7 +12,9 @@ public final class DitherService {
     private static let externalKey = "external" as CFString
 
     private let settings: AppSettings
-    private var delayedReapplyTask: Task<Void, Never>?
+    private var pendingReapplyDeadlines: [UInt64] = []
+    private var scheduledReapplyTask: Task<Void, Never>?
+    private var scheduledDisplaysProvider: (@MainActor () -> [DisplayInfo])?
 
     public convenience init() {
         self.init(settings: .shared)
@@ -84,28 +86,65 @@ public final class DitherService {
     }
 
     public func reapply(for displays: [DisplayInfo], afterDelay delay: TimeInterval = 0) {
-        let targets = displays.filter {
+        let hasTargets = displays.contains {
             !$0.isVirtual && settings.isGPUDitheringDisabled(for: $0.displayUUID)
         }
-        guard !targets.isEmpty else { return }
+        guard hasTargets else { return }
+        scheduleReapply(
+            using: {
+                let live = DisplayManager.shared.displays
+                return live.isEmpty ? displays : live
+            },
+            delays: [delay]
+        )
+    }
 
-        delayedReapplyTask?.cancel()
-        delayedReapplyTask = Task { @MainActor [weak self] in
-            if delay > 0 {
-                let ns = UInt64(max(0, delay) * 1_000_000_000)
-                try? await Task.sleep(nanoseconds: ns)
-            }
-            guard let self, !Task.isCancelled else { return }
-            let liveDisplays = DisplayManager.shared.displays
-            let pool = liveDisplays.isEmpty ? displays : liveDisplays
-            for display in targets where !Task.isCancelled {
-                guard self.settings.isGPUDitheringDisabled(for: display.displayUUID) else { continue }
-                guard let entry = self.findFramebufferEntry(for: display.displayID, allDisplays: pool) else {
-                    continue
+    public func scheduleReapply(
+        using displaysProvider: @escaping @MainActor () -> [DisplayInfo],
+        delays: [TimeInterval]
+    ) {
+        guard !delays.isEmpty else { return }
+
+        let now = DispatchTime.now().uptimeNanoseconds
+        let incoming = delays.map { now &+ UInt64(max(0, $0) * 1_000_000_000) }
+        pendingReapplyDeadlines = DisplayColorModeService.mergeDeadlines(
+            existing: pendingReapplyDeadlines,
+            incoming: incoming,
+            now: now
+        )
+        scheduledDisplaysProvider = displaysProvider
+
+        scheduledReapplyTask?.cancel()
+        scheduledReapplyTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                guard let nextDeadline = self.pendingReapplyDeadlines.first else { break }
+                let currentNow = DispatchTime.now().uptimeNanoseconds
+                if nextDeadline > currentNow {
+                    do {
+                        try await Task.sleep(nanoseconds: nextDeadline - currentNow)
+                    } catch {
+                        return
+                    }
                 }
-                defer { IOObjectRelease(entry) }
-                self.writeDitherProperty(false, to: entry, displayID: display.displayID)
-                display.gpuDitheringEnabled = false
+                guard !Task.isCancelled else { return }
+                self.pendingReapplyDeadlines.removeAll { $0 <= nextDeadline }
+
+                let liveDisplays = self.scheduledDisplaysProvider?() ?? []
+                for display in liveDisplays where !Task.isCancelled {
+                    guard !display.isVirtual,
+                          self.settings.isGPUDitheringDisabled(for: display.displayUUID) else {
+                        continue
+                    }
+                    guard let entry = self.findFramebufferEntry(
+                        for: display.displayID,
+                        allDisplays: liveDisplays
+                    ) else {
+                        continue
+                    }
+                    defer { IOObjectRelease(entry) }
+                    self.writeDitherProperty(false, to: entry, displayID: display.displayID)
+                    display.gpuDitheringEnabled = false
+                }
             }
         }
     }

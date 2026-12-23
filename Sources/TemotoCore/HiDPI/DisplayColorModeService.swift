@@ -9,7 +9,9 @@ public final class DisplayColorModeService {
 
     private let settings: AppSettings
     private var applyingUUIDs: Set<String> = []
-    private var delayedReapplyTask: Task<Void, Never>?
+    private var pendingRestoreDeadlines: [UInt64] = []
+    private var scheduledRestoreTask: Task<Void, Never>?
+    private var scheduledDisplaysProvider: (@MainActor () -> [DisplayInfo])?
 
     public convenience init() {
         self.init(settings: .shared)
@@ -149,16 +151,48 @@ public final class DisplayColorModeService {
             isProtectionEnabled(for: $0) && hasSavedColorMode(for: $0)
         }
         guard !eligible.isEmpty else { return }
+        scheduleProtectedRestore(using: { displays }, delays: [delay])
+    }
 
-        delayedReapplyTask?.cancel()
-        delayedReapplyTask = Task { @MainActor [weak self] in
-            if delay > 0 {
-                let ns = UInt64(max(0, delay) * 1_000_000_000)
-                try? await Task.sleep(nanoseconds: ns)
-            }
-            guard let self, !Task.isCancelled else { return }
-            for display in eligible where !Task.isCancelled {
-                _ = await self.restoreProtectedModeIfNeeded(for: display)
+    /// Schedules multi-pass protected restore using live displays; merges deadlines so shorter schedules preserve later passes.
+    public func scheduleProtectedRestore(
+        using displaysProvider: @escaping @MainActor () -> [DisplayInfo],
+        delays: [TimeInterval]
+    ) {
+        guard !delays.isEmpty else { return }
+
+        let now = DispatchTime.now().uptimeNanoseconds
+        let incoming = delays.map { now &+ UInt64(max(0, $0) * 1_000_000_000) }
+        pendingRestoreDeadlines = Self.mergeDeadlines(
+            existing: pendingRestoreDeadlines,
+            incoming: incoming,
+            now: now
+        )
+        scheduledDisplaysProvider = displaysProvider
+
+        scheduledRestoreTask?.cancel()
+        scheduledRestoreTask = Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                guard let nextDeadline = self.pendingRestoreDeadlines.first else { break }
+                let currentNow = DispatchTime.now().uptimeNanoseconds
+                if nextDeadline > currentNow {
+                    do {
+                        try await Task.sleep(nanoseconds: nextDeadline - currentNow)
+                    } catch {
+                        return
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                self.pendingRestoreDeadlines.removeAll { $0 <= nextDeadline }
+
+                let liveDisplays = self.scheduledDisplaysProvider?() ?? []
+                for display in liveDisplays where !Task.isCancelled {
+                    guard self.isProtectionEnabled(for: display),
+                          self.hasSavedColorMode(for: display) else {
+                        continue
+                    }
+                    _ = await self.restoreProtectedModeIfNeeded(for: display)
+                }
             }
         }
     }
@@ -174,12 +208,12 @@ public final class DisplayColorModeService {
         }
 
         let currentTiming = Self.currentTiming(for: display.displayID)
-        guard saved.matchesCurrentTiming(currentTiming) else {
+        guard let context = modeContext(for: display.displayID) else {
+            TemotoLog.hidpi.info("display \(display.displayID, privacy: .public): CADisplay color modes unavailable during protected restore")
             return false
         }
 
-        guard let context = modeContext(for: display.displayID) else {
-            TemotoLog.hidpi.notice("display \(display.displayID, privacy: .public): CADisplay color modes unavailable during protected restore")
+        if Self.matchesExactFormat(context.snapshot.current, saved: saved) {
             return false
         }
 
@@ -187,8 +221,17 @@ public final class DisplayColorModeService {
             saved: saved,
             currentTiming: currentTiming,
             snapshot: context.snapshot
-        ),
-        let target = context.compatibleObjects.first(where: { $0.mode.id == candidate.id }) else {
+        ) else {
+            let hasAnyMatch = context.snapshot.compatibleModes.contains {
+                Self.matchesColorAndHDR($0, saved: saved)
+            }
+            if !hasAnyMatch {
+                TemotoLog.hidpi.notice("display \(display.displayID, privacy: .public): protected color mode \(saved.bitDepth, privacy: .public)-bit \(saved.colorMode, privacy: .public) \(saved.hdrMode, privacy: .public) unavailable at current timing")
+            }
+            return false
+        }
+
+        guard let target = context.compatibleObjects.first(where: { $0.mode.id == candidate.id }) else {
             return false
         }
 
@@ -196,7 +239,7 @@ public final class DisplayColorModeService {
         defer { applyingUUIDs.remove(display.displayUUID) }
 
         guard let confirmed = await performApply(target, in: context, for: display.displayID) else {
-            TemotoLog.hidpi.warning("display \(display.displayID, privacy: .public): protected color mode restore did not settle")
+            TemotoLog.hidpi.warning("display \(display.displayID, privacy: .public): protected color mode restore to \(candidate.fullSummary, privacy: .public) did not settle")
             return false
         }
 
@@ -255,17 +298,69 @@ public final class DisplayColorModeService {
         )
     }
 
+    /// Selects the exact saved format (regardless of resolution/refresh), falling back to highest bit depth matching `(colorMode, hdrMode)`.
     public nonisolated static func selectRestoreCandidate(
         saved: SavedColorMode,
-        currentTiming: DisplayTiming?,
+        currentTiming: DisplayTiming? = nil,
         snapshot: DisplayColorModeSnapshot
     ) -> DisplayColorMode? {
-        guard saved.matchesCurrentTiming(currentTiming) else { return nil }
-        guard let match = snapshot.compatibleModes.first(where: { saved.matches($0) }) else {
+        _ = currentTiming
+        if matchesExactFormat(snapshot.current, saved: saved) {
             return nil
         }
-        guard match.id != snapshot.current.id else { return nil }
-        return match
+
+        let candidate: DisplayColorMode?
+        if let exact = snapshot.compatibleModes.first(where: { matchesExactFormat($0, saved: saved) }) {
+            candidate = exact
+        } else {
+            candidate = snapshot.compatibleModes
+                .filter { matchesColorAndHDR($0, saved: saved) }
+                .sorted { lhs, rhs in
+                    if lhs.bitDepth != rhs.bitDepth { return lhs.bitDepth > rhs.bitDepth }
+                    return DisplayColorMode.menuOrder(lhs, rhs)
+                }
+                .first
+        }
+
+        guard let candidate else { return nil }
+        if candidate.id == snapshot.current.id || matchesExactFormat(snapshot.current, target: candidate) {
+            return nil
+        }
+        return candidate
+    }
+
+    internal nonisolated static func mergeDeadlines(
+        existing: [UInt64],
+        incoming: [UInt64],
+        now: UInt64,
+        coalesceWindowNanoseconds: UInt64 = 200_000_000
+    ) -> [UInt64] {
+        let combined = (existing.filter { $0 > now } + incoming).sorted()
+        guard !combined.isEmpty else { return [] }
+        var merged: [UInt64] = []
+        for deadline in combined {
+            if let last = merged.last, deadline &- last < coalesceWindowNanoseconds {
+                merged[merged.count - 1] = deadline
+            } else {
+                merged.append(deadline)
+            }
+        }
+        return merged
+    }
+
+    private nonisolated static func matchesColorAndHDR(_ mode: DisplayColorMode, saved: SavedColorMode) -> Bool {
+        mode.colorMode.caseInsensitiveCompare(saved.colorMode) == .orderedSame
+            && mode.hdrMode.caseInsensitiveCompare(saved.hdrMode) == .orderedSame
+    }
+
+    private nonisolated static func matchesExactFormat(_ mode: DisplayColorMode, saved: SavedColorMode) -> Bool {
+        mode.bitDepth == saved.bitDepth && matchesColorAndHDR(mode, saved: saved)
+    }
+
+    private nonisolated static func matchesExactFormat(_ mode: DisplayColorMode, target: DisplayColorMode) -> Bool {
+        mode.bitDepth == target.bitDepth
+            && mode.colorMode.caseInsensitiveCompare(target.colorMode) == .orderedSame
+            && mode.hdrMode.caseInsensitiveCompare(target.hdrMode) == .orderedSame
     }
 
     private static func findTargetObject(
@@ -283,11 +378,10 @@ public final class DisplayColorModeService {
     }
 
     private func isCurrentDisplay(_ display: DisplayInfo) -> Bool {
-        guard CGDisplayIsOnline(display.displayID) != 0,
-              let uuid = CGHelpers.uuidString(for: display.displayID) else {
+        guard CGDisplayIsOnline(display.displayID) != 0 else {
             return false
         }
-        return uuid == display.displayUUID
+        return CGHelpers.stableUUID(for: display.displayID) == display.displayUUID
     }
 
     private static func currentTiming(for displayID: CGDirectDisplayID) -> DisplayTiming? {
@@ -306,7 +400,8 @@ public final class DisplayColorModeService {
         in context: ModeContext,
         for displayID: CGDirectDisplayID
     ) async -> DisplayColorModeSnapshot? {
-        if target.mode.id == context.snapshot.current.id {
+        if target.mode.id == context.snapshot.current.id
+            || Self.matchesExactFormat(context.snapshot.current, target: target.mode) {
             return context.snapshot
         }
 
@@ -321,11 +416,9 @@ public final class DisplayColorModeService {
         let imp = unsafeBitCast(method_getImplementation(method), to: SetCurrentModeIMP.self)
         imp(context.display, selector, target.object)
 
-        let expected = SavedColorMode(target.mode, timing: nil)
         for attempt in 0...20 {
             if let fresh = modeContext(for: displayID)?.snapshot,
-               fresh.current.id == target.mode.id,
-               expected.matches(fresh.current) {
+               Self.matchesExactFormat(fresh.current, target: target.mode) {
                 return fresh
             }
             guard attempt < 20, !Task.isCancelled else { break }

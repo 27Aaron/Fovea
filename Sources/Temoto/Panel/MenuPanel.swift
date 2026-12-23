@@ -94,29 +94,38 @@ final class MenuPanel: NSPanel {
     func updateContentHeight(_ desiredHeight: CGFloat, animated: Bool = true) {
         guard isVisible else { return }
 
-        let targetFrame: NSRect
-        if let button = anchorStatusButton {
-            targetFrame = anchoredFrame(for: button, height: desiredHeight)
-        } else {
-            let screenFrame = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-            let clampedHeight = clampHeight(desiredHeight, in: screenFrame)
-            let newY = max(screenFrame.minY + Self.screenPadding, frame.maxY - clampedHeight)
-            targetFrame = NSRect(x: frame.origin.x, y: newY, width: Self.panelWidth, height: clampedHeight)
-        }
-
+        let targetFrame = targetFrameKeepingTopAnchor(forDesiredHeight: desiredHeight)
         guard abs(targetFrame.height - frame.height) > 0.5 || abs(targetFrame.origin.y - frame.origin.y) > 0.5 else {
             return
         }
 
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.15
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                ctx.duration = TemotoMotion.cardExpandDuration
+                ctx.timingFunction = TemotoMotion.silkyDeceleration
                 animator().setFrame(targetFrame, display: true)
             }
         } else {
             setFrame(targetFrame, display: true)
         }
+    }
+
+    func animateFrameWithinCurrentContext(forDesiredHeight desiredHeight: CGFloat) {
+        guard isVisible else { return }
+        let targetFrame = targetFrameKeepingTopAnchor(forDesiredHeight: desiredHeight)
+        guard abs(targetFrame.height - frame.height) > 0.5 || abs(targetFrame.origin.y - frame.origin.y) > 0.5 else {
+            return
+        }
+        animator().setFrame(targetFrame, display: true)
+    }
+
+    private func targetFrameKeepingTopAnchor(forDesiredHeight desiredHeight: CGFloat) -> NSRect {
+        let targetScreen = screenForAnchor(anchorStatusButton) ?? screen ?? NSScreen.main
+        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let clampedHeight = clampHeight(desiredHeight, in: visibleFrame)
+        let topY = min(visibleFrame.maxY - Self.statusBarGap, frame.maxY)
+        let newY = max(visibleFrame.minY + Self.screenPadding, round(topY - clampedHeight))
+        return NSRect(x: frame.origin.x, y: newY, width: Self.panelWidth, height: clampedHeight)
     }
 
     func dismiss(animated: Bool = true) {

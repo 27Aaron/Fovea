@@ -58,6 +58,10 @@ final class TemotoPillSlider: NSControl {
         }
     }
 
+    var isActivelyDragging: Bool {
+        isDragging
+    }
+
     var isUserInteracting: Bool {
         if isDragging { return true }
         // Brief settle window so delayed DDC readbacks after mouseUp do not snap the slider back.
@@ -68,6 +72,7 @@ final class TemotoPillSlider: NSControl {
     }
 
     var onValueChanged: ((Double, Bool) -> Void)?
+    var onDragStateChanged: ((Bool) -> Void)?
 
     private var currentValue: Double = 50
     private var isDragging = false
@@ -196,6 +201,7 @@ final class TemotoPillSlider: NSControl {
         }
 
         isDragging = true
+        onDragStateChanged?(true)
         updateValue(forWindowPoint: event.locationInWindow, continuous: true)
 
         while true {
@@ -212,6 +218,7 @@ final class TemotoPillSlider: NSControl {
 
         isDragging = false
         lastDragEndTime = Date()
+        onDragStateChanged?(false)
         needsDisplay = true
     }
 

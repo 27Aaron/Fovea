@@ -11,6 +11,7 @@ final class MenuPanelViewController: NSViewController {
     var onSettingsRequested: (() -> Void)?
     var onQuitRequested: (() -> Void)?
     var onPreferredHeightChanged: ((CGFloat) -> Void)?
+    var onCoordinatePanelFrameAnimation: ((CGFloat) -> Void)?
 
     private let visualEffectView = NSVisualEffectView()
 
@@ -60,8 +61,20 @@ final class MenuPanelViewController: NSViewController {
     private var cardsByUUID: [String: DisplayCardView] = [:]
     private var orderedUUIDs: [String] = []
 
+    nonisolated(unsafe) private var hoverIntentTimer: Timer?
+    nonisolated(unsafe) private var exitGraceTimer: Timer?
+    private var pendingHoverCardUUID: String?
+    private var currentlyHoveredCardUUID: String?
+    private var isAnySliderDragging = false
+    private var isPanelSuppressingDismiss = false
+    private var suppressObserverToken: NSObjectProtocol?
+
     private let headerHeight: CGFloat = TemotoGestalt.headerHeight
     private let verticalPadding: CGFloat = TemotoGestalt.panelPadding * 2
+
+    private var isInteractionFrozen: Bool {
+        isAnySliderDragging || isPanelSuppressingDismiss || PanelDismissSuppressor.shared.isSuppressed
+    }
 
     init(cardActions: DisplayCardActions, settings: AppSettings? = nil) {
         self.cardActions = cardActions
@@ -72,6 +85,11 @@ final class MenuPanelViewController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        hoverIntentTimer?.invalidate()
+        exitGraceTimer?.invalidate()
     }
 
     override func loadView() {
@@ -85,6 +103,7 @@ final class MenuPanelViewController: NSViewController {
         buildTopBar()
         buildScrollableBody()
         buildEmptyState()
+        installSuppressionObserver()
         updateGlassBorder()
     }
 
@@ -94,6 +113,11 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func tearDown() {
+        cancelHoverTimers()
+        if let token = suppressObserverToken {
+            NotificationCenter.default.removeObserver(token)
+            suppressObserverToken = nil
+        }
         for token in scrollObservers {
             NotificationCenter.default.removeObserver(token)
         }
@@ -105,6 +129,14 @@ final class MenuPanelViewController: NSViewController {
         orderedUUIDs.removeAll()
     }
 
+    func prepareForPanelOpen() {
+        resetAccordionStateToCompact()
+    }
+
+    func handlePanelDidDismiss() {
+        resetAccordionStateToCompact()
+    }
+
     func resetInteractiveStates() {
         alignButton.resetInteractionState()
         refreshButton.resetInteractionState()
@@ -113,6 +145,17 @@ final class MenuPanelViewController: NSViewController {
         for card in cardsByUUID.values {
             card.resetInteractionStates()
         }
+    }
+
+    func setCardStateForPreview(uuid: String, expanded: Bool, pinned: Bool = false, hovered: Bool = false) {
+        guard let card = cardsByUUID[uuid] else { return }
+        view.layoutSubtreeIfNeeded()
+        let plan = card.prepareDrawerTransition(expanded: expanded, pinned: pinned)
+        plan.applyInContext(false)
+        plan.complete()
+        card.setHovered(hovered, animated: false)
+        view.layoutSubtreeIfNeeded()
+        updateBottomOverflowFade()
     }
 
     func updateDisplays(_ displays: [DisplayInfo]) {
@@ -126,6 +169,12 @@ final class MenuPanelViewController: NSViewController {
         let incomingSet = Set(incomingUUIDs)
 
         for existingUUID in orderedUUIDs where !incomingSet.contains(existingUUID) {
+            if pendingHoverCardUUID == existingUUID {
+                cancelHoverIntentTimer()
+            }
+            if currentlyHoveredCardUUID == existingUUID {
+                currentlyHoveredCardUUID = nil
+            }
             if let card = cardsByUUID.removeValue(forKey: existingUUID) {
                 card.tearDown()
                 cardsStack.removeArrangedSubview(card)
@@ -142,6 +191,24 @@ final class MenuPanelViewController: NSViewController {
                 card = DisplayCardView(display: info, actions: cardActions, settings: settings)
                 card.onLayoutHeightMayHaveChanged = { [weak self] in
                     self?.notifyPreferredHeightChanged()
+                }
+                card.onHoverChanged = { [weak self] hoveredCard, isHovered in
+                    self?.handleCardHoverChanged(hoveredCard, isHovered: isHovered)
+                }
+                card.onClickTogglePin = { [weak self] clickedCard in
+                    self?.handleCardClickTogglePin(clickedCard)
+                }
+                card.onSliderDragStateChanged = { [weak self] draggedCard, isDragging in
+                    self?.handleCardSliderDragChanged(draggedCard, isDragging: isDragging)
+                }
+                card.onNestedAnimationRequested = { [weak self] animatedCard, delta, duration, apply, finish in
+                    self?.coordinateNestedCardAnimation(
+                        card: animatedCard,
+                        delta: delta,
+                        duration: duration,
+                        apply: apply,
+                        finish: finish
+                    )
                 }
                 cardsByUUID[info.displayUUID] = card
             }
@@ -406,6 +473,273 @@ final class MenuPanelViewController: NSViewController {
             stack.centerXAnchor.constraint(equalTo: emptyStateView.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor)
         ])
+    }
+
+    private func installSuppressionObserver() {
+        suppressObserverToken = NotificationCenter.default.addObserver(
+            forName: .temotoPanelSuppressDismissChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let suppress = DisplayNotifications.suppressDismissValue(from: notification) else { return }
+            MainActor.assumeIsolated {
+                self?.handlePanelSuppressionChanged(isSuppressed: suppress)
+            }
+        }
+    }
+
+    private func resetAccordionStateToCompact() {
+        cancelHoverTimers()
+        currentlyHoveredCardUUID = nil
+        isAnySliderDragging = false
+        resetInteractiveStates()
+        for card in cardsByUUID.values {
+            card.resetToCollapsedUnpinned()
+        }
+        view.layoutSubtreeIfNeeded()
+        updateBottomOverflowFade()
+    }
+
+    private func cancelHoverTimers() {
+        cancelHoverIntentTimer()
+        cancelExitGraceTimer()
+    }
+
+    private func cancelHoverIntentTimer() {
+        hoverIntentTimer?.invalidate()
+        hoverIntentTimer = nil
+        pendingHoverCardUUID = nil
+    }
+
+    private func cancelExitGraceTimer() {
+        exitGraceTimer?.invalidate()
+        exitGraceTimer = nil
+    }
+
+    private func handleCardHoverChanged(_ card: DisplayCardView, isHovered: Bool) {
+        let uuid = card.display.displayUUID
+        card.setHovered(isHovered, animated: true)
+
+        if isHovered {
+            currentlyHoveredCardUUID = uuid
+            cancelExitGraceTimer()
+            guard !isInteractionFrozen else { return }
+
+            let needsExpand = card.hasCollapsibleDetails && !card.isExpanded
+            let hasOtherUnpinnedExpanded = cardsByUUID.values.contains {
+                $0 !== card && $0.isExpanded && !$0.isPinned
+            }
+            if needsExpand || hasOtherUnpinnedExpanded {
+                scheduleHoverIntent(for: uuid)
+            }
+        } else {
+            if pendingHoverCardUUID == uuid {
+                cancelHoverIntentTimer()
+            }
+            if currentlyHoveredCardUUID == uuid {
+                currentlyHoveredCardUUID = nil
+            }
+            guard !isInteractionFrozen else { return }
+            scheduleExitGraceCollapse()
+        }
+    }
+
+    private func scheduleHoverIntent(for uuid: String) {
+        cancelHoverIntentTimer()
+        pendingHoverCardUUID = uuid
+        hoverIntentTimer = Timer.scheduledTimer(
+            withTimeInterval: TemotoMotion.hoverIntentDelay,
+            repeats: false
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.fireHoverIntent(for: uuid)
+            }
+        }
+    }
+
+    private func fireHoverIntent(for uuid: String) {
+        hoverIntentTimer = nil
+        guard pendingHoverCardUUID == uuid else { return }
+        pendingHoverCardUUID = nil
+        guard !isInteractionFrozen,
+              currentlyHoveredCardUUID == uuid,
+              let targetCard = cardsByUUID[uuid],
+              targetCard.containsScreenPoint(NSEvent.mouseLocation) else {
+            return
+        }
+
+        var transitions: [(card: DisplayCardView, expanded: Bool, pinned: Bool)] = []
+        if targetCard.hasCollapsibleDetails && !targetCard.isExpanded {
+            transitions.append((targetCard, true, targetCard.isPinned))
+        }
+        for other in cardsByUUID.values where other !== targetCard && other.isExpanded && !other.isPinned {
+            transitions.append((other, false, false))
+        }
+        if !transitions.isEmpty {
+            animateAccordionTransitions(transitions)
+        }
+    }
+
+    private func scheduleExitGraceCollapse() {
+        cancelExitGraceTimer()
+        guard cardsByUUID.values.contains(where: { $0.isExpanded && !$0.isPinned }) else {
+            return
+        }
+        exitGraceTimer = Timer.scheduledTimer(
+            withTimeInterval: TemotoMotion.exitGraceDelay,
+            repeats: false
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.fireExitGraceCollapse()
+            }
+        }
+    }
+
+    private func fireExitGraceCollapse() {
+        exitGraceTimer = nil
+        guard !isInteractionFrozen, currentlyHoveredCardUUID == nil else { return }
+
+        let mouseLocation = NSEvent.mouseLocation
+        if let hitCard = cardsByUUID.values.first(where: { $0.containsScreenPoint(mouseLocation) }) {
+            handleCardHoverChanged(hitCard, isHovered: true)
+            return
+        }
+
+        let toCollapse = cardsByUUID.values.filter { $0.isExpanded && !$0.isPinned }
+        guard !toCollapse.isEmpty else { return }
+        animateAccordionTransitions(toCollapse.map { ($0, false, false) })
+    }
+
+    private func handleCardClickTogglePin(_ card: DisplayCardView) {
+        cancelHoverTimers()
+        guard card.hasCollapsibleDetails else { return }
+
+        if card.isExpanded && card.isPinned {
+            animateAccordionTransitions([(card, false, false)])
+        } else if card.isExpanded && !card.isPinned {
+            animateAccordionTransitions([(card, true, true)], animated: false)
+        } else {
+            var transitions: [(card: DisplayCardView, expanded: Bool, pinned: Bool)] = [(card, true, true)]
+            for other in cardsByUUID.values where other !== card && other.isExpanded && !other.isPinned {
+                transitions.append((other, false, false))
+            }
+            animateAccordionTransitions(transitions)
+        }
+    }
+
+    private func handleCardSliderDragChanged(_ card: DisplayCardView, isDragging: Bool) {
+        isAnySliderDragging = isDragging || cardsByUUID.values.contains { $0.isSliderInteracting }
+        if isAnySliderDragging {
+            cancelHoverTimers()
+        } else if !isInteractionFrozen {
+            reconcileHoverAfterInteractionEnded()
+        }
+    }
+
+    private func handlePanelSuppressionChanged(isSuppressed: Bool) {
+        isPanelSuppressingDismiss = isSuppressed
+        if isSuppressed {
+            cancelHoverTimers()
+        } else if !isInteractionFrozen {
+            reconcileHoverAfterInteractionEnded()
+        }
+    }
+
+    private func reconcileHoverAfterInteractionEnded() {
+        guard !isInteractionFrozen else { return }
+        let mouseLocation = NSEvent.mouseLocation
+        var hitCard: DisplayCardView?
+        for card in cardsByUUID.values {
+            let inside = card.containsScreenPoint(mouseLocation)
+            card.setHovered(inside, animated: true)
+            if inside {
+                hitCard = card
+            }
+        }
+
+        if let hitCard {
+            currentlyHoveredCardUUID = hitCard.display.displayUUID
+            cancelExitGraceTimer()
+            if !hitCard.isExpanded && hitCard.hasCollapsibleDetails {
+                scheduleHoverIntent(for: hitCard.display.displayUUID)
+            }
+        } else {
+            currentlyHoveredCardUUID = nil
+            cancelHoverIntentTimer()
+            scheduleExitGraceCollapse()
+        }
+    }
+
+    private func animateAccordionTransitions(
+        _ desiredStates: [(card: DisplayCardView, expanded: Bool, pinned: Bool)],
+        animated: Bool = true
+    ) {
+        view.layoutSubtreeIfNeeded()
+        let baseStackHeight = cardsStack.fittingSize.height
+        var totalDelta: CGFloat = 0
+        var plans: [DisplayCardView.DrawerTransitionPlan] = []
+        plans.reserveCapacity(desiredStates.count)
+
+        for item in desiredStates {
+            let plan = item.card.prepareDrawerTransition(expanded: item.expanded, pinned: item.pinned)
+            totalDelta += plan.delta
+            plans.append(plan)
+        }
+
+        let targetPanelHeight = headerHeight + max(0, baseStackHeight + totalDelta) + verticalPadding + 2
+
+        guard animated else {
+            for plan in plans {
+                plan.applyInContext(false)
+                plan.complete()
+            }
+            notifyPreferredHeightChanged()
+            return
+        }
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = TemotoMotion.cardExpandDuration
+            ctx.timingFunction = TemotoMotion.silkyDeceleration
+            ctx.allowsImplicitAnimation = true
+
+            for plan in plans {
+                plan.applyInContext(true)
+            }
+            self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                for plan in plans {
+                    plan.complete()
+                }
+                self?.updateBottomOverflowFade()
+            }
+        })
+    }
+
+    private func coordinateNestedCardAnimation(
+        card: DisplayCardView,
+        delta: CGFloat,
+        duration: CFTimeInterval,
+        apply: @escaping () -> Void,
+        finish: @escaping () -> Void
+    ) {
+        view.layoutSubtreeIfNeeded()
+        let baseStackHeight = cardsStack.fittingSize.height
+        let targetPanelHeight = headerHeight + max(0, baseStackHeight + delta) + verticalPadding + 2
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = duration
+            ctx.timingFunction = TemotoMotion.silkyDeceleration
+            ctx.allowsImplicitAnimation = true
+
+            apply()
+            self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                finish()
+                self?.updateBottomOverflowFade()
+            }
+        })
     }
 
     private func updateGlassBorder() {

@@ -240,11 +240,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         vc.onPreferredHeightChanged = { [weak self] desiredHeight in
             self?.menuPanel?.updateContentHeight(desiredHeight, animated: true)
         }
+        vc.onCoordinatePanelFrameAnimation = { [weak self] desiredHeight in
+            self?.menuPanel?.animateFrameWithinCurrentContext(forDesiredHeight: desiredHeight)
+        }
 
         let panel = MenuPanel(contentViewController: vc)
         panel.onDismiss = { [weak self] in
             self?.statusItem?.button?.highlight(false)
-            self?.panelViewController?.resetInteractiveStates()
+            self?.panelViewController?.handlePanelDidDismiss()
         }
 
         panelViewController = vc
@@ -272,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DisplayManager.shared.refreshAllControls()
         probeCapabilitiesForExternalDisplaysIfNeeded()
 
-        vc.resetInteractiveStates()
+        vc.prepareForPanelOpen()
         let height = vc.preferredPanelHeight()
         button.highlight(true)
         panel.showAnchored(to: button, contentHeight: height)

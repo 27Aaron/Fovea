@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 enum TemotoSpace {
     static let x1: CGFloat = 4
@@ -67,5 +68,17 @@ enum TemotoColor {
         return isDark
             ? NSColor.white.withAlphaComponent(0.66)
             : NSColor.black.withAlphaComponent(0.55)
+    }
+}
+
+enum TemotoMotion {
+    static let hoverIntentDelay: TimeInterval = 0.15
+    static let exitGraceDelay: TimeInterval = 0.20
+    static let cardExpandDuration: CFTimeInterval = 0.28
+    static let colorModeExpandDuration: CFTimeInterval = 0.24
+    static let hoverHighlightDuration: CFTimeInterval = 0.18
+
+    static var silkyDeceleration: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
     }
 }

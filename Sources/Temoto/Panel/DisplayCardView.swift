@@ -43,14 +43,20 @@ final class DisplayCardView: NSView {
         dimension: TemotoGestalt.iconButtonSize
     )
     private let collapseButton = TemotoIconButton(
-        symbolName: "chevron.down",
-        accessibilityLabel: "折叠显示设置",
-        tooltip: "折叠/展开显示设置",
+        symbolName: "chevron.right",
+        accessibilityLabel: "展开显示设置",
+        tooltip: "点击展开并固定显示设置",
         pointSize: 11,
         weight: .semibold,
         dimension: TemotoGestalt.iconButtonSize
     )
-    private(set) var isCollapsed: Bool = false
+    private(set) var isExpanded: Bool = false
+    private(set) var isPinned: Bool = false
+    private(set) var isHovered: Bool = false
+    private(set) var hasCollapsibleDetails: Bool = false
+    private var isAnimatingDrawer: Bool = false
+    private var drawerAnimationToken: UInt64 = 0
+    private var cardTrackingArea: NSTrackingArea?
 
     private let slidersGroup = NSStackView()
     private let brightnessSlider = TemotoPillSlider()
@@ -60,6 +66,9 @@ final class DisplayCardView: NSView {
     private let volumeSlider = TemotoPillSlider()
     private let volumeBadge = TemotoBadgeView(text: "DDC", style: .neutral)
 
+    private let detailsClipView = NSView()
+    private var detailsHeightConstraint: NSLayoutConstraint!
+    private let detailsContentView = NSStackView()
     private let configDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
     private let configGroup = NSStackView()
 
@@ -94,7 +103,15 @@ final class DisplayCardView: NSView {
     private var observerToken: UUID?
     private var isUpdatingControls = false
 
+    var isSliderInteracting: Bool {
+        brightnessSlider.isActivelyDragging || volumeSlider.isActivelyDragging
+    }
+
     var onLayoutHeightMayHaveChanged: (() -> Void)?
+    var onHoverChanged: ((DisplayCardView, Bool) -> Void)?
+    var onClickTogglePin: ((DisplayCardView) -> Void)?
+    var onSliderDragStateChanged: ((DisplayCardView, Bool) -> Void)?
+    var onNestedAnimationRequested: ((DisplayCardView, CGFloat, CFTimeInterval, @escaping () -> Void, @escaping () -> Void) -> Void)?
 
     init(
         display: DisplayInfo,
@@ -143,18 +160,113 @@ final class DisplayCardView: NSView {
         virtualHiDPIButton.isBusy = busy
     }
 
-    func setColorModeExpanded(_ expanded: Bool) {
-        colorModeSection.setExpanded(expanded)
+    func setColorModeExpanded(_ expanded: Bool, animated: Bool = false) {
+        colorModeSection.setExpanded(expanded, animated: animated)
+        if !animated && isExpanded && !isAnimatingDrawer {
+            detailsHeightConstraint.constant = measuredDetailsHeight()
+            onLayoutHeightMayHaveChanged?()
+        }
     }
 
-    func setCardCollapsed(_ collapsed: Bool) {
-        settings.setDisplayCardCollapsed(collapsed, for: display.displayUUID)
-        syncUI(from: display)
+    func setHovered(_ hovered: Bool, animated: Bool) {
+        guard isHovered != hovered else { return }
+        isHovered = hovered
+        cardContainer.setHoveredHighlight(hovered, animated: animated)
+    }
+
+    func containsScreenPoint(_ screenPoint: NSPoint) -> Bool {
+        guard let window, window.isVisible else { return false }
+        let windowPoint = window.convertPoint(fromScreen: screenPoint)
+        let localPoint = convert(windowPoint, from: nil)
+        return bounds.contains(localPoint)
+    }
+
+    func measuredDetailsHeight() -> CGFloat {
+        guard hasCollapsibleDetails else { return 0 }
+        detailsContentView.layoutSubtreeIfNeeded()
+        return ceil(detailsContentView.fittingSize.height)
+    }
+
+    struct DrawerTransitionPlan {
+        let delta: CGFloat
+        let applyInContext: (Bool) -> Void
+        let complete: () -> Void
+    }
+
+    func prepareDrawerTransition(expanded: Bool, pinned: Bool) -> DrawerTransitionPlan {
+        let targetExpanded = hasCollapsibleDetails && expanded
+        let targetPinned = targetExpanded && pinned
+        let targetHeight: CGFloat = targetExpanded ? measuredDetailsHeight() : 0
+        let delta = targetHeight - detailsHeightConstraint.constant
+        drawerAnimationToken &+= 1
+        let token = drawerAnimationToken
+
+        let apply: (Bool) -> Void = { [weak self] animated in
+            guard let self, self.drawerAnimationToken == token else { return }
+            self.isExpanded = targetExpanded
+            self.isPinned = targetPinned
+            self.isAnimatingDrawer = animated
+            self.updateCollapseButtonVisuals(animated: animated)
+
+            if animated {
+                self.detailsHeightConstraint.animator().constant = targetHeight
+                self.detailsContentView.animator().alphaValue = targetExpanded ? 1.0 : 0.0
+            } else {
+                self.detailsHeightConstraint.constant = targetHeight
+                self.detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
+            }
+        }
+
+        let complete: () -> Void = { [weak self] in
+            guard let self, self.drawerAnimationToken == token else { return }
+            self.isAnimatingDrawer = false
+            self.reconcileSettledDrawerHeight(notifyParent: false)
+        }
+
+        return DrawerTransitionPlan(delta: delta, applyInContext: apply, complete: complete)
+    }
+
+    func resetToCollapsedUnpinned() {
+        drawerAnimationToken &+= 1
+        isAnimatingDrawer = false
+        isExpanded = false
+        isPinned = false
+        setHovered(false, animated: false)
+        colorModeSection.setExpanded(false, animated: false)
+        detailsHeightConstraint.constant = 0
+        detailsContentView.alphaValue = 0
+        updateCollapseButtonVisuals(animated: false)
+        resetInteractionStates()
     }
 
     func resetInteractionStates() {
         cardSettingsButton.resetInteractionState()
         collapseButton.resetInteractionState()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = cardTrackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        cardTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        onHoverChanged?(self, true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onHoverChanged?(self, false)
     }
 
     func showTransientMessage(_ message: String, isError: Bool = false) {
@@ -202,8 +314,7 @@ final class DisplayCardView: NSView {
 
         buildHeaderRow()
         buildSlidersGroup()
-        buildConfigGroup()
-        buildColorModeSection()
+        buildDetailsDrawer()
         buildStatusBanner()
     }
 
@@ -281,6 +392,10 @@ final class DisplayCardView: NSView {
             guard let self, !self.isUpdatingControls else { return }
             self.handleBrightnessSliderInput(sliderValue, isContinuous: isContinuous)
         }
+        brightnessSlider.onDragStateChanged = { [weak self] dragging in
+            guard let self else { return }
+            self.onSliderDragStateChanged?(self, dragging)
+        }
 
         brightnessModeBadge.widthAnchor.constraint(equalToConstant: TemotoGestalt.trailingBadgeWidth).isActive = true
 
@@ -305,6 +420,10 @@ final class DisplayCardView: NSView {
             self.updateVolumeSliderVisuals(volume: level, isMuted: level == 0)
             self.actions.onVolumeChanged(self.display, level, isContinuous)
         }
+        volumeSlider.onDragStateChanged = { [weak self] dragging in
+            guard let self else { return }
+            self.onSliderDragStateChanged?(self, dragging)
+        }
 
         volumeBadge.widthAnchor.constraint(equalToConstant: TemotoGestalt.trailingBadgeWidth).isActive = true
 
@@ -322,12 +441,42 @@ final class DisplayCardView: NSView {
 
         mainStack.addArrangedSubview(slidersGroup)
         slidersGroup.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        mainStack.setCustomSpacing(0, after: slidersGroup)
     }
 
-    private func buildConfigGroup() {
-        mainStack.addArrangedSubview(configDivider)
-        configDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
-        mainStack.setCustomSpacing(TemotoGestalt.siblingGap, after: configDivider)
+    private func buildDetailsDrawer() {
+        detailsClipView.translatesAutoresizingMaskIntoConstraints = false
+        detailsClipView.wantsLayer = true
+        detailsClipView.layer?.masksToBounds = true
+        detailsHeightConstraint = detailsClipView.heightAnchor.constraint(equalToConstant: 0)
+        detailsHeightConstraint.isActive = true
+
+        detailsContentView.orientation = .vertical
+        detailsContentView.alignment = .leading
+        detailsContentView.spacing = TemotoGestalt.groupGap
+        detailsContentView.edgeInsets = NSEdgeInsets(top: TemotoGestalt.siblingGap, left: 0, bottom: 0, right: 0)
+        detailsContentView.translatesAutoresizingMaskIntoConstraints = false
+        detailsContentView.alphaValue = 0
+        detailsClipView.addSubview(detailsContentView)
+
+        NSLayoutConstraint.activate([
+            detailsContentView.leadingAnchor.constraint(equalTo: detailsClipView.leadingAnchor),
+            detailsContentView.trailingAnchor.constraint(equalTo: detailsClipView.trailingAnchor),
+            detailsContentView.topAnchor.constraint(equalTo: detailsClipView.topAnchor)
+        ])
+
+        buildConfigGroup(in: detailsContentView)
+        buildColorModeSection(in: detailsContentView)
+
+        mainStack.addArrangedSubview(detailsClipView)
+        detailsClipView.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        mainStack.setCustomSpacing(0, after: detailsClipView)
+    }
+
+    private func buildConfigGroup(in container: NSStackView) {
+        container.addArrangedSubview(configDivider)
+        configDivider.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+        container.setCustomSpacing(TemotoGestalt.siblingGap, after: configDivider)
 
         configGroup.orientation = .vertical
         configGroup.alignment = .leading
@@ -389,11 +538,11 @@ final class DisplayCardView: NSView {
         resolutionRowStack.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
         hidpiActionRow.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
 
-        mainStack.addArrangedSubview(configGroup)
-        configGroup.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        container.addArrangedSubview(configGroup)
+        configGroup.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
     }
 
-    private func buildColorModeSection() {
+    private func buildColorModeSection(in container: NSStackView) {
         colorModeSection.isHidden = true
 
         colorModeSection.onSelectColorMode = { [weak self] mode in
@@ -413,11 +562,49 @@ final class DisplayCardView: NSView {
             self.actions.onToggleGPUDithering(self.display, enabled)
         }
         colorModeSection.onLayoutHeightChanged = { [weak self] in
-            self?.onLayoutHeightMayHaveChanged?()
+            self?.reconcileSettledDrawerHeight(notifyParent: true)
+        }
+        colorModeSection.onExpansionAnimationRequested = { [weak self] delta, duration, applyColorMode, finishColorMode in
+            guard let self else { return }
+            guard self.isExpanded else {
+                applyColorMode()
+                finishColorMode()
+                return
+            }
+            let targetDetailsHeight = max(0, self.detailsHeightConstraint.constant + delta)
+            self.drawerAnimationToken &+= 1
+            let cardToken = self.drawerAnimationToken
+            let applyCombined: () -> Void = { [weak self] in
+                guard let self, self.drawerAnimationToken == cardToken else { return }
+                self.isAnimatingDrawer = true
+                applyColorMode()
+                self.detailsHeightConstraint.animator().constant = targetDetailsHeight
+            }
+            let finishCombined: () -> Void = { [weak self] in
+                finishColorMode()
+                guard let self, self.drawerAnimationToken == cardToken else { return }
+                self.isAnimatingDrawer = false
+                self.reconcileSettledDrawerHeight(notifyParent: false)
+            }
+            if let coordinator = self.onNestedAnimationRequested {
+                coordinator(self, delta, duration, applyCombined, finishCombined)
+            } else {
+                NSAnimationContext.runAnimationGroup({ ctx in
+                    ctx.duration = duration
+                    ctx.timingFunction = TemotoMotion.silkyDeceleration
+                    ctx.allowsImplicitAnimation = true
+                    applyCombined()
+                }, completionHandler: {
+                    Task { @MainActor in
+                        finishCombined()
+                        self.onLayoutHeightMayHaveChanged?()
+                    }
+                })
+            }
         }
 
-        mainStack.addArrangedSubview(colorModeSection)
-        colorModeSection.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
+        container.addArrangedSubview(colorModeSection)
+        colorModeSection.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
     }
 
     private func buildStatusBanner() {
@@ -433,7 +620,7 @@ final class DisplayCardView: NSView {
         NSLayoutConstraint.activate([
             statusBannerLabel.leadingAnchor.constraint(equalTo: statusBannerContainer.leadingAnchor, constant: TemotoGestalt.atomicGap),
             statusBannerLabel.trailingAnchor.constraint(equalTo: statusBannerContainer.trailingAnchor, constant: -TemotoGestalt.atomicGap),
-            statusBannerLabel.topAnchor.constraint(equalTo: statusBannerContainer.topAnchor),
+            statusBannerLabel.topAnchor.constraint(equalTo: statusBannerContainer.topAnchor, constant: TemotoGestalt.siblingGap),
             statusBannerLabel.bottomAnchor.constraint(equalTo: statusBannerContainer.bottomAnchor)
         ])
 
@@ -525,39 +712,75 @@ final class DisplayCardView: NSView {
 
         let hasConfigGroup = shouldShowInputs || hasModes || showHiDPIStrip
         let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
-        let hasCollapsibleDetails = hasConfigGroup || hasColorSection
+        hasCollapsibleDetails = hasConfigGroup || hasColorSection
 
-        isCollapsed = hasCollapsibleDetails && settings.isDisplayCardCollapsed(for: info.displayUUID)
-        collapseButton.isHidden = !hasCollapsibleDetails
-        collapseButton.setSymbol(
-            isCollapsed ? "chevron.right" : "chevron.down",
-            pointSize: 11,
-            weight: .semibold
-        )
-        collapseButton.setAccessibilityLabel(isCollapsed ? "展开显示设置" : "折叠显示设置")
-
-        let showConfig = !isCollapsed && hasConfigGroup
-        configDivider.isHidden = !showConfig
-        configGroup.isHidden = !showConfig
-        mainStack.setCustomSpacing(
-            showConfig ? TemotoGestalt.siblingGap : TemotoGestalt.groupGap,
-            after: slidersGroup
-        )
-
-        let showColorMode = !isCollapsed && hasColorSection
-        colorModeSection.isHidden = !showColorMode
+        configDivider.isHidden = !hasConfigGroup
+        configGroup.isHidden = !hasConfigGroup
+        colorModeSection.isHidden = !hasColorSection
         if hasColorSection {
             colorModeSection.update(from: info)
         }
 
-        if visibilitySignature() != oldVisibilitySignature {
-            onLayoutHeightMayHaveChanged?()
+        detailsContentView.edgeInsets = NSEdgeInsets(
+            top: hasConfigGroup ? TemotoGestalt.siblingGap : TemotoGestalt.groupGap,
+            left: 0,
+            bottom: 0,
+            right: 0
+        )
+        detailsClipView.isHidden = !hasCollapsibleDetails
+        collapseButton.isHidden = !hasCollapsibleDetails
+
+        if !hasCollapsibleDetails {
+            drawerAnimationToken &+= 1
+            isAnimatingDrawer = false
+            isExpanded = false
+            isPinned = false
+            detailsHeightConstraint.constant = 0
+            detailsContentView.alphaValue = 0
         }
+
+        if !isAnimatingDrawer {
+            updateCollapseButtonVisuals(animated: false)
+            let heightChanged = reconcileSettledDrawerHeight(notifyParent: false)
+            if heightChanged || visibilitySignature() != oldVisibilitySignature {
+                onLayoutHeightMayHaveChanged?()
+            }
+        }
+    }
+
+    private func updateCollapseButtonVisuals(animated: Bool) {
+        collapseButton.setIconRotation(expanded: isExpanded, animated: animated)
+        collapseButton.customIconTint = isPinned ? .controlAccentColor : nil
+        if isPinned {
+            collapseButton.setAccessibilityLabel("取消固定并折叠显示设置")
+            collapseButton.toolTip = "已固定展开（点击折叠）"
+        } else if isExpanded {
+            collapseButton.setAccessibilityLabel("固定展开显示设置")
+            collapseButton.toolTip = "点击固定展开"
+        } else {
+            collapseButton.setAccessibilityLabel("展开显示设置")
+            collapseButton.toolTip = "悬停或点击展开显示设置"
+        }
+    }
+
+    @discardableResult
+    private func reconcileSettledDrawerHeight(notifyParent: Bool) -> Bool {
+        guard !isAnimatingDrawer else { return false }
+        let targetHeight: CGFloat = (isExpanded && hasCollapsibleDetails) ? measuredDetailsHeight() : 0
+        let changed = abs(detailsHeightConstraint.constant - targetHeight) > 0.5
+        if changed {
+            detailsHeightConstraint.constant = targetHeight
+            detailsContentView.alphaValue = (isExpanded && hasCollapsibleDetails) ? 1.0 : 0.0
+            if notifyParent {
+                onLayoutHeightMayHaveChanged?()
+            }
+        }
+        return changed
     }
 
     private func visibilitySignature() -> Int {
         var mask = 0
-        if isCollapsed { mask |= 1 << 0 }
+        if isExpanded { mask |= 1 << 0 }
         if !volumeRowStack.isHidden { mask |= 1 << 1 }
         if !configGroup.isHidden { mask |= 1 << 2 }
         if !inputRowStack.isHidden { mask |= 1 << 3 }
@@ -866,9 +1089,15 @@ final class DisplayCardView: NSView {
     }
 
     private func toggleCollapsed() {
-        guard !collapseButton.isHidden else { return }
-        settings.setDisplayCardCollapsed(!isCollapsed, for: display.displayUUID)
-        syncUI(from: display)
+        guard hasCollapsibleDetails else { return }
+        if let onClickTogglePin {
+            onClickTogglePin(self)
+        } else {
+            let plan = prepareDrawerTransition(expanded: !isExpanded, pinned: !isExpanded)
+            plan.applyInContext(false)
+            plan.complete()
+            onLayoutHeightMayHaveChanged?()
+        }
     }
 
     private func handleInputSourcePicked(tag idx: Int) {

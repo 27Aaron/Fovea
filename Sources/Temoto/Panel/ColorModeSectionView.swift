@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import TemotoCore
 
 @MainActor
@@ -8,15 +9,20 @@ final class ColorModeSectionView: NSView {
     var onResetColorModeToAuto: (() -> Void)?
     var onToggleGPUDithering: ((Bool) -> Void)?
     var onLayoutHeightChanged: (() -> Void)?
+    var onExpansionAnimationRequested: ((CGFloat, CFTimeInterval, @escaping () -> Void, @escaping () -> Void) -> Void)?
 
     private let settings: AppSettings
     private(set) var isExpanded: Bool = false
+    private var isAnimatingExpansion = false
+    private var expansionAnimationToken: UInt64 = 0
     private var currentDisplayUUID: String = ""
     private var lastRenderedSnapshot: DisplayColorModeSnapshot?
     private var isUpdatingControls = false
 
     private let outerStack = NSStackView()
     private let headerControl = ColorModeDisclosureHeaderView()
+    private let bodyClipView = NSView()
+    private var bodyHeightConstraint: NSLayoutConstraint!
     private let bodyContainer = ColorModeBodyContainerView()
     private let bodyStack = NSStackView()
     private let inlineDitheringContainer = ColorModeInlineSurfaceView()
@@ -54,7 +60,7 @@ final class ColorModeSectionView: NSView {
 
         outerStack.orientation = .vertical
         outerStack.alignment = .leading
-        outerStack.spacing = TemotoGestalt.siblingGap
+        outerStack.spacing = 0
         outerStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(outerStack)
 
@@ -71,8 +77,15 @@ final class ColorModeSectionView: NSView {
         outerStack.addArrangedSubview(headerControl)
         headerControl.widthAnchor.constraint(equalTo: outerStack.widthAnchor).isActive = true
 
+        bodyClipView.translatesAutoresizingMaskIntoConstraints = false
+        bodyClipView.wantsLayer = true
+        bodyClipView.layer?.masksToBounds = true
+        bodyHeightConstraint = bodyClipView.heightAnchor.constraint(equalToConstant: 0)
+        bodyHeightConstraint.isActive = true
+
         bodyContainer.translatesAutoresizingMaskIntoConstraints = false
-        bodyContainer.isHidden = true
+        bodyContainer.alphaValue = 0
+        bodyClipView.addSubview(bodyContainer)
 
         bodyStack.orientation = .vertical
         bodyStack.alignment = .leading
@@ -81,6 +94,10 @@ final class ColorModeSectionView: NSView {
         bodyContainer.addSubview(bodyStack)
 
         NSLayoutConstraint.activate([
+            bodyContainer.leadingAnchor.constraint(equalTo: bodyClipView.leadingAnchor),
+            bodyContainer.trailingAnchor.constraint(equalTo: bodyClipView.trailingAnchor),
+            bodyContainer.topAnchor.constraint(equalTo: bodyClipView.topAnchor, constant: TemotoGestalt.siblingGap),
+
             bodyStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor, constant: TemotoGestalt.subSurfacePadding),
             bodyStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor, constant: -TemotoGestalt.subSurfacePadding),
             bodyStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor, constant: TemotoGestalt.subSurfacePadding),
@@ -92,8 +109,8 @@ final class ColorModeSectionView: NSView {
         buildDitheringBlock()
         buildInlineDitheringRow()
 
-        outerStack.addArrangedSubview(bodyContainer)
-        bodyContainer.widthAnchor.constraint(equalTo: outerStack.widthAnchor).isActive = true
+        outerStack.addArrangedSubview(bodyClipView)
+        bodyClipView.widthAnchor.constraint(equalTo: outerStack.widthAnchor).isActive = true
 
         outerStack.addArrangedSubview(inlineDitheringContainer)
         inlineDitheringContainer.widthAnchor.constraint(equalTo: outerStack.widthAnchor).isActive = true
@@ -297,15 +314,20 @@ final class ColorModeSectionView: NSView {
         let isInlineDitheringOnly = !hasSnapshot && hasDithering
 
         if isInlineDitheringOnly {
+            expansionAnimationToken &+= 1
+            isAnimatingExpansion = false
             headerControl.isHidden = true
-            bodyContainer.isHidden = true
+            bodyClipView.isHidden = true
+            bodyHeightConstraint.constant = 0
+            bodyContainer.alphaValue = 0
+            isExpanded = false
             inlineDitheringContainer.isHidden = false
             inlineDitheringSwitch.state = (dithering == true) ? .on : .off
             lastRenderedSnapshot = nil
         } else if hasSnapshot, let snapshot {
             inlineDitheringContainer.isHidden = true
             headerControl.isHidden = false
-            bodyContainer.isHidden = !isExpanded
+            bodyClipView.isHidden = false
 
             let summaryText = snapshot.current.compactSummary
             let summaryStyle: TemotoBadgeView.Style = snapshot.current.isHDR ? .teal : .neutral
@@ -317,7 +339,8 @@ final class ColorModeSectionView: NSView {
                 summary: summaryText,
                 summaryStyle: summaryStyle,
                 isProtected: isActivelyGuarding,
-                isExpanded: isExpanded
+                isExpanded: isExpanded,
+                updateRotation: !isAnimatingExpansion
             )
 
             modesStack.isHidden = false
@@ -367,30 +390,107 @@ final class ColorModeSectionView: NSView {
             } else {
                 ditheringNoteContainer.isHidden = true
             }
+
+            if !isAnimatingExpansion {
+                if isExpanded {
+                    bodyHeightConstraint.constant = measuredBodyHeight()
+                    bodyContainer.alphaValue = 1.0
+                } else {
+                    bodyHeightConstraint.constant = 0
+                    bodyContainer.alphaValue = 0.0
+                }
+            }
         } else {
+            expansionAnimationToken &+= 1
+            isAnimatingExpansion = false
             headerControl.isHidden = true
-            bodyContainer.isHidden = true
+            bodyClipView.isHidden = true
+            bodyHeightConstraint.constant = 0
+            bodyContainer.alphaValue = 0
+            isExpanded = false
             inlineDitheringContainer.isHidden = true
             lastRenderedSnapshot = nil
         }
 
-        if layoutSignature() != oldSignature {
+        if !isAnimatingExpansion && layoutSignature() != oldSignature {
             onLayoutHeightChanged?()
         }
     }
 
-    func setExpanded(_ expanded: Bool) {
-        guard isExpanded != expanded else { return }
-        isExpanded = expanded
-        if !headerControl.isHidden {
-            bodyContainer.isHidden = !expanded
+    func setExpanded(_ expanded: Bool, animated: Bool = false) {
+        if !animated {
+            expansionAnimationToken &+= 1
+            isAnimatingExpansion = false
+            let shouldExpand = expanded && !headerControl.isHidden
+            let targetHeight: CGFloat = shouldExpand ? measuredBodyHeight() : 0
+            let stateChanged = (isExpanded != shouldExpand) || abs(bodyHeightConstraint.constant - targetHeight) > 0.5
+            isExpanded = shouldExpand
+            bodyHeightConstraint.constant = targetHeight
+            bodyContainer.alphaValue = shouldExpand ? 1.0 : 0.0
+            headerControl.setExpanded(shouldExpand, animated: false)
+            if stateChanged {
+                onLayoutHeightChanged?()
+            }
+            return
         }
-        headerControl.setExpanded(expanded)
-        onLayoutHeightChanged?()
+
+        guard isExpanded != expanded else { return }
+        guard !headerControl.isHidden else {
+            expansionAnimationToken &+= 1
+            isAnimatingExpansion = false
+            isExpanded = false
+            bodyHeightConstraint.constant = 0
+            bodyContainer.alphaValue = 0
+            return
+        }
+
+        let targetHeight: CGFloat = expanded ? measuredBodyHeight() : 0
+        let delta = targetHeight - bodyHeightConstraint.constant
+        expansionAnimationToken &+= 1
+        let token = expansionAnimationToken
+
+        let applyAnimations: () -> Void = { [weak self] in
+            guard let self, self.expansionAnimationToken == token else { return }
+            self.isExpanded = expanded
+            self.isAnimatingExpansion = true
+            self.bodyHeightConstraint.animator().constant = targetHeight
+            self.bodyContainer.animator().alphaValue = expanded ? 1.0 : 0.0
+            self.headerControl.setExpanded(expanded, animated: true)
+        }
+        let finishAnimations: () -> Void = { [weak self] in
+            guard let self, self.expansionAnimationToken == token else { return }
+            self.isAnimatingExpansion = false
+            if self.isExpanded {
+                self.bodyHeightConstraint.constant = self.measuredBodyHeight()
+            } else {
+                self.bodyHeightConstraint.constant = 0
+            }
+        }
+
+        if let coordinator = onExpansionAnimationRequested {
+            coordinator(delta, TemotoMotion.colorModeExpandDuration, applyAnimations, finishAnimations)
+        } else {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = TemotoMotion.colorModeExpandDuration
+                ctx.timingFunction = TemotoMotion.silkyDeceleration
+                ctx.allowsImplicitAnimation = true
+                applyAnimations()
+            }, completionHandler: {
+                Task { @MainActor in
+                    finishAnimations()
+                    self.onLayoutHeightChanged?()
+                }
+            })
+        }
     }
 
     private func toggleExpanded() {
-        setExpanded(!isExpanded)
+        setExpanded(!isExpanded, animated: true)
+    }
+
+    private func measuredBodyHeight() -> CGFloat {
+        bodyContainer.layoutSubtreeIfNeeded()
+        return ceil(bodyContainer.fittingSize.height) + TemotoGestalt.siblingGap
     }
 
     private func rebuildModeRows(from snapshot: DisplayColorModeSnapshot) {
@@ -419,7 +519,7 @@ final class ColorModeSectionView: NSView {
     private func layoutSignature() -> Int {
         var sig = isExpanded ? 1 : 0
         sig = sig * 31 + (headerControl.isHidden ? 0 : 1)
-        sig = sig * 31 + (bodyContainer.isHidden ? 0 : 1)
+        sig = sig * 31 + (bodyClipView.isHidden ? 0 : 1)
         sig = sig * 31 + (inlineDitheringContainer.isHidden ? 0 : 1)
         sig = sig * 31 + modesStack.arrangedSubviews.count
         sig = sig * 31 + (otherRefreshRow.isHidden ? 0 : 1)
@@ -448,6 +548,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
     private let titleLabel = NSTextField(labelWithString: "色彩模式")
     private let protectedDot = NSImageView()
     private let summaryBadge = TemotoBadgeView(text: "", style: .neutral, compact: true)
+    private let chevronContainer = NSView()
     private let chevronView = NSImageView()
 
     private var trackingAreaRef: NSTrackingArea?
@@ -504,20 +605,31 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             protectedDot.heightAnchor.constraint(equalToConstant: 12)
         ])
 
-        chevronView.contentTintColor = .secondaryLabelColor
-        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        let chevronCfg = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        let chevronImg = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(chevronCfg)
+        chevronImg?.isTemplate = true
+
+        chevronContainer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            chevronView.widthAnchor.constraint(equalToConstant: 11),
-            chevronView.heightAnchor.constraint(equalToConstant: 11)
+            chevronContainer.widthAnchor.constraint(equalToConstant: 12),
+            chevronContainer.heightAnchor.constraint(equalToConstant: 12)
         ])
-        setExpanded(false)
+
+        chevronView.translatesAutoresizingMaskIntoConstraints = true
+        chevronView.frame = NSRect(x: 0, y: 0, width: 12, height: 12)
+        chevronView.imageScaling = .scaleProportionallyDown
+        chevronView.image = chevronImg
+        chevronView.contentTintColor = .secondaryLabelColor
+        chevronContainer.addSubview(chevronView)
+        setExpanded(false, animated: false)
 
         let leadingGroup = NSStackView(views: [iconView, titleLabel])
         leadingGroup.orientation = .horizontal
         leadingGroup.alignment = .centerY
         leadingGroup.spacing = TemotoGestalt.siblingGap
 
-        let trailingGroup = NSStackView(views: [protectedDot, summaryBadge, chevronView])
+        let trailingGroup = NSStackView(views: [protectedDot, summaryBadge, chevronContainer])
         trailingGroup.orientation = .horizontal
         trailingGroup.alignment = .centerY
         trailingGroup.spacing = TemotoGestalt.atomicGap + 2
@@ -538,25 +650,43 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         updateBackground()
     }
 
-    func update(summary: String, summaryStyle: TemotoBadgeView.Style, isProtected: Bool, isExpanded: Bool) {
+    func update(
+        summary: String,
+        summaryStyle: TemotoBadgeView.Style,
+        isProtected: Bool,
+        isExpanded: Bool,
+        updateRotation: Bool = true
+    ) {
         summaryBadge.isHidden = summary.isEmpty
         if !summary.isEmpty {
             summaryBadge.set(text: summary, style: summaryStyle)
         }
         protectedDot.isHidden = !isProtected
-        setExpanded(isExpanded)
+        if updateRotation {
+            setExpanded(isExpanded, animated: false)
+        } else {
+            expandedState = isExpanded
+            updateBackground()
+        }
     }
 
-    func setExpanded(_ expanded: Bool) {
+    func setExpanded(_ expanded: Bool, animated: Bool = false) {
         expandedState = expanded
-        let cfg = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
-        let img = NSImage(
-            systemSymbolName: expanded ? "chevron.down" : "chevron.right",
-            accessibilityDescription: expanded ? "收起色彩模式" : "展开色彩模式"
-        )?.withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        chevronView.image = img
+        chevronView.setAccessibilityLabel(expanded ? "收起色彩模式" : "展开色彩模式")
         updateBackground()
+
+        // Non-flipped AppKit coordinates: -90 deg rotates chevron.right clockwise to point downward.
+        let targetDegrees: CGFloat = expanded ? -90 : 0
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = TemotoMotion.colorModeExpandDuration
+                ctx.timingFunction = TemotoMotion.silkyDeceleration
+                ctx.allowsImplicitAnimation = true
+                chevronView.animator().frameCenterRotation = targetDegrees
+            }
+        } else {
+            chevronView.frameCenterRotation = targetDegrees
+        }
     }
 
     override func updateTrackingAreas() {

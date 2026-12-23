@@ -52,6 +52,131 @@ final class TemotoOverlayScrollView: NSScrollView {
 }
 
 @MainActor
+final class TemotoBottomOverflowFadeView: NSView {
+    private let hairlineInset: CGFloat
+
+    init(hairlineInset: CGFloat = TemotoGestalt.panelPadding) {
+        self.hairlineInset = hairlineInset
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let isDark = temotoIsDarkAppearance
+        let edgeColor = isDark
+            ? NSColor.black.withAlphaComponent(0.32)
+            : NSColor.black.withAlphaComponent(0.09)
+        let gradient = NSGradient(starting: edgeColor, ending: .clear)
+        gradient?.draw(in: bounds, angle: 90)
+
+        let hairline = (isDark ? NSColor.white : NSColor.black)
+            .withAlphaComponent(isDark ? 0.08 : 0.06)
+        hairline.setFill()
+        NSRect(
+            x: hairlineInset,
+            y: 0,
+            width: max(0, bounds.width - hairlineInset * 2),
+            height: 0.5
+        ).fill()
+    }
+}
+
+@MainActor
+final class TemotoIconTileView: NSView {
+    private let iconView = NSImageView()
+    private let dimension: CGFloat
+    private var tintColor: NSColor
+
+    init(
+        symbolName: String,
+        tint: NSColor = .controlAccentColor,
+        pointSize: CGFloat = 13,
+        weight: NSFont.Weight = .semibold,
+        dimension: CGFloat = TemotoGestalt.iconButtonSize
+    ) {
+        self.dimension = dimension
+        self.tintColor = tint
+        super.init(frame: NSRect(x: 0, y: 0, width: dimension, height: dimension))
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = TemotoGestalt.controlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.75
+
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+
+        setSymbol(symbolName, tint: tint, pointSize: pointSize, weight: weight)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: dimension),
+            heightAnchor.constraint(equalToConstant: dimension),
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: min(dimension - 10, 16)),
+            iconView.heightAnchor.constraint(equalToConstant: min(dimension - 10, 16))
+        ])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: dimension, height: dimension)
+    }
+
+    func setSymbol(
+        _ symbolName: String,
+        tint: NSColor? = nil,
+        pointSize: CGFloat = 13,
+        weight: NSFont.Weight = .semibold
+    ) {
+        if let tint {
+            tintColor = tint
+        }
+        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        iconView.image = img
+        updateAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.temotoIsDarkAppearance
+            self.layer?.backgroundColor = self.tintColor
+                .withAlphaComponent(isDark ? 0.22 : 0.14).cgColor
+            self.layer?.borderColor = self.tintColor
+                .withAlphaComponent(isDark ? 0.32 : 0.22).cgColor
+            self.iconView.contentTintColor = isDark
+                ? (self.tintColor.blended(withFraction: 0.28, of: .white) ?? self.tintColor)
+                : self.tintColor
+        }
+    }
+}
+
+@MainActor
 final class TemotoCardContainerView: NSView {
     var cornerRadius: CGFloat = TemotoGestalt.cardRadius {
         didSet { layer?.cornerRadius = cornerRadius }
@@ -621,12 +746,19 @@ final class TemotoActionPillButton: NSControl {
             heightAnchor.constraint(equalToConstant: buttonHeight),
             stackView.centerXAnchor.constraint(equalTo: centerXAnchor),
             stackView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: TemotoSpace.x2 + 2),
-            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -(TemotoSpace.x2 + 2))
+            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: TemotoSpace.x3),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -TemotoSpace.x3)
         ])
 
+        setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
         setAccessibilityRole(.button)
         configure(title: title, symbolName: symbolName, active: false)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let contentW = ceil(stackView.fittingSize.width)
+        return NSSize(width: max(56, contentW + TemotoSpace.x3 * 2), height: buttonHeight)
     }
 
     override func updateTrackingAreas() {

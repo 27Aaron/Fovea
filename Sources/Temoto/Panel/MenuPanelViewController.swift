@@ -798,29 +798,3 @@ private final class PanelAppearanceAwareRootView: NSView {
         onAppearanceChanged?()
     }
 }
-
-@MainActor
-private final class TemotoBottomOverflowFadeView: NSView {
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        nil
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let isDark = temotoIsDarkAppearance
-        let edgeColor = isDark
-            ? NSColor.black.withAlphaComponent(0.32)
-            : NSColor.black.withAlphaComponent(0.09)
-        let gradient = NSGradient(starting: edgeColor, ending: .clear)
-        gradient?.draw(in: bounds, angle: 90)
-
-        let hairline = (isDark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(isDark ? 0.08 : 0.06)
-        hairline.setFill()
-        NSRect(
-            x: TemotoGestalt.panelPadding,
-            y: 0,
-            width: max(0, bounds.width - TemotoGestalt.panelPadding * 2),
-            height: 0.5
-        ).fill()
-    }
-}

@@ -757,6 +757,159 @@ final class HiDPITests: XCTestCase {
         origins.first(where: { $0.id == id }).map { ($0.x, $0.y) }
     }
 
+    func testAlignmentDetectSeamsSideBySideStackedAndThreeMonitors() {
+        let main = AlignedDisplaySnapshot(
+            displayID: 1, name: "27G7S-PRO",
+            frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 2560, height: 1440),
+            physicalSizeMM: CGSize(width: 597, height: 336)
+        )
+        let left = AlignedDisplaySnapshot(
+            displayID: 2, name: "Mi Monitor",
+            frame: DisplayFrame(id: 2, originX: -1920, originY: 318, width: 1920, height: 804),
+            physicalSizeMM: CGSize(width: 797, height: 334)
+        )
+        let above = AlignedDisplaySnapshot(
+            displayID: 3, name: "Top Panel",
+            frame: DisplayFrame(id: 3, originX: 320, originY: -1080, width: 1920, height: 1080),
+            physicalSizeMM: CGSize(width: 527, height: 296)
+        )
+
+        let seams = DisplayAlignmentMath.detectSeams(in: [left, main, above])
+        XCTAssertEqual(seams.count, 2)
+
+        let vertical = seams.first { $0.isVerticalSeam }
+        XCTAssertEqual(vertical?.displayA, 2)
+        XCTAssertEqual(vertical?.edgeA, .right)
+        XCTAssertEqual(vertical?.displayB, 1)
+        XCTAssertEqual(vertical?.edgeB, .left)
+        XCTAssertEqual(vertical?.seamCoordinate, 0)
+        XCTAssertEqual(vertical?.passableRange, 318.0...1122.0)
+
+        let horizontal = seams.first { !$0.isVerticalSeam }
+        XCTAssertEqual(horizontal?.displayA, 3)
+        XCTAssertEqual(horizontal?.edgeA, .bottom)
+        XCTAssertEqual(horizontal?.displayB, 1)
+        XCTAssertEqual(horizontal?.edgeB, .top)
+        XCTAssertEqual(horizontal?.seamCoordinate, 0)
+        XCTAssertEqual(horizontal?.passableRange, 320.0...2240.0)
+    }
+
+    func testAlignmentPreviewDragClampMagneticSnapAndDraggingMain() {
+        let main = AlignedDisplaySnapshot(
+            displayID: 1, name: "Main",
+            frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 2560, height: 1440),
+            physicalSizeMM: CGSize(width: 600, height: 340)
+        )
+        let secondary = AlignedDisplaySnapshot(
+            displayID: 2, name: "Left",
+            frame: DisplayFrame(id: 2, originX: -1920, originY: 300, width: 1920, height: 800),
+            physicalSizeMM: CGSize(width: 800, height: 320)
+        )
+        let displays = [main, secondary]
+        let seam = DisplayAlignmentMath.detectSeams(in: displays)[0]
+
+        let snappedCenter = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 2, along: seam, deltaPoints: 16, snapEnabled: true, in: displays
+        )
+        XCTAssertEqual(snappedCenter.displays[1].frame.originY, 320)
+        XCTAssertEqual(snappedCenter.snapLabel, "居中对齐")
+        XCTAssertEqual(snappedCenter.appliedDeltaPoints, 20, accuracy: 0.01)
+        XCTAssertEqual(snappedCenter.appliedDeltaMM, 8.0, accuracy: 0.01)
+
+        let unsnapped = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 2, along: seam, deltaPoints: 16, snapEnabled: false, in: displays
+        )
+        XCTAssertEqual(unsnapped.displays[1].frame.originY, 316)
+        XCTAssertNil(unsnapped.snapLabel)
+
+        let clampedBottom = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 2, along: seam, deltaPoints: 5000, snapEnabled: false, minOverlap: 48, in: displays
+        )
+        XCTAssertEqual(clampedBottom.displays[1].frame.originY, 1392)
+
+        let clampedTop = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 2, along: seam, deltaPoints: -5000, snapEnabled: false, minOverlap: 48, in: displays
+        )
+        XCTAssertEqual(clampedTop.displays[1].frame.originY, -752)
+
+        let dragMain = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 1, along: seam, deltaPoints: 30, snapEnabled: false, in: displays
+        )
+        XCTAssertEqual(dragMain.displays[0].frame.originX, 0)
+        XCTAssertEqual(dragMain.displays[0].frame.originY, 0)
+        XCTAssertEqual(dragMain.displays[1].frame.originY, 270)
+        XCTAssertEqual(dragMain.appliedDeltaPoints, 30, accuracy: 0.01)
+    }
+
+    func testAlignmentQuickAlignAndSwapSides() {
+        let main = AlignedDisplaySnapshot(
+            displayID: 1, name: "Main",
+            frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 2560, height: 1440),
+            physicalSizeMM: CGSize(width: 600, height: 340)
+        )
+        let secondary = AlignedDisplaySnapshot(
+            displayID: 2, name: "Side",
+            frame: DisplayFrame(id: 2, originX: -1920, originY: 200, width: 1920, height: 804),
+            physicalSizeMM: CGSize(width: 800, height: 334)
+        )
+        let displays = [main, secondary]
+        let seam = DisplayAlignmentMath.detectSeams(in: displays)[0]
+
+        let topAligned = DisplayAlignmentMath.quickAlign(seam: seam, mode: .leading, in: displays)
+        XCTAssertEqual(topAligned[0].frame.originY, 0)
+        XCTAssertEqual(topAligned[1].frame.originY, 0)
+
+        let centerAligned = DisplayAlignmentMath.quickAlign(seam: seam, mode: .center, in: displays)
+        XCTAssertEqual(centerAligned[1].frame.originY, 318)
+
+        let bottomAligned = DisplayAlignmentMath.quickAlign(seam: seam, mode: .trailing, in: displays)
+        XCTAssertEqual(bottomAligned[1].frame.originY, 636)
+
+        let swappedToRight = DisplayAlignmentMath.swapSides(seam: seam, in: centerAligned)
+        XCTAssertEqual(swappedToRight[0].frame.originX, 0)
+        XCTAssertEqual(swappedToRight[0].frame.originY, 0)
+        XCTAssertEqual(swappedToRight[1].frame.originX, 2560)
+        XCTAssertEqual(swappedToRight[1].frame.originY, 318)
+
+        let swappedSeam = DisplayAlignmentMath.detectSeams(in: swappedToRight)[0]
+        XCTAssertEqual(swappedSeam.id, seam.id)
+        let swappedBack = DisplayAlignmentMath.swapSides(seam: swappedSeam, in: swappedToRight)
+        XCTAssertEqual(swappedBack[1].frame.originX, -1920)
+        XCTAssertEqual(swappedBack[1].frame.originY, 318)
+    }
+
+    func testAlignmentRulerTicksWorldAlignedAcrossBezels() {
+        let displayA = AlignedDisplaySnapshot(
+            displayID: 1, name: "A",
+            frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 2000, height: 1000),
+            physicalSizeMM: CGSize(width: 500, height: 250)
+        )
+        let displayB = AlignedDisplaySnapshot(
+            displayID: 2, name: "B",
+            frame: DisplayFrame(id: 2, originX: -2000, originY: 40, width: 2000, height: 1000),
+            physicalSizeMM: CGSize(width: 500, height: 250)
+        )
+
+        let ticksA = DisplayAlignmentMath.rulerTicks(for: displayA, along: .left, minorStepMM: 2.0, majorEvery: 5)
+        let ticksB = DisplayAlignmentMath.rulerTicks(for: displayB, along: .right, minorStepMM: 2.0, majorEvery: 5)
+
+        XCTAssertEqual(ticksA.first?.worldMM, 0)
+        XCTAssertEqual(ticksA.first?.localOffsetPt, 0)
+        XCTAssertEqual(ticksA.first?.isMajor, true)
+        XCTAssertEqual(ticksA.last?.worldMM, 250)
+
+        let tick10A = ticksA.first { $0.worldMM == 10 }
+        let tick10B = ticksB.first { $0.worldMM == 10 }
+        XCTAssertEqual(tick10A?.localOffsetPt, 40)
+        XCTAssertEqual(tick10B?.localOffsetPt, 0)
+        XCTAssertEqual(tick10A?.isMajor, true)
+        XCTAssertEqual(tick10B?.isMajor, true)
+
+        let fineTicks = DisplayAlignmentMath.rulerTicks(for: displayA, along: .left, minorStepMM: 1.0, majorEvery: 10)
+        XCTAssertEqual(fineTicks.first(where: { $0.worldMM == 5 })?.isMedium, true)
+        XCTAssertEqual(fineTicks.first(where: { $0.worldMM == 10 })?.isMajor, true)
+    }
+
     @MainActor
     func testColorModeProtectionAndDitheringSettingsPersistence() throws {
         let suiteName = "com.temoto.tests.colormode.\(UUID().uuidString)"

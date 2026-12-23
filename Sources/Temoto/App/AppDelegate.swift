@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         TemotoLog.ui.notice("Temoto terminating — restoring gamma & tearing down virtual displays")
 
+        ScreenAlignmentController.shared.cancelIfActive()
         MediaKeyService.shared.stop()
         DisplayManager.shared.prepareForTermination()
 
@@ -125,6 +126,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let alignItem = NSMenuItem(
+            title: "屏幕对齐校准…",
+            action: #selector(handleStartScreenAlignment),
+            keyEquivalent: ""
+        )
+        alignItem.target = self
+        menu.addItem(alignItem)
+
         let refreshItem = NSMenuItem(
             title: "刷新显示器",
             action: #selector(handleRefreshDisplays),
@@ -214,6 +223,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         let vc = MenuPanelViewController(cardActions: cardActions, settings: .shared)
+        vc.onAlignRequested = { [weak self] in
+            self?.menuPanel?.dismiss(animated: true)
+            self?.handleStartScreenAlignment()
+        }
         vc.onRefreshRequested = { [weak self] in
             self?.handleRefreshDisplays()
         }
@@ -568,6 +581,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         openMenuPanel(panel: panel, vc: vc, button: button)
+    }
+
+    @objc private func handleStartScreenAlignment() {
+        ScreenAlignmentController.shared.start()
     }
 
     @objc private func handleRefreshDisplays() {

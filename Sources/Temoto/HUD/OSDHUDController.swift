@@ -70,7 +70,12 @@ final class OSDHUDController {
     }
 
     func show(event: OSDEvent) {
-        hudView.update(with: event)
+        let desiredWidth = hudView.update(with: event)
+        if abs(panel.frame.width - desiredWidth) > 1 {
+            let newSize = NSSize(width: desiredWidth, height: panel.frame.height)
+            panel.setContentSize(newSize)
+            hudView.frame = NSRect(origin: .zero, size: newSize)
+        }
         positionPanel(for: event.displayID)
 
         dismissTimer?.invalidate()
@@ -218,7 +223,8 @@ private final class OSDHUDContentView: NSView {
         }
     }
 
-    func update(with event: OSDEvent) {
+    @discardableResult
+    func update(with event: OSDEvent) -> CGFloat {
         let symbolName: String
         let tint: NSColor
         let detailText: String
@@ -275,6 +281,11 @@ private final class OSDHUDContentView: NSView {
 
         titleLabel.stringValue = event.displayName
         valueLabel.stringValue = detailText
+
+        let titleWidth = titleLabel.fittingSize.width
+        let valueWidth = detailText.isEmpty ? 0 : valueLabel.fittingSize.width + 8
+        let needed = ceil(16 + 20 + 8 + titleWidth + valueWidth + 16)
+        return max(244, min(360, needed))
     }
 }
 

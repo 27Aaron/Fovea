@@ -6,6 +6,7 @@ final class MenuPanelViewController: NSViewController {
     private let cardActions: DisplayCardActions
     private let settings: AppSettings
 
+    var onAlignRequested: (() -> Void)?
     var onRefreshRequested: (() -> Void)?
     var onSettingsRequested: (() -> Void)?
     var onQuitRequested: (() -> Void)?
@@ -15,6 +16,14 @@ final class MenuPanelViewController: NSViewController {
 
     private let headerView = NSView()
     private let countBadge = TemotoBadgeView(text: "0 台", style: .neutral)
+    private let alignButton = TemotoIconButton(
+        symbolName: "align.vertical.center",
+        accessibilityLabel: "屏幕对齐校准",
+        tooltip: "屏幕对齐校准",
+        pointSize: 12,
+        weight: .medium,
+        dimension: 26
+    )
     private let refreshButton = TemotoIconButton(
         symbolName: "arrow.clockwise",
         accessibilityLabel: "刷新显示器",
@@ -195,6 +204,9 @@ final class MenuPanelViewController: NSViewController {
         titleLabel.textColor = .labelColor
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        alignButton.target = self
+        alignButton.action = #selector(handleAlign)
+
         refreshButton.target = self
         refreshButton.action = #selector(handleRefresh)
 
@@ -210,7 +222,7 @@ final class MenuPanelViewController: NSViewController {
         leftStack.spacing = 7
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let rightStack = NSStackView(views: [refreshButton, settingsButton, quitButton])
+        let rightStack = NSStackView(views: [alignButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.spacing = 2
@@ -334,6 +346,10 @@ final class MenuPanelViewController: NSViewController {
     private func notifyPreferredHeightChanged() {
         let height = preferredPanelHeight()
         onPreferredHeightChanged?(height)
+    }
+
+    @objc private func handleAlign() {
+        onAlignRequested?()
     }
 
     @objc private func handleRefresh() {

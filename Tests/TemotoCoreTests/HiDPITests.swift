@@ -1,0 +1,691 @@
+import XCTest
+import Foundation
+@testable import TemotoCore
+
+final class HiDPITests: XCTestCase {
+
+    func testEncodeAndDecodeScaledModeBigEndian() {
+        let encoded = HiDPIService.encodeScaledMode(backingWidth: 3840, backingHeight: 2160)
+        XCTAssertEqual(encoded.count, 8)
+        // 3840 = 0x00000F00, 2160 = 0x00000870
+        XCTAssertEqual([UInt8](encoded), [0x00, 0x00, 0x0F, 0x00, 0x00, 0x00, 0x08, 0x70])
+
+        let decoded = HiDPIService.decodeScaledMode(encoded)
+        XCTAssertEqual(decoded?.backingWidth, 3840)
+        XCTAssertEqual(decoded?.backingHeight, 2160)
+
+        let ultrawide = HiDPIService.encodeScaledMode(backingWidth: 6880, backingHeight: 2880)
+        let decodedUW = HiDPIService.decodeScaledMode(ultrawide)
+        XCTAssertEqual(decodedUW?.backingWidth, 6880)
+        XCTAssertEqual(decodedUW?.backingHeight, 2880)
+
+        XCTAssertNil(HiDPIService.decodeScaledMode(Data([0x01, 0x02, 0x03, 0x04])))
+        XCTAssertNil(HiDPIService.decodeScaledMode(Data(repeating: 0, count: 16)))
+    }
+
+    func testSmoothScalingLadderFor1080p() {
+        let sizes = HiDPIService.smoothScaledLogicalSizes(nativeWidth: 1920, nativeHeight: 1080)
+        XCTAssertFalse(sizes.isEmpty)
+        XCTAssertEqual(sizes.first, LogicalResolution(width: 1920, height: 1080))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1600, height: 900)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1440, height: 810)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1280, height: 720)))
+        assertStrictlyDescendingAndAspectMatched(sizes, nativeWidth: 1920, nativeHeight: 1080)
+
+        let blobs = HiDPIService.generateSmoothScaledModes(nativeWidth: 1920, nativeHeight: 1080)
+        XCTAssertEqual(blobs.count, sizes.count)
+        let firstDecoded = HiDPIService.decodeScaledMode(blobs[0])
+        XCTAssertEqual(firstDecoded?.backingWidth, 3840)
+        XCTAssertEqual(firstDecoded?.backingHeight, 2160)
+    }
+
+    func testSmoothScalingLadderFor1440p() {
+        let sizes = HiDPIService.smoothScaledLogicalSizes(nativeWidth: 2560, nativeHeight: 1440)
+        XCTAssertEqual(sizes.first, LogicalResolution(width: 2560, height: 1440))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 2048, height: 1152)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1920, height: 1080)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1600, height: 900)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1280, height: 720)))
+        assertStrictlyDescendingAndAspectMatched(sizes, nativeWidth: 2560, nativeHeight: 1440)
+    }
+
+    func testSmoothScalingLadderFor4K() {
+        let sizes = HiDPIService.smoothScaledLogicalSizes(nativeWidth: 3840, nativeHeight: 2160)
+        XCTAssertEqual(sizes.first, LogicalResolution(width: 3840, height: 2160))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 3360, height: 1890)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 3008, height: 1692)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 2560, height: 1440)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1920, height: 1080)))
+        assertStrictlyDescendingAndAspectMatched(sizes, nativeWidth: 3840, nativeHeight: 2160)
+    }
+
+    func testSmoothScalingLadderForUltrawide3440x1440() {
+        let sizes = HiDPIService.smoothScaledLogicalSizes(nativeWidth: 3440, nativeHeight: 1440)
+        XCTAssertEqual(sizes.first, LogicalResolution(width: 3440, height: 1440))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 2560, height: 1072)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 1720, height: 720)))
+        assertStrictlyDescendingAndAspectMatched(sizes, nativeWidth: 3440, nativeHeight: 1440)
+    }
+
+    func testSmoothScalingLadderForSuperUltrawide5120x1440() {
+        let sizes = HiDPIService.smoothScaledLogicalSizes(nativeWidth: 5120, nativeHeight: 1440)
+        XCTAssertEqual(sizes.first, LogicalResolution(width: 5120, height: 1440))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 3840, height: 1080)))
+        XCTAssertTrue(sizes.contains(LogicalResolution(width: 2560, height: 720)))
+        assertStrictlyDescendingAndAspectMatched(sizes, nativeWidth: 5120, nativeHeight: 1440)
+    }
+
+    func testSmoothScalingLadderRejectsZeroDimensions() {
+        XCTAssertTrue(HiDPIService.smoothScaledLogicalSizes(nativeWidth: 0, nativeHeight: 0).isEmpty)
+        XCTAssertTrue(HiDPIService.smoothScaledLogicalSizes(nativeWidth: 1920, nativeHeight: 0).isEmpty)
+        XCTAssertTrue(HiDPIService.smoothScaledLogicalSizes(nativeWidth: -100, nativeHeight: 1080).isEmpty)
+    }
+
+    func testOverrideCommandValidationRejectsInvalidInputs() {
+        let validMode = HiDPIService.encodeScaledMode(backingWidth: 3840, backingHeight: 2160)
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0, product: 0x1234, scaledModes: [validMode], root: "/tmp/test", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidVendorOrProduct)
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [], root: "/tmp/test", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .emptyScaledModes)
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [Data([0x01, 0x02, 0x03])], root: "/tmp/test", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidModeByteLength(index: 0, count: 3))
+        }
+
+        let tooSmall = HiDPIService.encodeScaledMode(backingWidth: 100, backingHeight: 100)
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [tooSmall], root: "/tmp/test", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidModeDimensions(index: 0, width: 100, height: 100))
+        }
+
+        let tooLarge = HiDPIService.encodeScaledMode(backingWidth: 20_000, backingHeight: 20_000)
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [tooLarge], root: "/tmp/test", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidModeDimensions(index: 0, width: 20_000, height: 20_000))
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [validMode], root: "relative/path", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidRootPath("relative/path"))
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [validMode], root: "/tmp/test", owner: "root:wheel; rm -rf /"
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidOwner("root:wheel; rm -rf /"))
+        }
+    }
+
+    func testAppleScriptLiteralEscaping() {
+        let escaped = HiDPIOverrideCommand.appleScriptLiteral("echo \"hi\"\nprintf '\\t'")
+        XCTAssertEqual(escaped, "echo \\\"hi\\\"\\nprintf '\\\\t'")
+    }
+
+    @MainActor
+    func testOverrideInstallMergeAndRemoveInTempDirectory() throws {
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("temoto-hidpi-test-\(UUID().uuidString)")
+        let overridesRoot = tempBase.appendingPathComponent("Overrides With Spaces").path
+        try FileManager.default.createDirectory(atPath: overridesRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let vendor: UInt32 = 0x1e6d
+        let product: UInt32 = 0x5b55
+        let modes1440 = HiDPIService.generateSmoothScaledModes(nativeWidth: 2560, nativeHeight: 1440)
+        let service = HiDPIService(overridesRoot: overridesRoot, owner: nil)
+
+        XCTAssertFalse(service.isHiDPIEnabled(vendor: vendor, product: product))
+        XCTAssertTrue(service.smoothScalingWouldPrompt(vendor: vendor, product: product, nativeWidth: 2560, nativeHeight: 1440))
+
+        let installScript = try HiDPIOverrideCommand.install(
+            vendor: vendor,
+            product: product,
+            scaledModes: modes1440,
+            root: overridesRoot,
+            owner: nil
+        )
+        let installResult = try runShellScript(installScript)
+        XCTAssertEqual(installResult.status, 0, "Install failed: \(installResult.stderr)")
+
+        let targetURL = HiDPIOverrideCommand.overrideFileURL(vendor: vendor, product: product, root: overridesRoot)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: targetURL.path))
+        XCTAssertTrue(service.isHiDPIEnabled(vendor: vendor, product: product))
+        XCTAssertTrue(service.overridePlistMatches(vendor: vendor, product: product, scaledModes: modes1440))
+        XCTAssertFalse(service.smoothScalingWouldPrompt(vendor: vendor, product: product, nativeWidth: 2560, nativeHeight: 1440))
+
+        let vendorDir = HiDPIOverrideCommand.overrideDirectoryURL(vendor: vendor, root: overridesRoot)
+        let vendorContents = try FileManager.default.contentsOfDirectory(atPath: vendorDir.path)
+        XCTAssertEqual(vendorContents, ["DisplayProductID-5b55"])
+
+        let removeScript = try HiDPIOverrideCommand.remove(
+            vendor: vendor,
+            product: product,
+            root: overridesRoot,
+            owner: nil
+        )
+        let removeResult = try runShellScript(removeScript)
+        XCTAssertEqual(removeResult.status, 0, "Remove failed: \(removeResult.stderr)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: targetURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: vendorDir.path))
+        XCTAssertFalse(service.isHiDPIEnabled(vendor: vendor, product: product))
+
+        let removeAgain = try runShellScript(removeScript)
+        XCTAssertEqual(removeAgain.status, 0)
+    }
+
+    @MainActor
+    func testOverrideMergePreservesUnrelatedKeysOnInstallAndRemove() throws {
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("temoto-hidpi-merge-\(UUID().uuidString)")
+        let overridesRoot = tempBase.path
+        let vendor: UInt32 = 0x10ac
+        let product: UInt32 = 0xa0b1
+
+        let vendorDir = HiDPIOverrideCommand.overrideDirectoryURL(vendor: vendor, root: overridesRoot)
+        let targetURL = HiDPIOverrideCommand.overrideFileURL(vendor: vendor, product: product, root: overridesRoot)
+        try FileManager.default.createDirectory(at: vendorDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let customEDID = Data([0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00])
+        let existingPlist: [String: Any] = [
+            "DisplayVendorID": NSNumber(value: vendor),
+            "DisplayProductID": NSNumber(value: product),
+            "DisplayProductName": "Dell UltraSharp Custom",
+            "IODisplayEDID": customEDID,
+            "CustomToolFlag": NSNumber(value: true),
+            "scale-resolutions": [HiDPIService.encodeScaledMode(backingWidth: 1600, backingHeight: 900)]
+        ]
+        let existingBytes = try PropertyListSerialization.data(
+            fromPropertyList: existingPlist,
+            format: .xml,
+            options: 0
+        )
+        try existingBytes.write(to: targetURL)
+
+        let newModes = [
+            HiDPIService.encodeScaledMode(backingWidth: 5120, backingHeight: 2880),
+            HiDPIService.encodeScaledMode(backingWidth: 3840, backingHeight: 2160)
+        ]
+        let installScript = try HiDPIOverrideCommand.install(
+            vendor: vendor,
+            product: product,
+            scaledModes: newModes,
+            root: overridesRoot,
+            owner: nil
+        )
+        let installRun = try runShellScript(installScript)
+        XCTAssertEqual(installRun.status, 0, "Merge install failed: \(installRun.stderr)")
+
+        let mergedDict = try readPlistDict(at: targetURL)
+        XCTAssertEqual(mergedDict["DisplayProductName"] as? String, "Dell UltraSharp Custom")
+        XCTAssertEqual(mergedDict["IODisplayEDID"] as? Data, customEDID)
+        XCTAssertEqual((mergedDict["CustomToolFlag"] as? NSNumber)?.boolValue, true)
+        XCTAssertEqual(mergedDict["scale-resolutions"] as? [Data], newModes)
+
+        let removeScript = try HiDPIOverrideCommand.remove(
+            vendor: vendor,
+            product: product,
+            root: overridesRoot,
+            owner: nil
+        )
+        let removeRun = try runShellScript(removeScript)
+        XCTAssertEqual(removeRun.status, 0, "Merge remove failed: \(removeRun.stderr)")
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: targetURL.path))
+        let afterRemoveDict = try readPlistDict(at: targetURL)
+        XCTAssertNil(afterRemoveDict["scale-resolutions"])
+        XCTAssertEqual(afterRemoveDict["DisplayProductName"] as? String, "Dell UltraSharp Custom")
+        XCTAssertEqual(afterRemoveDict["IODisplayEDID"] as? Data, customEDID)
+        XCTAssertEqual((afterRemoveDict["CustomToolFlag"] as? NSNumber)?.boolValue, true)
+    }
+
+    func testOverrideScriptsRefuseSymlinkTargets() throws {
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("temoto-hidpi-symlink-\(UUID().uuidString)")
+        let overridesRoot = tempBase.appendingPathComponent("Overrides").path
+        let decoyFile = tempBase.appendingPathComponent("decoy.txt")
+        let vendor: UInt32 = 0x1e6d
+        let product: UInt32 = 0x9999
+
+        let vendorDir = HiDPIOverrideCommand.overrideDirectoryURL(vendor: vendor, root: overridesRoot)
+        let targetURL = HiDPIOverrideCommand.overrideFileURL(vendor: vendor, product: product, root: overridesRoot)
+        try FileManager.default.createDirectory(at: vendorDir, withIntermediateDirectories: true)
+        try "UNTAMPERED".write(to: decoyFile, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: targetURL, withDestinationURL: decoyFile)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let modes = [HiDPIService.encodeScaledMode(backingWidth: 3840, backingHeight: 2160)]
+        let installScript = try HiDPIOverrideCommand.install(
+            vendor: vendor, product: product, scaledModes: modes, root: overridesRoot, owner: nil
+        )
+        let installRun = try runShellScript(installScript)
+        XCTAssertNotEqual(installRun.status, 0, "Install must refuse symlink target")
+        XCTAssertEqual(try String(contentsOf: decoyFile, encoding: .utf8), "UNTAMPERED")
+
+        let removeScript = try HiDPIOverrideCommand.remove(
+            vendor: vendor, product: product, root: overridesRoot, owner: nil
+        )
+        let removeRun = try runShellScript(removeScript)
+        XCTAssertNotEqual(removeRun.status, 0, "Remove must refuse symlink target")
+        XCTAssertEqual(try String(contentsOf: decoyFile, encoding: .utf8), "UNTAMPERED")
+    }
+
+    func testDisplayModeDeduplicationAndSorting() {
+        let modes: [DisplayMode] = [
+            DisplayMode(id: 10, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isHiDPI: true, isNative: true),
+            DisplayMode(id: 10, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isHiDPI: true, isNative: true),
+            DisplayMode(id: 20, width: 2560, height: 1440, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60.0, isHiDPI: true, isNative: false),
+            DisplayMode(id: 21, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 60.02, isHiDPI: true, isNative: true),
+            DisplayMode(id: 22, width: 2560, height: 1440, pixelWidth: 2560, pixelHeight: 1440, refreshRate: 60, isHiDPI: false, isNative: false),
+            DisplayMode(id: 23, width: 2560, height: 1440, pixelWidth: 2560, pixelHeight: 1440, refreshRate: 120, isHiDPI: false, isNative: false),
+            DisplayMode(id: 24, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 120, isHiDPI: true, isNative: true, isVariableRefresh: false),
+            DisplayMode(id: 25, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 120, isHiDPI: true, isNative: true, isVariableRefresh: true),
+            DisplayMode(id: 30, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isHiDPI: false, isNative: true)
+        ]
+
+        let sorted = ResolutionService.deduplicateAndSort(modes)
+        XCTAssertEqual(sorted.map(\.id), [30, 25, 24, 21, 23, 22, 10])
+    }
+
+    func testRefreshRateMatchingAndDistinctLogicalModes() {
+        let modes: [DisplayMode] = [
+            DisplayMode(id: 1, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 60, isHiDPI: true, isNative: true),
+            DisplayMode(id: 2, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 120, isHiDPI: true, isNative: true),
+            DisplayMode(id: 3, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 144, isHiDPI: true, isNative: true),
+            DisplayMode(id: 4, width: 2560, height: 1440, pixelWidth: 2560, pixelHeight: 1440, refreshRate: 144, isHiDPI: false, isNative: false),
+            DisplayMode(id: 5, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isHiDPI: true, isNative: false),
+            DisplayMode(id: 6, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 120, isHiDPI: true, isNative: false)
+        ]
+
+        let rates = ResolutionService.refreshRates(forWidth: 2560, height: 1440, isHiDPI: true, in: modes)
+        XCTAssertEqual(rates.map(\.refreshRate), [144, 120, 60])
+
+        let match120 = ResolutionService.bestMatchingMode(
+            forWidth: 2560, height: 1440, preferHiDPI: true, preferredRefreshRate: 119.88, in: modes
+        )
+        XCTAssertEqual(match120?.id, 2)
+
+        let matchMax = ResolutionService.bestMatchingMode(
+            forWidth: 2560, height: 1440, preferHiDPI: true, preferredRefreshRate: nil, in: modes
+        )
+        XCTAssertEqual(matchMax?.id, 3)
+
+        let fallback = ResolutionService.bestMatchingMode(
+            forWidth: 1920, height: 1080, preferHiDPI: false, preferredRefreshRate: 60, in: modes
+        )
+        XCTAssertEqual(fallback?.id, 5)
+
+        let distinct = ResolutionService.distinctLogicalModes(from: modes, preferredRefreshRate: 120)
+        XCTAssertEqual(distinct.map(\.id), [2, 4, 6])
+    }
+
+    func testWakeSnapshotResolutionAndVRRDetection() {
+        let available: [DisplayMode] = [
+            DisplayMode(id: 100, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 60, isHiDPI: true, isNative: true),
+            DisplayMode(id: 101, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 120, isHiDPI: true, isNative: true)
+        ]
+
+        let snapExact = DisplayModeSnapshot(
+            width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880,
+            refreshRate: 120, isHiDPI: true, isVirtualMirrorStop: false, modeID: 101
+        )
+        XCTAssertEqual(ResolutionService.resolveRestoreMode(for: snapExact, from: available)?.id, 101)
+
+        let snapRenumbered = DisplayModeSnapshot(
+            width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880,
+            refreshRate: 120, isHiDPI: true, isVirtualMirrorStop: false, modeID: 999
+        )
+        XCTAssertEqual(ResolutionService.resolveRestoreMode(for: snapRenumbered, from: available)?.id, 101)
+
+        let records = [
+            CGSModeRecord(id: 1, width: 2560, height: 1440, freq: 120, density: 2.0, flags: 0x0000_0007),
+            CGSModeRecord(id: 2, width: 2560, height: 1440, freq: 120, density: 2.0, flags: 0x0000_0087),
+            CGSModeRecord(id: 3, width: 2560, height: 1440, freq: 60, density: 2.0, flags: 0x0000_0007)
+        ]
+        XCTAssertEqual(ResolutionService.detectVariableRefreshModeIDs(from: records, isVRR: nil), [2])
+        XCTAssertEqual(ResolutionService.detectVariableRefreshModeIDs(from: records, isVRR: { $0 == 1 }), [1])
+    }
+
+    @MainActor
+    func testVirtualMirrorStopsAndPairedModes() {
+        for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (3440, 1440)] {
+            let stops = MirroredModeService.availableVirtualStops(nativeWidth: w, nativeHeight: h, refreshRate: 60)
+            XCTAssertFalse(stops.isEmpty, "Expected virtual stops for \(w)x\(h)")
+            XCTAssertLessThanOrEqual(stops.count, 14)
+            for stop in stops {
+                XCTAssertTrue(stop.isVirtualMirrorStop)
+                XCTAssertTrue(stop.isHiDPI)
+                XCTAssertEqual(stop.pixelWidth, stop.width * 2)
+                XCTAssertEqual(stop.pixelHeight, stop.height * 2)
+            }
+
+            let logicals = stops.map { LogicalResolution(width: $0.width, height: $0.height) }
+            let paired = MirroredModeService.buildPairedVirtualModes(stops: logicals, refreshRate: 60)
+            for stop in logicals {
+                XCTAssertTrue(paired.contains(.init(width: UInt32(stop.width * 2), height: UInt32(stop.height * 2), refreshRate: 60)))
+                XCTAssertTrue(paired.contains(.init(width: UInt32(stop.width), height: UInt32(stop.height), refreshRate: 60)))
+            }
+        }
+
+        XCTAssertEqual(MirroredModeService.defaultTargetStop(nativeWidth: 3840, nativeHeight: 2160), LogicalResolution(width: 2560, height: 1440))
+        XCTAssertEqual(MirroredModeService.defaultTargetStop(nativeWidth: 2560, nativeHeight: 1440), LogicalResolution(width: 1920, height: 1080))
+        XCTAssertEqual(MirroredModeService.defaultTargetStop(nativeWidth: 1920, nativeHeight: 1080), LogicalResolution(width: 1920, height: 1080))
+        XCTAssertEqual(MirroredModeService.defaultTargetStop(nativeWidth: 3440, nativeHeight: 1440), LogicalResolution(width: 2560, height: 1072))
+    }
+
+    @MainActor
+    func testPanelDismissSuppressorReferenceCounting() {
+        let center = NotificationCenter()
+        let suppressor = PanelDismissSuppressor(notificationCenter: center)
+        var events: [Bool] = []
+        let observer = center.addObserver(forName: .temotoPanelSuppressDismissChanged, object: nil, queue: nil) { note in
+            if let value = DisplayNotifications.suppressDismissValue(from: note) {
+                events.append(value)
+            }
+        }
+        defer { center.removeObserver(observer) }
+
+        let t1 = suppressor.beginSuppression()
+        let t2 = suppressor.beginSuppression()
+        XCTAssertTrue(suppressor.isSuppressed)
+        XCTAssertEqual(events, [true])
+
+        suppressor.endSuppressionImmediately(t1)
+        XCTAssertTrue(suppressor.isSuppressed)
+        XCTAssertEqual(events, [true])
+
+        suppressor.endSuppressionImmediately(t2)
+        XCTAssertFalse(suppressor.isSuppressed)
+        XCTAssertEqual(events, [true, false])
+    }
+
+    func testDisplayColorModeParsingBadgesAndSummary() {
+        let rgb10Full = DisplayColorMode(
+            id: 1, width: 3840, height: 2160, refreshRate: 60,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR"
+        )
+        XCTAssertEqual(rgb10Full.bitDepthLabel, "10-bit")
+        XCTAssertEqual(rgb10Full.baseEncoding, "RGB")
+        XCTAssertNil(rgb10Full.chromaSubsampling)
+        XCTAssertEqual(rgb10Full.colorEncoding, "RGB")
+        XCTAssertEqual(rgb10Full.isFullRange, true)
+        XCTAssertEqual(rgb10Full.rangeLabel, "全范围")
+        XCTAssertFalse(rgb10Full.isHDR)
+        XCTAssertEqual(rgb10Full.dynamicRangeLabel, "SDR")
+        XCTAssertEqual(rgb10Full.compactSummary, "10-bit RGB")
+
+        let ycbcr422Limited = DisplayColorMode(
+            id: 2, width: 3840, height: 2160, refreshRate: 144,
+            bitDepth: 8, colorMode: "YCbCr422LimitedRange", hdrMode: "SDR"
+        )
+        XCTAssertEqual(ycbcr422Limited.bitDepthLabel, "8-bit")
+        XCTAssertEqual(ycbcr422Limited.baseEncoding, "YCbCr")
+        XCTAssertEqual(ycbcr422Limited.chromaSubsampling, "4:2:2")
+        XCTAssertEqual(ycbcr422Limited.colorEncoding, "YCbCr 4:2:2")
+        XCTAssertEqual(ycbcr422Limited.isFullRange, false)
+        XCTAssertEqual(ycbcr422Limited.rangeLabel, "有限范围")
+        XCTAssertEqual(ycbcr422Limited.compactSummary, "8-bit YCbCr")
+
+        let hdr10Mode = DisplayColorMode(
+            id: 3, width: 3840, height: 2160, refreshRate: 120,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "HDR10"
+        )
+        XCTAssertTrue(hdr10Mode.isHDR)
+        XCTAssertEqual(hdr10Mode.dynamicRangeLabel, "HDR10")
+        XCTAssertEqual(hdr10Mode.compactSummary, "10-bit RGB HDR10")
+
+        let ycbcr420 = DisplayColorMode(
+            id: 4, width: 3840, height: 2160, refreshRate: 120,
+            bitDepth: 10, colorMode: "YCbCr420", hdrMode: "DolbyVision"
+        )
+        XCTAssertEqual(ycbcr420.chromaSubsampling, "4:2:0")
+        XCTAssertEqual(ycbcr420.colorEncoding, "YCbCr 4:2:0")
+        XCTAssertNil(ycbcr420.isFullRange)
+        XCTAssertNil(ycbcr420.rangeLabel)
+        XCTAssertEqual(ycbcr420.dynamicRangeLabel, "Dolby Vision")
+    }
+
+    func testDisplayColorModeSnapshotSortingPreferredAndOtherRefreshCount() {
+        let rgb8Full120 = DisplayColorMode(
+            id: 10, width: 3840, height: 2160, refreshRate: 120.0,
+            bitDepth: 8, colorMode: "RGBFullRange", hdrMode: "SDR", isVRR: false
+        )
+        let rgb8Lim120 = DisplayColorMode(
+            id: 11, width: 3840, height: 2160, refreshRate: 120.0,
+            bitDepth: 8, colorMode: "RGBLimitedRange", hdrMode: "SDR", isVRR: false
+        )
+        let y444_10_120 = DisplayColorMode(
+            id: 12, width: 3840, height: 2160, refreshRate: 120.0,
+            bitDepth: 10, colorMode: "YCbCr444FullRange", hdrMode: "SDR", isVRR: false
+        )
+        let y422_8_120 = DisplayColorMode(
+            id: 13, width: 3840, height: 2160, refreshRate: 120.0,
+            bitDepth: 8, colorMode: "YCbCr422LimitedRange", hdrMode: "SDR", isVRR: false
+        )
+        let hdr10_120 = DisplayColorMode(
+            id: 14, width: 3840, height: 2160, refreshRate: 120.0,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "HDR10", isVRR: false
+        )
+        let vrr120 = DisplayColorMode(
+            id: 15, width: 3840, height: 2160, refreshRate: 120.0,
+            bitDepth: 8, colorMode: "RGBFullRange", hdrMode: "SDR", isVRR: true
+        )
+        let rgb10Full60 = DisplayColorMode(
+            id: 20, width: 3840, height: 2160, refreshRate: 60.0,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR", isVRR: false
+        )
+        let rgb10Full60VRR = DisplayColorMode(
+            id: 21, width: 3840, height: 2160, refreshRate: 60.0,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR", isVRR: true
+        )
+        let y420HDR60 = DisplayColorMode(
+            id: 22, width: 3840, height: 2160, refreshRate: 60.0,
+            bitDepth: 10, colorMode: "YCbCr420LimitedRange", hdrMode: "HDR10", isVRR: false
+        )
+        let rgb8Full60 = DisplayColorMode(
+            id: 23, width: 3840, height: 2160, refreshRate: 60.0,
+            bitDepth: 8, colorMode: "RGBFullRange", hdrMode: "SDR", isVRR: false
+        )
+        let otherRes = DisplayColorMode(
+            id: 30, width: 1920, height: 1080, refreshRate: 60.0,
+            bitDepth: 12, colorMode: "RGBFullRange", hdrMode: "SDR", isVRR: false
+        )
+
+        let snapshot = DisplayColorModeService.buildSnapshot(
+            current: y422_8_120,
+            availableModes: [
+                hdr10_120, y422_8_120, rgb8Lim120, y444_10_120, rgb8Full120,
+                vrr120, rgb10Full60, rgb10Full60VRR, y420HDR60, rgb8Full60, otherRes
+            ],
+            preferredMode: rgb8Full60
+        )
+
+        XCTAssertEqual(snapshot.compatibleModes.map(\.id), [10, 11, 12, 13, 14])
+        XCTAssertTrue(snapshot.compatibleModes[0].isPreferred)
+        XCTAssertFalse(snapshot.compatibleModes[1].isPreferred)
+        XCTAssertFalse(snapshot.compatibleModes[4].isPreferred)
+        XCTAssertEqual(snapshot.current.id, 13)
+        XCTAssertTrue(snapshot.canSet)
+        XCTAssertEqual(snapshot.otherRefreshModeCount, 2)
+
+        let single = DisplayColorModeService.buildSnapshot(
+            current: rgb8Full120,
+            availableModes: [rgb8Full120],
+            preferredMode: rgb8Full120
+        )
+        XCTAssertFalse(single.canSet)
+        XCTAssertTrue(single.current.isPreferred)
+        XCTAssertEqual(single.otherRefreshModeCount, 0)
+    }
+
+    func testSavedColorModeMatchingAcrossRefreshRatesAndRestoreCandidate() {
+        let timing60 = DisplayTiming(width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 60)
+        let timing120 = DisplayTiming(width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 120)
+        let timingOtherSize = DisplayTiming(width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 120)
+
+        let chosen60 = DisplayColorMode(
+            id: 1, width: 3840, height: 2160, refreshRate: 60,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR"
+        )
+        let saved = SavedColorMode(chosen60, timing: timing60)
+
+        let rgb10At120 = DisplayColorMode(
+            id: 2, width: 3840, height: 2160, refreshRate: 120,
+            bitDepth: 10, colorMode: "rgbfullrange", hdrMode: "sdr"
+        )
+        let ycbcr8At120 = DisplayColorMode(
+            id: 3, width: 3840, height: 2160, refreshRate: 120,
+            bitDepth: 8, colorMode: "YCbCr422LimitedRange", hdrMode: "SDR"
+        )
+
+        XCTAssertTrue(saved.matchesCurrentTiming(timing120))
+        XCTAssertFalse(saved.matchesCurrentTiming(timingOtherSize))
+        XCTAssertTrue(saved.matches(rgb10At120))
+        XCTAssertFalse(saved.matches(ycbcr8At120))
+
+        let driftedSnap = DisplayColorModeSnapshot(
+            current: ycbcr8At120,
+            compatibleModes: [rgb10At120, ycbcr8At120]
+        )
+        XCTAssertEqual(
+            DisplayColorModeService.selectRestoreCandidate(
+                saved: saved,
+                currentTiming: timing120,
+                snapshot: driftedSnap
+            )?.id,
+            2
+        )
+
+        let alignedSnap = DisplayColorModeSnapshot(
+            current: rgb10At120,
+            compatibleModes: [rgb10At120, ycbcr8At120]
+        )
+        XCTAssertNil(
+            DisplayColorModeService.selectRestoreCandidate(
+                saved: saved,
+                currentTiming: timing120,
+                snapshot: alignedSnap
+            )
+        )
+
+        XCTAssertNil(
+            DisplayColorModeService.selectRestoreCandidate(
+                saved: saved,
+                currentTiming: timingOtherSize,
+                snapshot: driftedSnap
+            )
+        )
+    }
+
+    @MainActor
+    func testColorModeProtectionAndDitheringSettingsPersistence() throws {
+        let suiteName = "com.temoto.tests.colormode.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults, notificationCenter: NotificationCenter())
+        let colorService = DisplayColorModeService(settings: settings)
+        let ditherService = DitherService(settings: settings)
+
+        let uuid = "TEST-EXT-DISPLAY-UUID"
+        let current = DisplayColorMode(
+            id: 42, width: 3840, height: 2160, refreshRate: 60,
+            bitDepth: 10, colorMode: "RGBFullRange", hdrMode: "SDR"
+        )
+        let display = DisplayInfo(
+            displayID: 99_999,
+            displayUUID: uuid,
+            name: "Test 4K",
+            vendorID: 0x1e6d,
+            productID: 0x5b55,
+            isBuiltin: false,
+            isVirtual: false,
+            colorModeSnapshot: DisplayColorModeSnapshot(current: current, compatibleModes: [current])
+        )
+
+        XCTAssertTrue(colorService.isProtectionEnabled(for: display))
+        XCTAssertFalse(colorService.hasSavedColorMode(for: display))
+
+        colorService.setColorModeProtection(false, for: display)
+        XCTAssertFalse(display.isColorModeProtected)
+        XCTAssertFalse(colorService.isProtectionEnabled(for: display))
+
+        colorService.setColorModeProtection(true, for: display)
+        XCTAssertTrue(display.isColorModeProtected)
+        XCTAssertTrue(colorService.hasSavedColorMode(for: display))
+        XCTAssertEqual(settings.savedColorMode(for: uuid)?.bitDepth, 10)
+        XCTAssertEqual(settings.savedColorMode(for: uuid)?.colorMode, "RGBFullRange")
+
+        let virtualDisplay = DisplayInfo(
+            displayID: 88_888,
+            displayUUID: "TEST-VIRTUAL-UUID",
+            name: "Virtual HiDPI",
+            vendorID: VirtualDisplayService.temotoVirtualVendorID,
+            productID: 0x544D,
+            isBuiltin: false,
+            isVirtual: true
+        )
+        ditherService.refreshDithering(for: virtualDisplay, among: [virtualDisplay])
+        XCTAssertNil(virtualDisplay.gpuDitheringEnabled)
+        XCTAssertNil(ditherService.isDitheringEnabled(for: virtualDisplay, among: [virtualDisplay]))
+
+        XCTAssertFalse(settings.isGPUDitheringDisabled(for: uuid))
+        ditherService.setDithering(false, for: display, among: [display])
+        XCTAssertTrue(settings.isGPUDitheringDisabled(for: uuid))
+        ditherService.setDithering(true, for: display, among: [display])
+        XCTAssertFalse(settings.isGPUDitheringDisabled(for: uuid))
+    }
+
+    private func assertStrictlyDescendingAndAspectMatched(
+        _ sizes: [LogicalResolution],
+        nativeWidth: Int,
+        nativeHeight: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let nativeAspect = Double(nativeWidth) / Double(nativeHeight)
+        var previousWidth = Int.max
+        for size in sizes {
+            XCTAssertLessThan(size.width, previousWidth, "Widths must strictly descend", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(size.width, 800, file: file, line: line)
+            XCTAssertGreaterThanOrEqual(size.height, 600, file: file, line: line)
+            let aspect = Double(size.width) / Double(size.height)
+            XCTAssertLessThan(abs(aspect - nativeAspect) / nativeAspect, 0.015, "Aspect mismatch for \(size.label)", file: file, line: line)
+            previousWidth = size.width
+        }
+    }
+
+    private func runShellScript(_ script: String) throws -> (status: Int32, stdout: String, stderr: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = ["-c", script]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        try process.run()
+        process.waitUntilExit()
+        let stdout = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let stderr = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return (process.terminationStatus, stdout, stderr)
+    }
+
+    private func readPlistDict(at url: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: url)
+        let obj = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+        return try XCTUnwrap(obj as? [String: Any])
+    }
+}

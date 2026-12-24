@@ -1050,13 +1050,36 @@ final class HiDPITests: XCTestCase {
 
     @MainActor
     func testColorModeProtectionAndDitheringSettingsPersistence() throws {
+        final class FakeDitherHardware: DitherHardware, @unchecked Sendable {
+            private let lock = NSLock()
+            private var states: [CGDirectDisplayID: Bool] = [99_999: true]
+            private var failWrites = false
+
+            func setFailWrites(_ fail: Bool) {
+                lock.withLock { failWrites = fail }
+            }
+
+            func readDithering(for displayID: CGDirectDisplayID, among displays: [DisplayInfo]) -> Bool? {
+                lock.withLock { states[displayID] }
+            }
+
+            func writeDithering(_ enabled: Bool, for displayID: CGDirectDisplayID, among displays: [DisplayInfo]) -> Bool {
+                lock.withLock {
+                    guard !failWrites, states[displayID] != nil else { return false }
+                    states[displayID] = enabled
+                    return true
+                }
+            }
+        }
+
         let suiteName = "com.fovea.tests.colormode.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = AppSettings(defaults: defaults, notificationCenter: NotificationCenter())
         let colorService = DisplayColorModeService(settings: settings)
-        let ditherService = DitherService(settings: settings)
+        let fakeHardware = FakeDitherHardware()
+        let ditherService = DitherService(settings: settings, hardware: fakeHardware)
 
         let uuid = "TEST-EXT-DISPLAY-UUID"
         let current = DisplayColorMode(
@@ -1101,10 +1124,19 @@ final class HiDPITests: XCTestCase {
         XCTAssertNil(ditherService.isDitheringEnabled(for: virtualDisplay, among: [virtualDisplay]))
 
         XCTAssertFalse(settings.isGPUDitheringDisabled(for: uuid))
-        ditherService.setDithering(false, for: display, among: [display])
+        XCTAssertTrue(ditherService.setDithering(false, for: display, among: [display]))
         XCTAssertTrue(settings.isGPUDitheringDisabled(for: uuid))
-        ditherService.setDithering(true, for: display, among: [display])
+        XCTAssertEqual(display.gpuDitheringEnabled, false)
+
+        fakeHardware.setFailWrites(true)
+        XCTAssertFalse(ditherService.setDithering(true, for: display, among: [display]))
+        XCTAssertTrue(settings.isGPUDitheringDisabled(for: uuid))
+        XCTAssertEqual(display.gpuDitheringEnabled, false)
+
+        fakeHardware.setFailWrites(false)
+        XCTAssertTrue(ditherService.setDithering(true, for: display, among: [display]))
         XCTAssertFalse(settings.isGPUDitheringDisabled(for: uuid))
+        XCTAssertEqual(display.gpuDitheringEnabled, true)
     }
 
     private func assertStrictlyDescendingAndAspectMatched(

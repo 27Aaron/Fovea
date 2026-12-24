@@ -176,4 +176,110 @@ final class LoggerAndUpdaterTests: XCTestCase {
         XCTAssertTrue(script.contains("mv '/Applications/.Temoto.app.backup.4242' '/Applications/Temoto.app'"))
         XCTAssertTrue(script.contains("/usr/bin/open -n '/Applications/Temoto.app'"))
     }
+
+    func testPrivilegedInstallScriptPassesZshAndInnerShellSyntaxChecks() throws {
+        let script = AppUpdater.buildInstallScript(
+            pid: 9876,
+            stagedAppPath: "/tmp/staged dir/Temoto $v2.app",
+            targetAppPath: "/Applications/Temoto's App.app",
+            workDirPath: "/tmp/work dir",
+            requiresAdminPrivileges: true
+        )
+
+        XCTAssertTrue(script.contains("/usr/bin/osascript - <<'TEMOTO_APPLESCRIPT'"))
+        XCTAssertFalse(script.contains("then;"))
+        XCTAssertFalse(script.contains("else;"))
+
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("temoto-install-syntax-\(UUID().uuidString).zsh")
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+
+        let zshCheck = Process()
+        zshCheck.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        zshCheck.arguments = ["-n", scriptURL.path]
+        try zshCheck.run()
+        zshCheck.waitUntilExit()
+        XCTAssertEqual(zshCheck.terminationStatus, 0, "Outer privileged install script must pass zsh -n")
+
+        // Decode the AppleScript string literal and verify the embedded shell script passes sh -n.
+        guard let line = script.split(separator: "\n").first(where: { $0.hasPrefix("do shell script \"") }),
+              let suffixRange = line.range(of: "\" with administrator privileges") else {
+            XCTFail("Missing AppleScript do shell script line")
+            return
+        }
+        let startIdx = line.index(line.startIndex, offsetBy: "do shell script \"".count)
+        let escapedBody = String(line[startIdx..<suffixRange.lowerBound])
+        var decoded = ""
+        var idx = escapedBody.startIndex
+        while idx < escapedBody.endIndex {
+            let ch = escapedBody[idx]
+            if ch == "\\", escapedBody.index(after: idx) < escapedBody.endIndex {
+                let nextIdx = escapedBody.index(after: idx)
+                switch escapedBody[nextIdx] {
+                case "n": decoded.append("\n")
+                case "r": decoded.append("\r")
+                case "t": decoded.append("\t")
+                case "\"": decoded.append("\"")
+                case "\\": decoded.append("\\")
+                default:
+                    decoded.append(ch)
+                    decoded.append(escapedBody[nextIdx])
+                }
+                idx = escapedBody.index(after: nextIdx)
+            } else {
+                decoded.append(ch)
+                idx = escapedBody.index(after: idx)
+            }
+        }
+
+        let shCheck = Process()
+        shCheck.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shCheck.arguments = ["-n", "-c", decoded]
+        try shCheck.run()
+        shCheck.waitUntilExit()
+        XCTAssertEqual(shCheck.terminationStatus, 0, "Inner privileged shell script must pass sh -n")
+    }
+
+    func testChecksumManifestVerificationIsFailClosed() throws {
+        let tempFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Temoto-1.4.0-macOS.zip")
+        defer { try? FileManager.default.removeItem(at: tempFile) }
+        try "temoto-release-archive".data(using: .utf8)!.write(to: tempFile)
+        let digest = try AppUpdater.sha256Hex(ofFile: tempFile)
+
+        let validManifest = "\(digest)  Temoto-1.4.0-macOS.zip\n".data(using: .utf8)!
+        XCTAssertNoThrow(
+            try AppUpdater.verifyChecksumManifest(data: validManifest, httpStatusCode: 200, archiveURL: tempFile)
+        )
+
+        XCTAssertThrowsError(
+            try AppUpdater.verifyChecksumManifest(data: validManifest, httpStatusCode: 404, archiveURL: tempFile)
+        ) { error in
+            guard case AppUpdateError.checksumVerificationFailed = error else {
+                XCTFail("Expected checksumVerificationFailed for HTTP 404, got \(error)")
+                return
+            }
+        }
+
+        let missingEntry = "\(digest)  Temoto-9.9.9-macOS.zip\n".data(using: .utf8)!
+        XCTAssertThrowsError(
+            try AppUpdater.verifyChecksumManifest(data: missingEntry, httpStatusCode: 200, archiveURL: tempFile)
+        ) { error in
+            guard case AppUpdateError.checksumVerificationFailed = error else {
+                XCTFail("Expected checksumVerificationFailed when filename is absent, got \(error)")
+                return
+            }
+        }
+
+        let wrongHash = "\(String(repeating: "0", count: 64))  Temoto-1.4.0-macOS.zip\n".data(using: .utf8)!
+        XCTAssertThrowsError(
+            try AppUpdater.verifyChecksumManifest(data: wrongHash, httpStatusCode: 200, archiveURL: tempFile)
+        ) { error in
+            guard case AppUpdateError.checksumMismatch = error else {
+                XCTFail("Expected checksumMismatch on hash difference, got \(error)")
+                return
+            }
+        }
+    }
 }

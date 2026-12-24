@@ -330,6 +330,7 @@ public enum AppUpdateError: LocalizedError, Equatable, Sendable {
     case ineligible(String)
     case cancelled
     case downloadFailed(String)
+    case checksumVerificationFailed(String)
     case checksumMismatch(expected: String, actual: String)
     case extractionFailed(String)
     case invalidAppBundle(String)
@@ -344,6 +345,8 @@ public enum AppUpdateError: LocalizedError, Equatable, Sendable {
             return "已取消更新下载"
         case .downloadFailed(let detail):
             return "下载更新包失败：\(detail)"
+        case .checksumVerificationFailed(let detail):
+            return "校验更新包 SHA-256 失败：\(detail)"
         case .checksumMismatch:
             return "更新包 SHA-256 校验不一致，已中止安装"
         case .extractionFailed(let detail):
@@ -518,12 +521,11 @@ public enum AppUpdater {
 
         let replaceBlock: String
         if requiresAdminPrivileges {
-            let escapedForAppleScript = replaceCore
-                .replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
-                .replacingOccurrences(of: "\n", with: "; ")
+            let escapedForAppleScript = HiDPIOverrideCommand.appleScriptLiteral(replaceCore)
             replaceBlock = """
-            /usr/bin/osascript -e "do shell script \\"\(escapedForAppleScript)\\" with administrator privileges"
+            /usr/bin/osascript - <<'TEMOTO_APPLESCRIPT'
+            do shell script "\(escapedForAppleScript)" with administrator privileges
+            TEMOTO_APPLESCRIPT
             """
         } else {
             replaceBlock = replaceCore
@@ -552,6 +554,27 @@ public enum AppUpdater {
         rm -rf \(qWorkDir) 2>/dev/null || true
         rm -f "$0" 2>/dev/null || true
         """
+    }
+
+    public static func verifyChecksumManifest(
+        data: Data,
+        httpStatusCode: Int?,
+        archiveURL: URL
+    ) throws {
+        if let code = httpStatusCode, !(200...299).contains(code) {
+            throw AppUpdateError.checksumVerificationFailed("校验文件下载返回 HTTP \(code)")
+        }
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw AppUpdateError.checksumVerificationFailed("校验文件编码无效")
+        }
+        let fileName = archiveURL.lastPathComponent
+        guard let expectedHash = parseSHA256Sums(text, matchingFileName: fileName) else {
+            throw AppUpdateError.checksumVerificationFailed("校验文件中未找到 \(fileName) 对应的哈希记录")
+        }
+        let actualHash = try sha256Hex(ofFile: archiveURL)
+        guard actualHash == expectedHash else {
+            throw AppUpdateError.checksumMismatch(expected: expectedHash, actual: actualHash)
+        }
     }
 
     public static func inspectCodeSignIdentity(at appURL: URL) -> CodeSignIdentityKind {
@@ -830,15 +853,19 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
             if let checksumURL {
                 var req = URLRequest(url: checksumURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
                 req.setValue("Temoto-macOS/\(UpdateChecker.currentAppVersion)", forHTTPHeaderField: "User-Agent")
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                   let text = String(data: data, encoding: .utf8),
-                   let expectedHash = AppUpdater.parseSHA256Sums(text, matchingFileName: archiveURL.lastPathComponent) {
-                    let actualHash = try AppUpdater.sha256Hex(ofFile: archiveURL)
-                    guard actualHash == expectedHash else {
-                        throw AppUpdateError.checksumMismatch(expected: expectedHash, actual: actualHash)
-                    }
+                let data: Data
+                let resp: URLResponse
+                do {
+                    (data, resp) = try await URLSession.shared.data(for: req)
+                } catch {
+                    throw AppUpdateError.checksumVerificationFailed(error.localizedDescription)
                 }
+                let statusCode = (resp as? HTTPURLResponse)?.statusCode
+                try AppUpdater.verifyChecksumManifest(
+                    data: data,
+                    httpStatusCode: statusCode,
+                    archiveURL: archiveURL
+                )
             }
 
             let extractDir = workDir.appendingPathComponent("extracted", isDirectory: true)

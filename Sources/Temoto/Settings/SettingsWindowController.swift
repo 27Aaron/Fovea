@@ -57,10 +57,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     static let contentSize = NSSize(width: 560, height: 416)
     static let windowWidth: CGFloat = contentSize.width
     static let windowHeight: CGFloat = contentSize.height
-    private static let buttonHeight: CGFloat = 30
+    private static let buttonHeight: CGFloat = TemotoGestalt.actionButtonHeight
     private static let selectorPillHeight: CGFloat = TemotoGestalt.actionButtonHeight
     private static let footerHeight: CGFloat = 48
-    private static let tabFadeDuration: CFTimeInterval = 0.14
 
     private let settings: AppSettings
     private let actions: SettingsActions
@@ -83,6 +82,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var hotkeyTargetPopUp: TemotoPopUpButton?
     private var hotkeyTargetOptions: [InputHotkeyTarget] = []
     private var hotkeyRecorderButtons: [InputHotkeyAction: TemotoActionPillButton] = [:]
+    private var hotkeyClearButtons: [InputHotkeyAction: TemotoIconButton] = [:]
     private var recordingHotkeyAction: InputHotkeyAction?
     private var hotkeyKeyMonitor: Any?
     private var axIconTile: TemotoIconTileView?
@@ -91,7 +91,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private var selectedDisplayUUID: String?
     private var displaySelectorStack: NSStackView?
+    private var displayCardScrollView: TemotoOverlayScrollView?
     private var displayCardHost: NSView?
+    private var isUpdatingDisplayAdvancedSetting = false
     private var copyDiagnosticsButton: TemotoActionPillButton?
     private var checkUpdateButton: TemotoActionPillButton?
     private var aboutSubtitleLabel: NSTextField?
@@ -180,42 +182,38 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     func selectTab(_ tab: Tab, animated: Bool = true) {
+        _ = animated
         stopRecordingHotkey()
         activeTab = tab
         copyResetWorkItem?.cancel()
         copyResetWorkItem = nil
         clearTabReferences()
-        contentContainer.subviews.forEach { $0.removeFromSuperview() }
 
-        let tabView: NSView
-        switch tab {
-        case .general:
-            tabView = buildGeneralTabView()
-        case .shortcuts:
-            tabView = buildShortcutsTabView()
-        case .displays:
-            tabView = buildDisplaysTabView()
-        }
+        temotoWithoutImplicitLayerActions {
+            contentContainer.subviews.forEach { $0.removeFromSuperview() }
 
-        tabView.translatesAutoresizingMaskIntoConstraints = false
-        contentContainer.addSubview(tabView)
-        NSLayoutConstraint.activate([
-            tabView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
-            tabView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            tabView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
-            tabView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
-        ])
-
-        window?.title = "Temoto · \(tab.title)"
-        refreshDynamicStates()
-
-        if animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            tabView.alphaValue = 0
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = Self.tabFadeDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                tabView.animator().alphaValue = 1.0
+            let tabView: NSView
+            switch tab {
+            case .general:
+                tabView = buildGeneralTabView()
+            case .shortcuts:
+                tabView = buildShortcutsTabView()
+            case .displays:
+                tabView = buildDisplaysTabView()
             }
+
+            tabView.translatesAutoresizingMaskIntoConstraints = false
+            contentContainer.addSubview(tabView)
+            NSLayoutConstraint.activate([
+                tabView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+                tabView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+                tabView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+                tabView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
+            ])
+
+            window?.title = "Temoto · \(tab.title)"
+            refreshDynamicStates()
+            contentContainer.layoutSubtreeIfNeeded()
         }
 
         startAccessibilityPollingIfNeeded()
@@ -224,7 +222,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     func selectDisplayForPreview(uuid: String) {
         selectedDisplayUUID = uuid
         if activeTab == .displays {
-            rebuildDisplaysSelectionUI(animated: false)
+            rebuildDisplaysSelectionUI(preserveScrollPosition: false)
         }
     }
 
@@ -282,10 +280,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         hotkeyTargetPopUp = nil
         hotkeyTargetOptions = []
         hotkeyRecorderButtons = [:]
+        hotkeyClearButtons = [:]
         axIconTile = nil
         axStatusBadge = nil
         axStatusSubtitleLabel = nil
         displaySelectorStack = nil
+        displayCardScrollView = nil
         displayCardHost = nil
         copyDiagnosticsButton = nil
         checkUpdateButton = nil
@@ -295,6 +295,26 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func buildGeneralTabView() -> NSView {
         let root = NSView()
 
+        let scrollView = TemotoOverlayScrollView()
+        let clipView = FlippedClipView()
+        clipView.drawsBackground = false
+        scrollView.contentView = clipView
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        let docContainer = FlippedStackContainerView()
+        docContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        let bodyStack = NSStackView()
+        bodyStack.orientation = .vertical
+        bodyStack.alignment = .leading
+        bodyStack.spacing = TemotoGestalt.settingsCardGap
+        bodyStack.translatesAutoresizingMaskIntoConstraints = false
+
         let settingsCard = TemotoCardContainerView()
         settingsCard.translatesAutoresizingMaskIntoConstraints = false
 
@@ -302,6 +322,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = TemotoGestalt.groupGap
+        stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         let (launchRow, launchSwitch) = makeSettingRow(
@@ -317,6 +338,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let launchHint = NSTextField(wrappingLabelWithString: "")
         launchHint.font = TemotoTypography.caption
         launchHint.textColor = .systemOrange
+        launchHint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         launchHint.isHidden = true
         launchStatusLabel = launchHint
 
@@ -352,10 +374,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         settingsCard.addSubview(stack)
-        root.addSubview(settingsCard)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: settingsCard.leadingAnchor, constant: TemotoSpace.x4),
+            stack.trailingAnchor.constraint(equalTo: settingsCard.trailingAnchor, constant: -TemotoSpace.x4),
+            stack.topAnchor.constraint(equalTo: settingsCard.topAnchor, constant: TemotoSpace.x4),
+            stack.bottomAnchor.constraint(equalTo: settingsCard.bottomAnchor, constant: -TemotoSpace.x4)
+        ])
 
         let aboutCard = buildAboutQuickLinkCard()
-        root.addSubview(aboutCard)
+        bodyStack.addArrangedSubview(settingsCard)
+        bodyStack.addArrangedSubview(aboutCard)
+        for arranged in bodyStack.arrangedSubviews {
+            arranged.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        }
+
+        docContainer.addSubview(bodyStack)
+        scrollView.documentView = docContainer
+        root.addSubview(scrollView)
 
         let footer = makeUnifiedFooterBar(
             leadingIcon: "checkmark.circle",
@@ -365,18 +400,20 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         root.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            settingsCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
-            settingsCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
-            settingsCard.topAnchor.constraint(equalTo: root.topAnchor, constant: TemotoGestalt.windowPadding),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: root.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
 
-            stack.leadingAnchor.constraint(equalTo: settingsCard.leadingAnchor, constant: TemotoSpace.x4),
-            stack.trailingAnchor.constraint(equalTo: settingsCard.trailingAnchor, constant: -TemotoSpace.x4),
-            stack.topAnchor.constraint(equalTo: settingsCard.topAnchor, constant: TemotoSpace.x4),
-            stack.bottomAnchor.constraint(equalTo: settingsCard.bottomAnchor, constant: -TemotoSpace.x4),
+            docContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
+            docContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
+            docContainer.topAnchor.constraint(equalTo: clipView.topAnchor),
+            docContainer.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
 
-            aboutCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
-            aboutCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
-            aboutCard.topAnchor.constraint(equalTo: settingsCard.bottomAnchor, constant: TemotoGestalt.cardGap),
+            bodyStack.leadingAnchor.constraint(equalTo: docContainer.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            bodyStack.trailingAnchor.constraint(equalTo: docContainer.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            bodyStack.topAnchor.constraint(equalTo: docContainer.topAnchor, constant: TemotoGestalt.windowPadding),
+            bodyStack.bottomAnchor.constraint(equalTo: docContainer.bottomAnchor, constant: -TemotoGestalt.windowPadding),
 
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -510,7 +547,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let bodyStack = NSStackView()
         bodyStack.orientation = .vertical
         bodyStack.alignment = .leading
-        bodyStack.spacing = TemotoGestalt.cardGap
+        bodyStack.spacing = TemotoGestalt.settingsCardGap
         bodyStack.translatesAutoresizingMaskIntoConstraints = false
 
         let keysCard = TemotoCardContainerView()
@@ -741,12 +778,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
 
         hotkeyRecorderButtons.removeAll()
+        hotkeyClearButtons.removeAll()
         for action in InputHotkeyAction.allCases {
             let nameLabel = NSTextField(labelWithString: action.displayName)
             nameLabel.font = TemotoTypography.settingTitle
             nameLabel.textColor = .labelColor
 
-            let recorderBtn = TemotoActionPillButton(title: "点击录制", symbolName: nil, height: 24)
+            let recorderBtn = TemotoActionPillButton(
+                title: "点击录制",
+                symbolName: nil,
+                height: TemotoGestalt.compactButtonHeight
+            )
             recorderBtn.onClick = { [weak self] in
                 self?.toggleHotkeyRecording(for: action)
             }
@@ -758,11 +800,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 tooltip: "清除快捷键",
                 pointSize: 10,
                 weight: .semibold,
-                dimension: 24
+                dimension: TemotoGestalt.compactButtonHeight
             )
             clearBtn.onClick = { [weak self] in
                 self?.clearHotkeyBinding(for: action)
             }
+            hotkeyClearButtons[action] = clearBtn
 
             let row = NSStackView(views: [nameLabel, NSView(), recorderBtn, clearBtn])
             row.orientation = .horizontal
@@ -823,6 +866,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         cardScroll.hasHorizontalScroller = false
         cardScroll.autohidesScrollers = true
         cardScroll.translatesAutoresizingMaskIntoConstraints = false
+        displayCardScrollView = cardScroll
 
         let cardHost = FlippedStackContainerView()
         cardHost.translatesAutoresizingMaskIntoConstraints = false
@@ -885,10 +929,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             selectorStack.trailingAnchor.constraint(equalTo: selectorDoc.trailingAnchor),
             selectorStack.centerYAnchor.constraint(equalTo: selectorDoc.centerYAnchor),
 
-            cardScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
-            cardScroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
-            cardScroll.topAnchor.constraint(equalTo: selectorScroll.bottomAnchor, constant: TemotoGestalt.cardGap),
-            cardScroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -TemotoSpace.x2),
+            cardScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            cardScroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            cardScroll.topAnchor.constraint(equalTo: selectorScroll.bottomAnchor, constant: TemotoGestalt.settingsCardGap),
+            cardScroll.bottomAnchor.constraint(equalTo: footer.topAnchor),
 
             cardHost.leadingAnchor.constraint(equalTo: cardClip.leadingAnchor),
             cardHost.trailingAnchor.constraint(equalTo: cardClip.trailingAnchor),
@@ -901,7 +945,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             footer.heightAnchor.constraint(equalToConstant: Self.footerHeight)
         ])
 
-        rebuildDisplaysSelectionUI(animated: false)
+        rebuildDisplaysSelectionUI(preserveScrollPosition: false)
         return root
     }
 
@@ -975,77 +1019,81 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         return bar
     }
 
-    private func rebuildDisplaysSelectionUI(animated: Bool) {
+    private func rebuildDisplaysSelectionUI(preserveScrollPosition: Bool) {
         guard let selectorStack = displaySelectorStack, let cardHost = displayCardHost else { return }
 
+        let savedOrigin = preserveScrollPosition ? displayCardScrollView?.contentView.bounds.origin : nil
         let displays = actions.currentDisplays().filter { !$0.isVirtual }
 
-        selectorStack.arrangedSubviews.forEach {
-            selectorStack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        cardHost.subviews.forEach { $0.removeFromSuperview() }
-
-        guard !displays.isEmpty else {
-            selectedDisplayUUID = nil
-            let emptyCard = buildEmptyDisplaysCard()
-            cardHost.addSubview(emptyCard)
-            NSLayoutConstraint.activate([
-                emptyCard.leadingAnchor.constraint(equalTo: cardHost.leadingAnchor),
-                emptyCard.trailingAnchor.constraint(equalTo: cardHost.trailingAnchor),
-                emptyCard.topAnchor.constraint(equalTo: cardHost.topAnchor),
-                emptyCard.bottomAnchor.constraint(equalTo: cardHost.bottomAnchor)
-            ])
-            return
-        }
-
-        if let existing = selectedDisplayUUID,
-           displays.contains(where: { $0.displayUUID == existing }) {
-            selectedDisplayUUID = existing
-        } else {
-            selectedDisplayUUID = displays.first(where: { !$0.isBuiltin })?.displayUUID ?? displays[0].displayUUID
-        }
-
-        for display in displays {
-            let isSelected = (display.displayUUID == selectedDisplayUUID)
-            let symbol = display.isBuiltin ? "laptopcomputer" : "display"
-            let pillTitle = display.spatialTag.map { "\(display.name)（\($0)）" } ?? display.name
-            let pill = TemotoActionPillButton(
-                title: pillTitle,
-                symbolName: symbol,
-                height: Self.selectorPillHeight
-            )
-            pill.configure(
-                title: pillTitle,
-                symbolName: symbol,
-                active: isSelected,
-                accent: .controlAccentColor
-            )
-            let targetUUID = display.displayUUID
-            pill.onClick = { [weak self] in
-                guard let self, self.selectedDisplayUUID != targetUUID else { return }
-                self.selectedDisplayUUID = targetUUID
-                self.rebuildDisplaysSelectionUI(animated: true)
+        temotoWithoutImplicitLayerActions {
+            selectorStack.arrangedSubviews.forEach {
+                selectorStack.removeArrangedSubview($0)
+                $0.removeFromSuperview()
             }
-            selectorStack.addArrangedSubview(pill)
-        }
+            cardHost.subviews.forEach { $0.removeFromSuperview() }
 
-        let selectedDisplay = displays.first(where: { $0.displayUUID == selectedDisplayUUID }) ?? displays[0]
-        let card = buildDisplayAdvancedCard(for: selectedDisplay)
-        cardHost.addSubview(card)
-        NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(equalTo: cardHost.leadingAnchor),
-            card.trailingAnchor.constraint(equalTo: cardHost.trailingAnchor),
-            card.topAnchor.constraint(equalTo: cardHost.topAnchor),
-            card.bottomAnchor.constraint(equalTo: cardHost.bottomAnchor)
-        ])
+            guard !displays.isEmpty else {
+                selectedDisplayUUID = nil
+                let emptyCard = buildEmptyDisplaysCard()
+                cardHost.addSubview(emptyCard)
+                NSLayoutConstraint.activate([
+                    emptyCard.leadingAnchor.constraint(equalTo: cardHost.leadingAnchor, constant: TemotoGestalt.windowPadding),
+                    emptyCard.trailingAnchor.constraint(equalTo: cardHost.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+                    emptyCard.topAnchor.constraint(equalTo: cardHost.topAnchor),
+                    emptyCard.bottomAnchor.constraint(equalTo: cardHost.bottomAnchor, constant: -TemotoGestalt.windowPadding)
+                ])
+                cardHost.layoutSubtreeIfNeeded()
+                return
+            }
 
-        if animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            card.alphaValue = 0
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = Self.tabFadeDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                card.animator().alphaValue = 1.0
+            if let existing = selectedDisplayUUID,
+               displays.contains(where: { $0.displayUUID == existing }) {
+                selectedDisplayUUID = existing
+            } else {
+                selectedDisplayUUID = displays.first(where: { !$0.isBuiltin })?.displayUUID ?? displays[0].displayUUID
+            }
+
+            for display in displays {
+                let isSelected = (display.displayUUID == selectedDisplayUUID)
+                let symbol = display.isBuiltin ? "laptopcomputer" : "display"
+                let pillTitle = display.spatialTag.map { "\(display.name)（\($0)）" } ?? display.name
+                let pill = TemotoActionPillButton(
+                    title: pillTitle,
+                    symbolName: symbol,
+                    height: Self.selectorPillHeight
+                )
+                pill.configure(
+                    title: pillTitle,
+                    symbolName: symbol,
+                    active: isSelected,
+                    accent: .controlAccentColor
+                )
+                let targetUUID = display.displayUUID
+                pill.onClick = { [weak self] in
+                    guard let self, self.selectedDisplayUUID != targetUUID else { return }
+                    self.selectedDisplayUUID = targetUUID
+                    self.rebuildDisplaysSelectionUI(preserveScrollPosition: false)
+                }
+                selectorStack.addArrangedSubview(pill)
+            }
+
+            let selectedDisplay = displays.first(where: { $0.displayUUID == selectedDisplayUUID }) ?? displays[0]
+            let card = buildDisplayAdvancedCard(for: selectedDisplay)
+            cardHost.addSubview(card)
+            NSLayoutConstraint.activate([
+                card.leadingAnchor.constraint(equalTo: cardHost.leadingAnchor, constant: TemotoGestalt.windowPadding),
+                card.trailingAnchor.constraint(equalTo: cardHost.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+                card.topAnchor.constraint(equalTo: cardHost.topAnchor),
+                card.bottomAnchor.constraint(equalTo: cardHost.bottomAnchor, constant: -TemotoGestalt.windowPadding)
+            ])
+
+            cardHost.layoutSubtreeIfNeeded()
+            if let scrollView = displayCardScrollView {
+                let clipView = scrollView.contentView
+                let maxY = max(0, cardHost.bounds.height - clipView.bounds.height)
+                let targetY = savedOrigin.map { min(maxY, max(0, $0.y)) } ?? 0
+                clipView.setBoundsOrigin(NSPoint(x: 0, y: targetY))
+                scrollView.reflectScrolledClipView(clipView)
             }
         }
     }
@@ -1322,7 +1370,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 if self?.activeTab == .displays {
-                    self?.rebuildDisplaysSelectionUI(animated: false)
+                    self?.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
                 }
             }
         }
@@ -1356,8 +1404,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
         refreshInputHotkeysUI()
         refreshAccessibilityUI()
-        if activeTab == .displays {
-            rebuildDisplaysSelectionUI(animated: false)
+        if activeTab == .displays && !isUpdatingDisplayAdvancedSetting {
+            rebuildDisplaysSelectionUI(preserveScrollPosition: true)
         }
     }
 
@@ -1449,7 +1497,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let statusText = currentInches.map { String(format: "当前覆盖：%.1f 英寸（用于对齐标尺物理刻度）", $0) }
             ?? "自动读取 EDID 物理尺寸（若标尺比例不准可手动指定对角线英寸）"
         let buttonTitle = currentInches.map { String(format: "%.1f″", $0) } ?? "设置英寸"
-        let editBtn = TemotoActionPillButton(title: buttonTitle, symbolName: "ruler", height: 26)
+        let editBtn = TemotoActionPillButton(
+            title: buttonTitle,
+            symbolName: "ruler",
+            height: TemotoGestalt.compactButtonHeight
+        )
         editBtn.onClick = { [weak self] in
             self?.promptManualDiagonalInches(for: display)
         }
@@ -1478,27 +1530,33 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let response = alert.runModal()
         if response == .alertSecondButtonReturn {
+            isUpdatingDisplayAdvancedSetting = true
             settings.setManualDiagonalInches(nil, for: uuid)
-            rebuildDisplaysSelectionUI(animated: false)
+            isUpdatingDisplayAdvancedSetting = false
+            rebuildDisplaysSelectionUI(preserveScrollPosition: true)
             return
         }
         guard response == .alertFirstButtonReturn else { return }
 
         let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        isUpdatingDisplayAdvancedSetting = true
         if trimmed.isEmpty {
             settings.setManualDiagonalInches(nil, for: uuid)
         } else if let value = Double(trimmed), value >= 5.0, value <= 120.0 {
             settings.setManualDiagonalInches(value, for: uuid)
         } else {
+            isUpdatingDisplayAdvancedSetting = false
             NSSound.beep()
             return
         }
-        rebuildDisplaysSelectionUI(animated: false)
+        isUpdatingDisplayAdvancedSetting = false
+        rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
 
     private func refreshInputHotkeysUI() {
         let bindings = settings.inputHotkeyBindings()
         for action in InputHotkeyAction.allCases {
+            hotkeyClearButtons[action]?.isEnabled = (bindings[action] != nil)
             guard let button = hotkeyRecorderButtons[action] else { continue }
             if recordingHotkeyAction == action {
                 button.configure(
@@ -1608,7 +1666,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let container = NSStackView()
         container.orientation = .vertical
         container.alignment = .leading
-        container.spacing = TemotoGestalt.siblingGap
+        container.spacing = TemotoGestalt.groupGap
         container.translatesAutoresizingMaskIntoConstraints = false
 
         let uuid = display.displayUUID
@@ -1620,40 +1678,115 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         for code in baseCodes where !allCodes.contains(code) { allCodes.append(code) }
         for port in customPorts where !allCodes.contains(port.code) { allCodes.append(port.code) }
 
-        let titleLabel = NSTextField(labelWithString: "信号源端口列表（支持隐藏预设或自定义 VCP 0x60 端口码）")
+        let titleLabel = NSTextField(labelWithString: "信号源端口列表")
         titleLabel.font = TemotoTypography.settingTitle
         titleLabel.textColor = .labelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let addBtn = TemotoActionPillButton(title: "添加自定义端口", symbolName: "plus", height: 24)
+        let subtitleLabel = NSTextField(wrappingLabelWithString: "隐藏多余预设或新增自定义 VCP 0x60 端口码")
+        subtitleLabel.font = TemotoTypography.caption
+        subtitleLabel.textColor = TemotoColor.subtleSubtitle
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let textCol = NSStackView(views: [titleLabel, subtitleLabel])
+        textCol.orientation = .vertical
+        textCol.alignment = .leading
+        textCol.spacing = TemotoGestalt.atomicGap
+        textCol.translatesAutoresizingMaskIntoConstraints = false
+        textCol.setContentHuggingPriority(.init(1), for: .horizontal)
+        textCol.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let addBtn = TemotoActionPillButton(
+            title: "添加端口",
+            symbolName: "plus",
+            height: TemotoGestalt.compactButtonHeight
+        )
         addBtn.onClick = { [weak self] in
             self?.promptAddCustomInputPort(for: display)
         }
 
-        let resetBtn = TemotoActionPillButton(title: "重置默认", symbolName: "arrow.counterclockwise", height: 24)
+        let resetBtn = TemotoActionPillButton(
+            title: "重置默认",
+            symbolName: "arrow.counterclockwise",
+            height: TemotoGestalt.compactButtonHeight
+        )
+        resetBtn.isEnabled = !customPorts.isEmpty || !hiddenCodes.isEmpty
         resetBtn.onClick = { [weak self] in
             guard let self else { return }
+            self.isUpdatingDisplayAdvancedSetting = true
             self.settings.setCustomInputPorts([], for: uuid)
             self.settings.setHiddenInputSourceCodes([], for: uuid)
             self.actions.onCustomInputPortsChanged(display)
-            self.rebuildDisplaysSelectionUI(animated: false)
+            self.isUpdatingDisplayAdvancedSetting = false
+            self.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
         }
 
-        let headRow = NSStackView(views: [titleLabel, NSView(), addBtn, resetBtn])
-        headRow.orientation = .horizontal
-        headRow.alignment = .centerY
-        headRow.spacing = TemotoGestalt.siblingGap
+        let actionsStack = NSStackView(views: [addBtn, resetBtn])
+        actionsStack.orientation = .horizontal
+        actionsStack.alignment = .centerY
+        actionsStack.spacing = TemotoGestalt.siblingGap
+        actionsStack.translatesAutoresizingMaskIntoConstraints = false
+        actionsStack.setContentHuggingPriority(.required, for: .horizontal)
+        actionsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let headRow = NSView()
+        headRow.translatesAutoresizingMaskIntoConstraints = false
+        headRow.addSubview(textCol)
+        headRow.addSubview(actionsStack)
+        NSLayoutConstraint.activate([
+            textCol.leadingAnchor.constraint(equalTo: headRow.leadingAnchor),
+            textCol.topAnchor.constraint(equalTo: headRow.topAnchor),
+            textCol.bottomAnchor.constraint(equalTo: headRow.bottomAnchor),
+            textCol.trailingAnchor.constraint(lessThanOrEqualTo: actionsStack.leadingAnchor, constant: -TemotoSpace.x3),
+
+            actionsStack.trailingAnchor.constraint(equalTo: headRow.trailingAnchor),
+            actionsStack.centerYAnchor.constraint(equalTo: headRow.centerYAnchor)
+        ])
         container.addArrangedSubview(headRow)
         headRow.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
 
-        for code in allCodes {
+        let listGroup = TemotoInsetGroupView()
+        let listStack = NSStackView()
+        listStack.orientation = .vertical
+        listStack.alignment = .leading
+        listStack.spacing = 0
+        listStack.translatesAutoresizingMaskIntoConstraints = false
+        listGroup.addSubview(listStack)
+        NSLayoutConstraint.activate([
+            listStack.leadingAnchor.constraint(equalTo: listGroup.leadingAnchor),
+            listStack.trailingAnchor.constraint(equalTo: listGroup.trailingAnchor),
+            listStack.topAnchor.constraint(equalTo: listGroup.topAnchor),
+            listStack.bottomAnchor.constraint(equalTo: listGroup.bottomAnchor)
+        ])
+
+        for (index, code) in allCodes.enumerated() {
+            if index > 0 {
+                let dividerWrap = NSView()
+                dividerWrap.translatesAutoresizingMaskIntoConstraints = false
+                let sep = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
+                dividerWrap.addSubview(sep)
+                NSLayoutConstraint.activate([
+                    sep.leadingAnchor.constraint(equalTo: dividerWrap.leadingAnchor, constant: TemotoSpace.x2),
+                    sep.trailingAnchor.constraint(equalTo: dividerWrap.trailingAnchor, constant: -TemotoSpace.x2),
+                    sep.topAnchor.constraint(equalTo: dividerWrap.topAnchor),
+                    sep.bottomAnchor.constraint(equalTo: dividerWrap.bottomAnchor)
+                ])
+                listStack.addArrangedSubview(dividerWrap)
+                dividerWrap.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+            }
+
             let isCustom = customByCode[code] != nil
             let isHidden = hiddenCodes.contains(code) && !isCustom
             let labelText = customByCode[code]?.label ?? DDCVendorPreset.defaultLabel(for: code, vendorID: display.vendorID)
             let codeText = String(format: "0x%02X", code)
 
             let nameField = NSTextField(labelWithString: labelText)
-            nameField.font = TemotoTypography.caption
+            nameField.font = TemotoTypography.control
             nameField.textColor = isHidden ? .tertiaryLabelColor : .labelColor
+            nameField.lineBreakMode = .byTruncatingTail
+            nameField.maximumNumberOfLines = 1
 
             let codeBadge = TemotoBadgeView(text: codeText, style: isCustom ? .indigo : .neutral, compact: true)
 
@@ -1663,9 +1796,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             } else {
                 actionTitle = isHidden ? "显示" : "隐藏"
             }
-            let toggleBtn = TemotoActionPillButton(title: actionTitle, symbolName: nil, height: 22)
+            let toggleBtn = TemotoActionPillButton(title: actionTitle, symbolName: nil, style: .inline)
             toggleBtn.onClick = { [weak self] in
                 guard let self else { return }
+                self.isUpdatingDisplayAdvancedSetting = true
                 if isCustom {
                     var nextCustom = self.settings.customInputPorts(for: uuid)
                     nextCustom.removeAll { $0.code == code }
@@ -1680,16 +1814,33 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     self.settings.setHiddenInputSourceCodes(nextHidden, for: uuid)
                 }
                 self.actions.onCustomInputPortsChanged(display)
-                self.rebuildDisplaysSelectionUI(animated: false)
+                self.isUpdatingDisplayAdvancedSetting = false
+                self.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
             }
 
-            let row = NSStackView(views: [nameField, codeBadge, NSView(), toggleBtn])
-            row.orientation = .horizontal
-            row.alignment = .centerY
-            row.spacing = TemotoGestalt.siblingGap
-            container.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+            let row = NSView()
+            row.translatesAutoresizingMaskIntoConstraints = false
+            let leadingGroup = NSStackView(views: [nameField, codeBadge])
+            leadingGroup.orientation = .horizontal
+            leadingGroup.alignment = .centerY
+            leadingGroup.spacing = TemotoGestalt.siblingGap
+            leadingGroup.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(leadingGroup)
+            row.addSubview(toggleBtn)
+            NSLayoutConstraint.activate([
+                row.heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+                leadingGroup.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: TemotoSpace.x2),
+                leadingGroup.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                leadingGroup.trailingAnchor.constraint(lessThanOrEqualTo: toggleBtn.leadingAnchor, constant: -TemotoSpace.x2),
+                toggleBtn.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -TemotoSpace.x1),
+                toggleBtn.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+            ])
+            listStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
         }
+
+        container.addArrangedSubview(listGroup)
+        listGroup.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
 
         return container
     }
@@ -1725,6 +1876,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         let uuid = display.displayUUID
+        isUpdatingDisplayAdvancedSetting = true
         var ports = settings.customInputPorts(for: uuid)
         ports.removeAll { $0.code == code }
         ports.append(CustomInputPort(code: code, label: label))
@@ -1736,7 +1888,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         actions.onCustomInputPortsChanged(display)
-        rebuildDisplaysSelectionUI(animated: false)
+        isUpdatingDisplayAdvancedSetting = false
+        rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
 
     @objc private func handleRequestAccessibility() {
@@ -1763,6 +1916,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             change = .disableDDC(isOn)
         }
 
+        isUpdatingDisplayAdvancedSetting = true
         if let display = actions.currentDisplays().first(where: { $0.displayUUID == uuid }) {
             actions.onDisplayAdvancedSettingChanged(display, change)
         } else {
@@ -1777,7 +1931,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 settings.setDDCDisabled(disabled, for: uuid)
             }
         }
-        rebuildDisplaysSelectionUI(animated: false)
+        isUpdatingDisplayAdvancedSetting = false
+        rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
 
     private func handleCheckForUpdates() {

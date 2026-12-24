@@ -208,11 +208,6 @@ final class DisplayCardView: NSView {
         return max(0, ceil(full - colorModeSection.currentExpandedBodyHeight))
     }
 
-    func measuredCollapsedCardHeight() -> CGFloat {
-        layoutSubtreeIfNeeded()
-        return max(0, ceil(fittingSize.height - currentDetailsHeight))
-    }
-
     struct DrawerTransitionPlan {
         let delta: CGFloat
         let applyInContext: (Bool) -> Void

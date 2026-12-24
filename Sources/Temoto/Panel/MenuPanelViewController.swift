@@ -313,36 +313,12 @@ final class MenuPanelViewController: NSViewController {
         notifyPreferredHeightChanged()
     }
 
-    func presetSteadyPanelHeight() -> CGFloat {
-        view.layoutSubtreeIfNeeded()
-        if orderedUUIDs.isEmpty && lastDisabledDisplays.isEmpty {
-            return headerHeight + 132
-        }
-        let orderedCards = orderedUUIDs.compactMap { cardsByUUID[$0] }
-        let disabledExtra: CGFloat
-        if disabledDisplaysCard.superview === cardsStack {
-            let h = ceil(disabledDisplaysCard.fittingSize.height)
-            disabledExtra = orderedCards.isEmpty ? h : (TemotoGestalt.cardGap + h)
-        } else {
-            disabledExtra = 0
-        }
-        guard !orderedCards.isEmpty else {
-            return headerHeight + disabledExtra + verticalPadding + 2
-        }
-        let gaps = CGFloat(max(0, orderedCards.count - 1)) * TemotoGestalt.cardGap
-        let sumCollapsed = orderedCards.reduce(CGFloat(0)) { $0 + $1.measuredCollapsedCardHeight() }
-        let maxBaselineDetails = orderedCards.map { $0.measuredBaselineDetailsHeight() }.max() ?? 0
-        return headerHeight + sumCollapsed + gaps + maxBaselineDetails + disabledExtra + verticalPadding + 2
-    }
-
     func preferredPanelHeight() -> CGFloat {
         view.layoutSubtreeIfNeeded()
         if orderedUUIDs.isEmpty && lastDisabledDisplays.isEmpty {
             return headerHeight + 132
         }
-        let naturalHeight = headerHeight + ceil(cardsStack.fittingSize.height) + verticalPadding + 2
-        let hasAnyExpanded = orderedUUIDs.compactMap { cardsByUUID[$0] }.contains(where: \.isExpanded)
-        return hasAnyExpanded ? max(naturalHeight, presetSteadyPanelHeight()) : naturalHeight
+        return headerHeight + 1 + ceil(cardsStack.fittingSize.height) + verticalPadding
     }
 
     private func buildGlassContainer(in root: NSView) {
@@ -774,7 +750,6 @@ final class MenuPanelViewController: NSViewController {
         animated: Bool
     ) {
         view.layoutSubtreeIfNeeded()
-        let steadyHeight = presetSteadyPanelHeight()
         let baseStackHeight = ceil(cardsStack.fittingSize.height)
         var totalDelta: CGFloat = 0
         var plans: [DisplayCardView.DrawerTransitionPlan] = []
@@ -789,14 +764,8 @@ final class MenuPanelViewController: NSViewController {
             plans.append(plan)
         }
 
-        let naturalTargetHeight = headerHeight + max(0, baseStackHeight + totalDelta) + verticalPadding + 2
-        let willHaveAnyExpanded = orderedUUIDs.compactMap { cardsByUUID[$0] }.contains { card in
-            if let planned = desiredStates.first(where: { $0.card === card }) {
-                return planned.expanded && card.hasCollapsibleDetails
-            }
-            return card.isExpanded
-        }
-        let targetPanelHeight = willHaveAnyExpanded ? max(naturalTargetHeight, steadyHeight) : naturalTargetHeight
+        let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + totalDelta) + verticalPadding
+        let newlyExpandedCard = desiredStates.first(where: { $0.expanded })?.card
 
         guard animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             for plan in plans {
@@ -804,6 +773,10 @@ final class MenuPanelViewController: NSViewController {
                 plan.complete()
             }
             notifyPreferredHeightChanged()
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            if let newlyExpandedCard {
+                scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: false)
+            }
             return
         }
 
@@ -825,6 +798,12 @@ final class MenuPanelViewController: NSViewController {
                     plan.complete()
                 }
                 self?.isAccordionAnimating = false
+                if let self {
+                    self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+                    if let newlyExpandedCard {
+                        self.scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: true)
+                    }
+                }
                 self?.reconcileAllHoverStates()
                 self?.updateBottomOverflowFade()
             }
@@ -850,15 +829,14 @@ final class MenuPanelViewController: NSViewController {
         finish: @escaping () -> Void
     ) {
         view.layoutSubtreeIfNeeded()
-        let steadyHeight = presetSteadyPanelHeight()
         let baseStackHeight = ceil(cardsStack.fittingSize.height)
-        let naturalTargetHeight = headerHeight + max(0, baseStackHeight + delta) + verticalPadding + 2
-        let targetPanelHeight = max(naturalTargetHeight, steadyHeight)
+        let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + delta) + verticalPadding
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             apply()
             finish()
             onPreferredHeightChanged?(targetPanelHeight)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
             if delta > 0.5 {
                 scrollCardIntoViewIfNeeded(card, animated: false)
             }
@@ -879,8 +857,11 @@ final class MenuPanelViewController: NSViewController {
             MainActor.assumeIsolated {
                 finish()
                 self?.isAccordionAnimating = false
-                if delta > 0.5 {
-                    self?.scrollCardIntoViewIfNeeded(card, animated: true)
+                if let self {
+                    self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+                    if delta > 0.5 {
+                        self.scrollCardIntoViewIfNeeded(card, animated: true)
+                    }
                 }
                 self?.reconcileAllHoverStates()
                 self?.updateBottomOverflowFade()

@@ -248,6 +248,18 @@ let specs: [(name: String, px: Int)] = [
     ("icon_512x512@2x.png", 1024)
 ]
 
+enum IconGenError: Error, CustomStringConvertible {
+    case renderFailed(String)
+    case iconutilFailed(Int32)
+
+    var description: String {
+        switch self {
+        case .renderFailed(let name): return "failed to render \(name)"
+        case .iconutilFailed(let code): return "iconutil exited with status \(code)"
+        }
+    }
+}
+
 do {
     let fm = FileManager.default
     try fm.createDirectory(at: iconsetURL, withIntermediateDirectories: true)
@@ -256,8 +268,7 @@ do {
     for spec in specs {
         guard let rep = drawIcon(pixelSize: spec.px),
               let png = rep.representation(using: .png, properties: [:]) else {
-            fputs("error: failed to render \(spec.name)\n", stderr)
-            exit(1)
+            throw IconGenError.renderFailed(spec.name)
         }
         try png.write(to: iconsetURL.appendingPathComponent(spec.name))
     }
@@ -270,11 +281,16 @@ do {
     try proc.run()
     proc.waitUntilExit()
     guard proc.terminationStatus == 0 else {
-        fputs("error: iconutil exited with status \(proc.terminationStatus)\n", stderr)
-        exit(proc.terminationStatus)
+        throw IconGenError.iconutilFailed(proc.terminationStatus)
     }
 
     print("Generated icon: \(outputURL.path)")
+} catch let err as IconGenError {
+    fputs("error: \(err.description)\n", stderr)
+    if case .iconutilFailed(let code) = err {
+        exit(code)
+    }
+    exit(1)
 } catch {
     fputs("error: \(error)\n", stderr)
     exit(1)

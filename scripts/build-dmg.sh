@@ -61,7 +61,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> Staging DMG contents..."
-cp -R "${APP_BUNDLE}" "${STAGE_DIR}/${APP_NAME}.app"
+ditto "${APP_BUNDLE}" "${STAGE_DIR}/${APP_NAME}.app"
 ln -s /Applications "${STAGE_DIR}/Applications"
 
 mkdir -p "${DIST_DIR}"

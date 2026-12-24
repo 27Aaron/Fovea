@@ -70,7 +70,7 @@ if [[ "${REGEN_ICON}" -eq 1 || ! -f "${ICON_FILE}" ]]; then
     swift "${ROOT_DIR}/scripts/generate-icon.swift" "${ICON_FILE}"
 fi
 
-BUILD_BASE="${SCRATCH_PATH:-/tmp/fovea-build-dist}"
+BUILD_BASE="${SCRATCH_PATH:-${ROOT_DIR}/.build/dist}"
 cd "${ROOT_DIR}"
 
 if [[ "${UNIVERSAL}" -eq 1 ]]; then

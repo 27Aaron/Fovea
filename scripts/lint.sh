@@ -570,7 +570,7 @@ if [[ "${RUN_FULL}" -eq 1 ]]; then
     if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer" ]]; then
         export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
     fi
-    BASE_SCRATCH="${SCRATCH_PATH:-/tmp/fovea-build-lint}"
+    BASE_SCRATCH="${SCRATCH_PATH:-${ROOT_DIR}/.build/lint}"
     cd "${ROOT_DIR}"
 
     echo "==> Running swift test (arm64)..."

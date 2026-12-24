@@ -64,6 +64,9 @@ STAGING="/Applications/.${APP_NAME}.app.staging.$$"
 BACKUP="/Applications/.${APP_NAME}.app.backup.$$"
 cleanup() {
     rm -rf "${STAGING}"
+    if [[ ! -e "${DEST}" && -e "${BACKUP}" ]]; then
+        mv "${BACKUP}" "${DEST}" || true
+    fi
 }
 trap cleanup EXIT
 
@@ -96,8 +99,12 @@ fi
 
 open "${DEST}"
 
-if codesign -dr - "${DEST}" 2>&1 | grep -Fq 'cdhash'; then
-    echo "==> Installed and launched ${DEST} (ad-hoc signature; run ./scripts/setup-signing.sh local-cert to preserve TCC)"
+if DR_OUT="$(codesign -dr - "${DEST}" 2>&1)"; then
+    if printf '%s' "${DR_OUT}" | grep -Fq 'cdhash'; then
+        echo "==> Installed and launched ${DEST} (ad-hoc signature; run ./scripts/setup-signing.sh local-cert to preserve TCC)"
+    else
+        echo "==> Installed and launched ${DEST} (stable signature; TCC permissions preserved)"
+    fi
 else
-    echo "==> Installed and launched ${DEST} (stable signature; TCC permissions preserved)"
+    echo "==> Installed and launched ${DEST} (unsigned or invalid signature)"
 fi

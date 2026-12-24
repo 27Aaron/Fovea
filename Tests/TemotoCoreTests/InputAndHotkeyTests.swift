@@ -90,26 +90,25 @@ final class InputAndHotkeyTests: XCTestCase {
     }
 
     func testDisplaySpatialTaggingHorizontalVerticalAndEdgeCases() {
+        // Pure horizontal row of 3 external displays.
         let horizontalEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
-            .init(displayID: 1, isBuiltin: true, bounds: CGRect(x: 0, y: 1440, width: 1512, height: 982)),
             .init(displayID: 2, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440)),
             .init(displayID: 3, isBuiltin: false, bounds: CGRect(x: 2560, y: 0, width: 2560, height: 1440)),
             .init(displayID: 4, isBuiltin: false, bounds: CGRect(x: 5120, y: 0, width: 2560, height: 1440))
         ]
         let horizontal = DisplaySpatialTagging.computeTags(for: horizontalEntries)
         let horizontalRanks = DisplaySpatialTagging.computeSortRanks(for: horizontalEntries)
-        XCTAssertNil(horizontal[1])
         XCTAssertEqual(horizontal[2], "左屏")
         XCTAssertEqual(horizontal[3], "中屏")
         XCTAssertEqual(horizontal[4], "右屏")
-        XCTAssertNil(horizontalRanks[1])
         XCTAssertEqual(horizontalRanks[2], 0)
         XCTAssertEqual(horizontalRanks[3], 1)
         XCTAssertEqual(horizontalRanks[4], 2)
 
+        // Two stacked displays (top external + bottom built-in).
         let verticalEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
-            .init(displayID: 10, isBuiltin: false, bounds: CGRect(x: 0, y: -1440, width: 2560, height: 1440)),
-            .init(displayID: 11, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440))
+            .init(displayID: 10, isBuiltin: false, bounds: CGRect(x: -416, y: -1440, width: 2560, height: 1440)),
+            .init(displayID: 11, isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117))
         ]
         let vertical = DisplaySpatialTagging.computeTags(for: verticalEntries)
         let verticalRanks = DisplaySpatialTagging.computeSortRanks(for: verticalEntries)
@@ -118,7 +117,51 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(verticalRanks[10], 0)
         XCTAssertEqual(verticalRanks[11], 1)
 
-        // Single external or mirrored overlapping bounds return no spatial tags or ranks.
+        // 2D inverted-T layout: two side-by-side externals above built-in display.
+        let invertedTEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
+            .init(displayID: 1, isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117)),
+            .init(displayID: 2, isBuiltin: false, bounds: CGRect(x: -1409, y: -1440, width: 3440, height: 1440)),
+            .init(displayID: 3, isBuiltin: false, bounds: CGRect(x: 2031, y: -1440, width: 1920, height: 1080))
+        ]
+        let invertedT = DisplaySpatialTagging.computeTags(for: invertedTEntries)
+        let invertedTRanks = DisplaySpatialTagging.computeSortRanks(for: invertedTEntries)
+        XCTAssertEqual(invertedT[2], "左上屏")
+        XCTAssertEqual(invertedT[3], "右上屏")
+        XCTAssertEqual(invertedT[1], "下屏")
+        XCTAssertEqual(invertedTRanks[2], 0)
+        XCTAssertEqual(invertedTRanks[3], 1)
+        XCTAssertEqual(invertedTRanks[1], 2)
+
+        // 2D L-shape: tall portrait display on left + two stacked landscape displays on right.
+        let lShapeEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
+            .init(displayID: 30, isBuiltin: false, bounds: CGRect(x: -1440, y: 0, width: 1440, height: 2560)),
+            .init(displayID: 31, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1280)),
+            .init(displayID: 32, isBuiltin: false, bounds: CGRect(x: 0, y: 1280, width: 2560, height: 1280))
+        ]
+        let lShape = DisplaySpatialTagging.computeTags(for: lShapeEntries)
+        XCTAssertEqual(lShape[30], "左屏")
+        XCTAssertEqual(lShape[31], "右上屏")
+        XCTAssertEqual(lShape[32], "右下屏")
+
+        // 2x2 grid.
+        let gridEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
+            .init(displayID: 40, isBuiltin: false, bounds: CGRect(x: 0, y: -1080, width: 1920, height: 1080)),
+            .init(displayID: 41, isBuiltin: false, bounds: CGRect(x: 1920, y: -1080, width: 1920, height: 1080)),
+            .init(displayID: 42, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 1920, height: 1080)),
+            .init(displayID: 43, isBuiltin: false, bounds: CGRect(x: 1920, y: 0, width: 1920, height: 1080))
+        ]
+        let grid = DisplaySpatialTagging.computeTags(for: gridEntries)
+        XCTAssertEqual(grid[40], "左上屏")
+        XCTAssertEqual(grid[41], "右上屏")
+        XCTAssertEqual(grid[42], "左下屏")
+        XCTAssertEqual(grid[43], "右下屏")
+
+        // Single physical display or mirrored overlapping bounds return no spatial tags or ranks.
+        let singleEntry: [DisplaySpatialTagging.DisplayBoundsEntry] = [
+            .init(displayID: 19, isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117))
+        ]
+        XCTAssertTrue(DisplaySpatialTagging.computeTags(for: singleEntry).isEmpty)
+
         let mirroredEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 20, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440)),
             .init(displayID: 21, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440))

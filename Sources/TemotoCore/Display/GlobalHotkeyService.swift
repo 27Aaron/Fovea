@@ -334,47 +334,26 @@ public enum DisplaySpatialTagging {
         }
     }
 
-    /// Computes intuitive spatial tags (left/center/right or top/center/bottom) when 2+ external displays have distinct bounds.
+    /// Computes intuitive 1D or 2D spatial tags (left/right, top/bottom, and corner combinations) across all physical displays with distinct bounds.
     public static func computeTags(for entries: [DisplayBoundsEntry]) -> [CGDirectDisplayID: String] {
-        guard let ordered = orderedExternalPeers(from: entries) else { return [:] }
-        var result: [CGDirectDisplayID: String] = [:]
-        for (index, item) in ordered.peers.enumerated() {
-            if ordered.isHorizontal {
-                if index == 0 {
-                    result[item.displayID] = "左屏"
-                } else if index == ordered.peers.count - 1 {
-                    result[item.displayID] = "右屏"
-                } else if ordered.peers.count == 3 && index == 1 {
-                    result[item.displayID] = "中屏"
-                }
-            } else {
-                if index == 0 {
-                    result[item.displayID] = "上屏"
-                } else if index == ordered.peers.count - 1 {
-                    result[item.displayID] = "下屏"
-                } else if ordered.peers.count == 3 && index == 1 {
-                    result[item.displayID] = "中屏"
-                }
-            }
-        }
-        return result
+        analyzeLayout(for: entries).tags
     }
 
-    /// Computes spatial display sort ranks (left-to-right or top-to-bottom) for ordering external display cards.
+    /// Computes reading-order spatial sort ranks (top-to-bottom, left-to-right) for ordering physical display cards.
     public static func computeSortRanks(for entries: [DisplayBoundsEntry]) -> [CGDirectDisplayID: Int] {
-        guard let ordered = orderedExternalPeers(from: entries) else { return [:] }
-        var ranks: [CGDirectDisplayID: Int] = [:]
-        for (index, item) in ordered.peers.enumerated() {
-            ranks[item.displayID] = index
-        }
-        return ranks
+        analyzeLayout(for: entries).ranks
     }
 
-    private static func orderedExternalPeers(
-        from entries: [DisplayBoundsEntry]
-    ) -> (peers: [DisplayBoundsEntry], isHorizontal: Bool)? {
-        let peers = entries.filter { !$0.isBuiltin && $0.bounds.width > 0 && $0.bounds.height > 0 }
-        guard peers.count >= 2 else { return nil }
+    private struct LayoutResult {
+        var tags: [CGDirectDisplayID: String] = [:]
+        var ranks: [CGDirectDisplayID: Int] = [:]
+    }
+
+    private static let bandOverlapThreshold: CGFloat = 0.15
+
+    private static func analyzeLayout(for entries: [DisplayBoundsEntry]) -> LayoutResult {
+        let peers = entries.filter { $0.bounds.width > 0 && $0.bounds.height > 0 }
+        guard peers.count >= 2 else { return LayoutResult() }
 
         let midXs = peers.map(\.bounds.midX)
         let midYs = peers.map(\.bounds.midY)
@@ -385,41 +364,177 @@ public enum DisplaySpatialTagging {
         let minYs = peers.map(\.bounds.minY)
         let effectiveXSpread = max(xSpread, (minXs.max() ?? 0) - (minXs.min() ?? 0))
         let effectiveYSpread = max(ySpread, (minYs.max() ?? 0) - (minYs.min() ?? 0))
-        guard effectiveXSpread > 1 || effectiveYSpread > 1 else { return nil }
+        guard effectiveXSpread > 1 || effectiveYSpread > 1 else { return LayoutResult() }
 
-        if xSpread >= ySpread && effectiveXSpread > 1 {
-            let ordered = peers.sorted { lhs, rhs in
-                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 {
-                    return lhs.bounds.midX < rhs.bounds.midX
+        let rows = partitionIntoRows(peers)
+        let cols = partitionIntoColumns(peers)
+
+        // Prefer row-first 2D grouping when displays span multiple vertical strata,
+        // except for a two-display corner stagger whose horizontal separation dominates.
+        if rows.count >= 2 && !(peers.count == 2 && cols.count == 2 && xSpread >= ySpread) {
+            var result = LayoutResult()
+            var nextRank = 0
+            for (rowIndex, rowItems) in rows.enumerated() {
+                let vLabel = axisLabel(index: rowIndex, count: rows.count, first: "上", middle: "中", last: "下")
+                let rowCols = partitionIntoColumns(rowItems)
+                for (colIndex, cellItems) in rowCols.enumerated() {
+                    let hLabel = rowCols.count >= 2
+                        ? axisLabel(index: colIndex, count: rowCols.count, first: "左", middle: "中", last: "右")
+                        : nil
+                    let tag = combineTag(horizontal: hLabel, vertical: vLabel)
+                    for item in cellItems {
+                        if let tag { result.tags[item.displayID] = tag }
+                        result.ranks[item.displayID] = nextRank
+                        nextRank += 1
+                    }
                 }
-                if abs(lhs.bounds.minX - rhs.bounds.minX) > 1 {
-                    return lhs.bounds.minX < rhs.bounds.minX
-                }
-                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 {
-                    return lhs.bounds.midY < rhs.bounds.midY
-                }
-                return lhs.displayID < rhs.displayID
             }
-            return (ordered, true)
+            return result
         }
 
-        if effectiveYSpread > 1 {
-            let ordered = peers.sorted { lhs, rhs in
-                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 {
-                    return lhs.bounds.midY < rhs.bounds.midY
+        if cols.count >= 2 {
+            var result = LayoutResult()
+            var nextRank = 0
+            for (colIndex, colItems) in cols.enumerated() {
+                let hLabel = axisLabel(index: colIndex, count: cols.count, first: "左", middle: "中", last: "右")
+                let colRows = partitionIntoRows(colItems)
+                for (rowIndex, cellItems) in colRows.enumerated() {
+                    let vLabel = colRows.count >= 2
+                        ? axisLabel(index: rowIndex, count: colRows.count, first: "上", middle: "中", last: "下")
+                        : nil
+                    let tag = combineTag(horizontal: hLabel, vertical: vLabel)
+                    for item in cellItems {
+                        if let tag { result.tags[item.displayID] = tag }
+                        result.ranks[item.displayID] = nextRank
+                        nextRank += 1
+                    }
                 }
-                if abs(lhs.bounds.minY - rhs.bounds.minY) > 1 {
-                    return lhs.bounds.minY < rhs.bounds.minY
-                }
-                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 {
-                    return lhs.bounds.midX < rhs.bounds.midX
-                }
-                return lhs.displayID < rhs.displayID
             }
-            return (ordered, false)
+            return result
         }
 
+        // Fallback for displays with substantial overlap on both axes but distinct centers.
+        let isHorizontal = xSpread >= ySpread && effectiveXSpread > 1
+        let ordered = peers.sorted { lhs, rhs in
+            if isHorizontal {
+                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 { return lhs.bounds.midX < rhs.bounds.midX }
+                if abs(lhs.bounds.minX - rhs.bounds.minX) > 1 { return lhs.bounds.minX < rhs.bounds.minX }
+                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 { return lhs.bounds.midY < rhs.bounds.midY }
+            } else {
+                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 { return lhs.bounds.midY < rhs.bounds.midY }
+                if abs(lhs.bounds.minY - rhs.bounds.minY) > 1 { return lhs.bounds.minY < rhs.bounds.minY }
+                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 { return lhs.bounds.midX < rhs.bounds.midX }
+            }
+            return lhs.displayID < rhs.displayID
+        }
+
+        var result = LayoutResult()
+        for (index, item) in ordered.enumerated() {
+            let label = isHorizontal
+                ? axisLabel(index: index, count: ordered.count, first: "左", middle: "中", last: "右")
+                : axisLabel(index: index, count: ordered.count, first: "上", middle: "中", last: "下")
+            if let label {
+                result.tags[item.displayID] = "\(label)屏"
+            }
+            result.ranks[item.displayID] = index
+        }
+        return result
+    }
+
+    private static func partitionIntoRows(_ items: [DisplayBoundsEntry]) -> [[DisplayBoundsEntry]] {
+        partitionIntoBands(
+            items,
+            minValue: \.minY,
+            maxValue: \.maxY,
+            midValue: \.midY,
+            spanValue: \.height,
+            secondaryMidValue: \.midX
+        )
+    }
+
+    private static func partitionIntoColumns(_ items: [DisplayBoundsEntry]) -> [[DisplayBoundsEntry]] {
+        partitionIntoBands(
+            items,
+            minValue: \.minX,
+            maxValue: \.maxX,
+            midValue: \.midX,
+            spanValue: \.width,
+            secondaryMidValue: \.midY
+        )
+    }
+
+    private static func partitionIntoBands(
+        _ items: [DisplayBoundsEntry],
+        minValue: (CGRect) -> CGFloat,
+        maxValue: (CGRect) -> CGFloat,
+        midValue: (CGRect) -> CGFloat,
+        spanValue: (CGRect) -> CGFloat,
+        secondaryMidValue: (CGRect) -> CGFloat
+    ) -> [[DisplayBoundsEntry]] {
+        let sorted = items.sorted { lhs, rhs in
+            let lMin = minValue(lhs.bounds)
+            let rMin = minValue(rhs.bounds)
+            if abs(lMin - rMin) > 1 { return lMin < rMin }
+            let lMid = midValue(lhs.bounds)
+            let rMid = midValue(rhs.bounds)
+            if abs(lMid - rMid) > 1 { return lMid < rMid }
+            let lSec = secondaryMidValue(lhs.bounds)
+            let rSec = secondaryMidValue(rhs.bounds)
+            if abs(lSec - rSec) > 1 { return lSec < rSec }
+            return lhs.displayID < rhs.displayID
+        }
+
+        var bands: [(minCoord: CGFloat, maxCoord: CGFloat, items: [DisplayBoundsEntry])] = []
+        for item in sorted {
+            let itemMin = minValue(item.bounds)
+            let itemMax = maxValue(item.bounds)
+            let itemSpan = max(1, spanValue(item.bounds))
+            if var last = bands.last {
+                let bandSpan = max(1, last.maxCoord - last.minCoord)
+                let overlap = min(last.maxCoord, itemMax) - max(last.minCoord, itemMin)
+                let minSpan = min(bandSpan, itemSpan)
+                if overlap > minSpan * bandOverlapThreshold {
+                    last.minCoord = min(last.minCoord, itemMin)
+                    last.maxCoord = max(last.maxCoord, itemMax)
+                    last.items.append(item)
+                    bands[bands.count - 1] = last
+                    continue
+                }
+            }
+            bands.append((itemMin, itemMax, [item]))
+        }
+
+        return bands.map { band in
+            band.items.sorted { lhs, rhs in
+                let lSec = secondaryMidValue(lhs.bounds)
+                let rSec = secondaryMidValue(rhs.bounds)
+                if abs(lSec - rSec) > 1 { return lSec < rSec }
+                return lhs.displayID < rhs.displayID
+            }
+        }
+    }
+
+    private static func axisLabel(index: Int, count: Int, first: String, middle: String, last: String) -> String? {
+        guard count >= 2 else { return nil }
+        if index == 0 { return first }
+        if index == count - 1 { return last }
+        if count == 3 && index == 1 { return middle }
         return nil
+    }
+
+    private static func combineTag(horizontal: String?, vertical: String?) -> String? {
+        switch (horizontal, vertical) {
+        case (let h?, nil):
+            return "\(h)屏"
+        case (nil, let v?):
+            return "\(v)屏"
+        case (let h?, let v?):
+            if h == "中" && v == "中" { return "中屏" }
+            if h == "中" { return "\(v)中屏" }
+            return "\(h)\(v)屏"
+        case (nil, nil):
+            return nil
+        }
     }
 }
 

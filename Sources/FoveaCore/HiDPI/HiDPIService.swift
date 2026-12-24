@@ -15,6 +15,7 @@ public final class HiDPIService {
     // Serializes privileged AppleScript prompts off the main thread.
     private static let scriptQueue = DispatchQueue(label: "com.fovea.app.privileged-command")
     private static var screenParametersObserver: NSObjectProtocol?
+    private var isSoftReconnectInFlight = false
 
     public init(
         overridesRoot: String = HiDPIOverrideCommand.defaultOverridesRoot,
@@ -322,7 +323,6 @@ public final class HiDPIService {
 
             let probeStatus = IOServiceRequestProbe(service, 0)
             FoveaLog.hidpi.info("IOServiceRequestProbe(vendor=\(vendor, privacy: .public), product=\(product, privacy: .public)) -> \(probeStatus, privacy: .public)")
-            break
         }
     }
 
@@ -339,6 +339,10 @@ public final class HiDPIService {
     /// Toggles `SLSConfigureDisplayEnabled` to re-enumerate modes; refuses built-in or single-display setups.
     @discardableResult
     public func softReconnect(displayID: CGDirectDisplayID) async -> Bool {
+        guard !isSoftReconnectInFlight else {
+            FoveaLog.hidpi.notice("Skipping concurrent soft-reconnect for display \(displayID, privacy: .public)")
+            return false
+        }
         guard displayID != kCGNullDirectDisplay,
               !CGHelpers.isBuiltin(displayID) else {
             return false
@@ -348,6 +352,9 @@ public final class HiDPIService {
             FoveaLog.hidpi.notice("Skipping soft-reconnect for display \(displayID, privacy: .public): only active display")
             return false
         }
+
+        isSoftReconnectInFlight = true
+        defer { isSoftReconnectInFlight = false }
 
         let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
         defer {
@@ -369,6 +376,15 @@ public final class HiDPIService {
 
         try? await Task.sleep(nanoseconds: 450_000_000)
 
+        // Pre-arm the reconfiguration waiter before enabling so the CoreGraphics notification is not missed.
+        let reconfigWaitTask = Task {
+            await DisplayReconfigWaiter.shared.next(
+                for: displayID,
+                matching: [.enabledFlag, .addFlag, .setModeFlag],
+                timeout: 2.0
+            )
+        }
+
         var reenabled = await Self.configureDisplayEnabled(displayID, enabled: true)
         if !reenabled {
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -376,13 +392,10 @@ public final class HiDPIService {
         }
 
         if reenabled {
-            _ = await DisplayReconfigWaiter.shared.next(
-                for: displayID,
-                matching: [.enabledFlag, .addFlag, .setModeFlag],
-                timeout: 2.0
-            )
+            _ = await reconfigWaitTask.value
             FoveaLog.hidpi.info("Soft-reconnect completed for display \(displayID, privacy: .public)")
         } else {
+            reconfigWaitTask.cancel()
             FoveaLog.hidpi.error("Soft-reconnect re-enable failed for display \(displayID, privacy: .public)")
         }
         return reenabled

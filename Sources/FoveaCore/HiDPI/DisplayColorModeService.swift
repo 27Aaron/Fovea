@@ -11,6 +11,7 @@ public final class DisplayColorModeService {
     private var applyingUUIDs: Set<String> = []
     private var pendingRestoreDeadlines: [UInt64] = []
     private var scheduledRestoreTask: Task<Void, Never>?
+    private var isExecutingRestorePass = false
     private var scheduledDisplaysProvider: (@MainActor () -> [DisplayInfo])?
 
     public convenience init() {
@@ -151,7 +152,13 @@ public final class DisplayColorModeService {
             isProtectionEnabled(for: $0) && hasSavedColorMode(for: $0)
         }
         guard !eligible.isEmpty else { return }
-        scheduleProtectedRestore(using: { displays }, delays: [delay])
+        scheduleProtectedRestore(
+            using: {
+                let live = DisplayManager.shared.displays
+                return live.isEmpty ? displays : live
+            },
+            delays: [delay]
+        )
     }
 
     /// Schedules multi-pass protected restore using live displays; merges deadlines so shorter schedules preserve later passes.
@@ -170,6 +177,11 @@ public final class DisplayColorModeService {
         )
         scheduledDisplaysProvider = displaysProvider
 
+        // Never cancel an active restore pass; the loop picks up newly merged deadlines after settling.
+        if isExecutingRestorePass && scheduledRestoreTask != nil {
+            return
+        }
+
         scheduledRestoreTask?.cancel()
         scheduledRestoreTask = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled {
@@ -185,6 +197,7 @@ public final class DisplayColorModeService {
                 guard !Task.isCancelled else { return }
                 self.pendingRestoreDeadlines.removeAll { $0 <= nextDeadline }
 
+                self.isExecutingRestorePass = true
                 let liveDisplays = self.scheduledDisplaysProvider?() ?? []
                 for display in liveDisplays where !Task.isCancelled {
                     guard self.isProtectionEnabled(for: display),
@@ -193,6 +206,11 @@ public final class DisplayColorModeService {
                     }
                     _ = await self.restoreProtectedModeIfNeeded(for: display)
                 }
+                self.isExecutingRestorePass = false
+            }
+            if let self, !Task.isCancelled, self.pendingRestoreDeadlines.isEmpty {
+                self.scheduledDisplaysProvider = nil
+                self.scheduledRestoreTask = nil
             }
         }
     }

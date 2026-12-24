@@ -102,12 +102,15 @@ internal final class DisplayReconfigWaiter: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    private let registrationLock = NSLock()
     private var registered = false
     private var waiters: [UUID: PendingWaiter] = [:]
 
     private init() {}
 
-    private func ensureRegisteredLocked() {
+    private func ensureRegistered() {
+        registrationLock.lock()
+        defer { registrationLock.unlock() }
         guard !registered else { return }
         let pointer = Unmanaged.passUnretained(self).toOpaque()
         if CGDisplayRegisterReconfigurationCallback(foveaHiDPIReconfigCallback, pointer) == .success {
@@ -121,14 +124,14 @@ internal final class DisplayReconfigWaiter: @unchecked Sendable {
         matching flags: CGDisplayChangeSummaryFlags,
         timeout: TimeInterval
     ) async -> Bool {
-        await withCheckedContinuation { continuation in
+        ensureRegistered()
+        return await withCheckedContinuation { continuation in
             let waiter = PendingWaiter(
                 displayID: displayID,
                 matchingFlags: flags,
                 continuation: continuation
             )
             lock.withLock {
-                ensureRegisteredLocked()
                 waiters[waiter.id] = waiter
             }
 

@@ -652,6 +652,7 @@ public final class GlobalHotkeyService {
         unregisterAll()
         guard !currentBindings.isEmpty else { return }
         installHandlerIfNeeded()
+        guard eventHandlerRef != nil else { return }
 
         for action in InputHotkeyAction.allCases {
             guard let binding = currentBindings[action], binding.isValid else { continue }

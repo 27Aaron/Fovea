@@ -94,7 +94,9 @@ public final class ResolutionService: @unchecked Sendable {
     private var sleepSnapshots: [String: DisplayModeSnapshot] = [:]
 
     @MainActor
-    private var scheduledRefreshTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
+    private var scheduledRefreshTasks: [CGDirectDisplayID: (token: UUID, task: Task<Void, Never>)] = [:]
+    @MainActor
+    private var refreshGenerationByDisplay: [CGDirectDisplayID: UInt64] = [:]
 
     private init() {}
 
@@ -158,7 +160,7 @@ public final class ResolutionService: @unchecked Sendable {
 
         for record in cgsRecords {
             if (record.flags & Self.cgsUnusableDesktopFlag) != 0 { continue }
-            guard record.density >= 1.5 else { continue }
+            guard record.density.isFinite, record.density >= 1.5, record.density <= 8.0 else { continue }
             guard !seenIDs.contains(record.id) else { continue }
             guard record.width > 0, record.height > 0 else { continue }
 
@@ -320,6 +322,8 @@ public final class ResolutionService: @unchecked Sendable {
         let displayID = display.displayID
         let vendor = display.vendorID
         let product = display.productID
+        let generation = (refreshGenerationByDisplay[displayID] ?? 0) &+ 1
+        refreshGenerationByDisplay[displayID] = generation
 
         let result = await Task.detached(priority: .userInitiated) { [weak self] () -> (native: (Int, Int), modes: [DisplayMode], current: DisplayMode?) in
             guard let self else { return ((0, 0), [], nil) }
@@ -328,6 +332,8 @@ public final class ResolutionService: @unchecked Sendable {
             let current = self.currentMode(for: displayID)
             return (native, modes, current)
         }.value
+
+        guard refreshGenerationByDisplay[displayID] == generation else { return }
 
         let isMirrorActive = MirroredModeService.shared.isActive(for: displayID)
         let mirrorStop = isMirrorActive ? MirroredModeService.shared.stopMode(for: displayID) : nil
@@ -350,8 +356,9 @@ public final class ResolutionService: @unchecked Sendable {
     @MainActor
     public func scheduleRefreshModes(for display: DisplayInfo, delayNanoseconds: UInt64 = 500_000_000) {
         let displayID = display.displayID
-        scheduledRefreshTasks[displayID]?.cancel()
-        scheduledRefreshTasks[displayID] = Task { @MainActor [weak self, weak display] in
+        scheduledRefreshTasks[displayID]?.task.cancel()
+        let token = UUID()
+        let task = Task { @MainActor [weak self, weak display] in
             do {
                 try await Task.sleep(nanoseconds: delayNanoseconds)
             } catch {
@@ -359,8 +366,11 @@ public final class ResolutionService: @unchecked Sendable {
             }
             guard let self, let display, !Task.isCancelled else { return }
             await self.refreshModes(for: display)
-            self.scheduledRefreshTasks.removeValue(forKey: displayID)
+            if self.scheduledRefreshTasks[displayID]?.token == token {
+                self.scheduledRefreshTasks.removeValue(forKey: displayID)
+            }
         }
+        scheduledRefreshTasks[displayID] = (token: token, task: task)
     }
 
     @MainActor

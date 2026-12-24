@@ -12,36 +12,36 @@ enum TemotoSpace {
 
 enum TemotoGestalt {
     static let atomicGap: CGFloat = TemotoSpace.x1
-    static let siblingGap: CGFloat = TemotoSpace.x2
-    static let groupGap: CGFloat = TemotoSpace.x3
-    static let cardGap: CGFloat = TemotoSpace.x3
+    static let siblingGap: CGFloat = 6
+    static let groupGap: CGFloat = 10
+    static let cardGap: CGFloat = TemotoSpace.x2
     static let sectionGap: CGFloat = TemotoSpace.x4
 
-    static let panelWidth: CGFloat = 356
-    static let panelPadding: CGFloat = TemotoSpace.x3
+    static let panelWidth: CGFloat = 336
+    static let panelPadding: CGFloat = 10
     static let panelRadius: CGFloat = TemotoSpace.x4
-    static let cardPadding: CGFloat = TemotoSpace.x3
-    static let cardRadius: CGFloat = 14
+    static let cardPadding: CGFloat = 10
+    static let cardRadius: CGFloat = 13
     static let subSurfacePadding: CGFloat = TemotoSpace.x2
     static let subSurfaceRadius: CGFloat = TemotoSpace.x2
     static let controlRadius: CGFloat = TemotoSpace.x2
     static let badgeRadius: CGFloat = 5
     static let windowPadding: CGFloat = TemotoSpace.x5
 
-    static let headerHeight: CGFloat = 48
+    static let headerHeight: CGFloat = 42
     static let sliderHeight: CGFloat = 28
     static let sliderRadius: CGFloat = 14
     static let controlHeight: CGFloat = 28
-    static let actionButtonHeight: CGFloat = 32
-    static let iconButtonSize: CGFloat = 28
-    static let formLabelWidth: CGFloat = 40
-    static let trailingBadgeWidth: CGFloat = 40
+    static let actionButtonHeight: CGFloat = 30
+    static let iconButtonSize: CGFloat = 26
+    static let formLabelWidth: CGFloat = 38
+    static let trailingBadgeWidth: CGFloat = 38
 }
 
 enum TemotoTypography {
     static let panelTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
     static let cardTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
-    static let cardSubtitle = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+    static let cardSubtitle = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     static let formLabel = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     static let control = NSFont.systemFont(ofSize: 12, weight: .medium)
     static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
@@ -70,6 +70,13 @@ enum TemotoColor {
             : NSColor.black.withAlphaComponent(0.55)
     }
 
+    static let subtleIcon = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor.white.withAlphaComponent(0.70)
+            : NSColor.black.withAlphaComponent(0.56)
+    }
+
     static let statusWarning = NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return isDark
@@ -81,8 +88,8 @@ enum TemotoColor {
 enum TemotoMotion {
     static let hoverSwitchDwell: TimeInterval = 0.24
     static let postSwitchCooldown: CFTimeInterval = 0.38
-    static let cardExpandDuration: CFTimeInterval = 0.28
-    static let colorModeExpandDuration: CFTimeInterval = 0.24
+    static let cardExpandDuration: CFTimeInterval = 0.22
+    static let colorModeExpandDuration: CFTimeInterval = 0.20
     static let hoverHighlightDuration: CFTimeInterval = 0.18
 
     static var silkyDeceleration: CAMediaTimingFunction {

@@ -25,41 +25,41 @@ final class MenuPanelViewController: NSViewController {
         symbolName: "number.square",
         accessibilityLabel: "识别所有屏幕",
         tooltip: "在每块屏幕中央短暂显示编号与参数",
-        pointSize: 12.5,
+        pointSize: 12,
         weight: .medium,
-        dimension: 26
+        dimension: 24
     )
     private let alignButton = TemotoIconButton(
         symbolName: "align.vertical.center",
         accessibilityLabel: "屏幕对齐校准",
         tooltip: "屏幕对齐校准",
-        pointSize: 12.5,
+        pointSize: 12,
         weight: .medium,
-        dimension: 26
+        dimension: 24
     )
     private let refreshButton = TemotoIconButton(
         symbolName: "arrow.clockwise",
         accessibilityLabel: "刷新显示器",
         tooltip: "重新扫描显示器与状态",
-        pointSize: 12.5,
+        pointSize: 12,
         weight: .medium,
-        dimension: 26
+        dimension: 24
     )
     private let settingsButton = TemotoIconButton(
         symbolName: "gearshape",
         accessibilityLabel: "偏好设置",
         tooltip: "偏好设置…",
-        pointSize: 12.5,
+        pointSize: 12,
         weight: .medium,
-        dimension: 26
+        dimension: 24
     )
     private let quitButton = TemotoIconButton(
         symbolName: "rectangle.portrait.and.arrow.right",
         accessibilityLabel: "退出 Temoto",
         tooltip: "退出 Temoto",
-        pointSize: 12,
+        pointSize: 11.5,
         weight: .medium,
-        dimension: 26
+        dimension: 24
     )
 
     private let scrollView = TemotoOverlayScrollView()
@@ -82,6 +82,7 @@ final class MenuPanelViewController: NSViewController {
     private var lastSwitchTimestamp: CFTimeInterval = 0
     private var isAnySliderDragging = false
     private var isPanelSuppressingDismiss = false
+    private var isAccordionAnimating = false
     private var suppressObserverToken: NSObjectProtocol?
 
     private let headerHeight: CGFloat = TemotoGestalt.headerHeight
@@ -423,7 +424,7 @@ final class MenuPanelViewController: NSViewController {
 
             rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            rightStack.heightAnchor.constraint(equalToConstant: 26),
+            rightStack.heightAnchor.constraint(equalToConstant: 24),
 
             topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: TemotoGestalt.panelPadding),
             topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
@@ -742,8 +743,6 @@ final class MenuPanelViewController: NSViewController {
             lastSwitchTimestamp = CACurrentMediaTime()
         }
 
-        newCard.setHovered(false, animated: false)
-
         var transitions: [(card: DisplayCardView, expanded: Bool, collapseNested: Bool)] = []
         if let previousUUID,
            previousUUID != newUUID,
@@ -797,6 +796,9 @@ final class MenuPanelViewController: NSViewController {
             return
         }
 
+        isAccordionAnimating = true
+        bottomFadeView.isHidden = true
+        resetInteractiveStates()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = TemotoMotion.cardExpandDuration
             ctx.timingFunction = TemotoMotion.silkyDeceleration
@@ -811,9 +813,22 @@ final class MenuPanelViewController: NSViewController {
                 for plan in plans {
                     plan.complete()
                 }
+                self?.isAccordionAnimating = false
+                self?.reconcileAllHoverStates()
                 self?.updateBottomOverflowFade()
             }
         })
+    }
+
+    private func reconcileAllHoverStates() {
+        identifyButton.reconcileHoverWithPointer()
+        alignButton.reconcileHoverWithPointer()
+        refreshButton.reconcileHoverWithPointer()
+        settingsButton.reconcileHoverWithPointer()
+        quitButton.reconcileHoverWithPointer()
+        for card in cardsByUUID.values {
+            card.reconcileHoverStates()
+        }
     }
 
     private func coordinateNestedCardAnimation(
@@ -837,6 +852,8 @@ final class MenuPanelViewController: NSViewController {
             return
         }
 
+        isAccordionAnimating = true
+        bottomFadeView.isHidden = true
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = duration
             ctx.timingFunction = TemotoMotion.silkyDeceleration
@@ -847,6 +864,7 @@ final class MenuPanelViewController: NSViewController {
         }, completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
                 finish()
+                self?.isAccordionAnimating = false
                 self?.updateBottomOverflowFade()
             }
         })
@@ -867,7 +885,7 @@ final class MenuPanelViewController: NSViewController {
     }
 
     private func updateBottomOverflowFade() {
-        guard !scrollView.isHidden else {
+        guard !scrollView.isHidden, !isAccordionAnimating else {
             bottomFadeView.isHidden = true
             return
         }

@@ -25,7 +25,7 @@ final class ColorModeSectionView: NSView {
 
     private let outerStack = NSStackView()
     private let headerControl = ColorModeDisclosureHeaderView()
-    private let bodyClipView = NSView()
+    private let bodyClipView = FlippedStackContainerView()
     private var bodyHeightConstraint: NSLayoutConstraint!
     private let bodyContainer = ColorModeBodyContainerView()
     private let bodyStack = NSStackView()
@@ -88,7 +88,7 @@ final class ColorModeSectionView: NSView {
         bodyHeightConstraint.isActive = true
 
         bodyContainer.translatesAutoresizingMaskIntoConstraints = false
-        bodyContainer.alphaValue = 0
+        bodyContainer.isHidden = true
         bodyClipView.addSubview(bodyContainer)
 
         bodyStack.orientation = .vertical
@@ -323,7 +323,7 @@ final class ColorModeSectionView: NSView {
             headerControl.isHidden = true
             bodyClipView.isHidden = true
             bodyHeightConstraint.constant = 0
-            bodyContainer.alphaValue = 0
+            bodyContainer.isHidden = true
             isExpanded = false
             inlineDitheringContainer.isHidden = false
             inlineDitheringSwitch.state = (dithering == true) ? .on : .off
@@ -398,10 +398,10 @@ final class ColorModeSectionView: NSView {
             if !isAnimatingExpansion {
                 if isExpanded {
                     bodyHeightConstraint.constant = measuredBodyHeight()
-                    bodyContainer.alphaValue = 1.0
+                    bodyContainer.isHidden = false
                 } else {
                     bodyHeightConstraint.constant = 0
-                    bodyContainer.alphaValue = 0.0
+                    bodyContainer.isHidden = true
                 }
             }
         } else {
@@ -410,7 +410,7 @@ final class ColorModeSectionView: NSView {
             headerControl.isHidden = true
             bodyClipView.isHidden = true
             bodyHeightConstraint.constant = 0
-            bodyContainer.alphaValue = 0
+            bodyContainer.isHidden = true
             isExpanded = false
             inlineDitheringContainer.isHidden = true
             lastRenderedSnapshot = nil
@@ -418,6 +418,22 @@ final class ColorModeSectionView: NSView {
 
         if !isAnimatingExpansion && layoutSignature() != oldSignature {
             onLayoutHeightChanged?()
+        }
+    }
+
+    func resetInteractionStates() {
+        headerControl.resetInteractionState()
+        protectionResetButton.resetInteractionState()
+        for case let row as ColorModeOptionRowView in modesStack.arrangedSubviews {
+            row.resetInteractionState()
+        }
+    }
+
+    func reconcileHoverStates() {
+        headerControl.reconcileHoverWithPointer()
+        protectionResetButton.reconcileHoverWithPointer()
+        for case let row as ColorModeOptionRowView in modesStack.arrangedSubviews {
+            row.reconcileHoverWithPointer()
         }
     }
 
@@ -430,7 +446,7 @@ final class ColorModeSectionView: NSView {
             let stateChanged = (isExpanded != shouldExpand) || abs(bodyHeightConstraint.constant - targetHeight) > 0.5
             isExpanded = shouldExpand
             bodyHeightConstraint.constant = targetHeight
-            bodyContainer.alphaValue = shouldExpand ? 1.0 : 0.0
+            bodyContainer.isHidden = !shouldExpand
             headerControl.setExpanded(shouldExpand, animated: false)
             if stateChanged {
                 onLayoutHeightChanged?()
@@ -444,7 +460,7 @@ final class ColorModeSectionView: NSView {
             isAnimatingExpansion = false
             isExpanded = false
             bodyHeightConstraint.constant = 0
-            bodyContainer.alphaValue = 0
+            bodyContainer.isHidden = true
             return
         }
 
@@ -457,8 +473,10 @@ final class ColorModeSectionView: NSView {
             guard let self, self.expansionAnimationToken == token else { return }
             self.isExpanded = expanded
             self.isAnimatingExpansion = true
+            if expanded || self.bodyHeightConstraint.constant > 0.5 {
+                self.bodyContainer.isHidden = false
+            }
             self.bodyHeightConstraint.animator().constant = targetHeight
-            self.bodyContainer.animator().alphaValue = expanded ? 1.0 : 0.0
             self.headerControl.setExpanded(expanded, animated: true)
         }
         let finishAnimations: () -> Void = { [weak self] in
@@ -466,9 +484,12 @@ final class ColorModeSectionView: NSView {
             self.isAnimatingExpansion = false
             if self.isExpanded {
                 self.bodyHeightConstraint.constant = self.measuredBodyHeight()
+                self.bodyContainer.isHidden = false
             } else {
                 self.bodyHeightConstraint.constant = 0
+                self.bodyContainer.isHidden = true
             }
+            self.reconcileHoverStates()
         }
 
         if let coordinator = onExpansionAnimationRequested {
@@ -585,7 +606,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             .withSymbolConfiguration(cfg)
         paletteImg?.isTemplate = true
         iconView.image = paletteImg
-        iconView.contentTintColor = .secondaryLabelColor
+        iconView.contentTintColor = TemotoColor.subtleIcon
         iconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             iconView.widthAnchor.constraint(equalToConstant: 15),
@@ -625,7 +646,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         chevronView.frame = NSRect(x: 0, y: 0, width: 12, height: 12)
         chevronView.imageScaling = .scaleProportionallyDown
         chevronView.image = chevronImg
-        chevronView.contentTintColor = .secondaryLabelColor
+        chevronView.contentTintColor = TemotoColor.subtleIcon
         chevronContainer.addSubview(chevronView)
         setExpanded(false, animated: false)
 
@@ -694,6 +715,35 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         }
     }
 
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateBackground()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = temotoIsPointerInsideVisibleRect
+        if isHovered != shouldHover || (!shouldHover && isPressed) {
+            isHovered = shouldHover
+            if !shouldHover {
+                isPressed = false
+            }
+            updateBackground()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef { removeTrackingArea(existing) }
@@ -705,9 +755,13 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if isHovered && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateBackground()
     }
@@ -953,6 +1007,35 @@ private final class ColorModeOptionRowView: NSControl {
         updateAppearance()
     }
 
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = isSelectableMode && !isSelectedMode && temotoIsPointerInsideVisibleRect
+        if isHovered != shouldHover || (!shouldHover && isPressed) {
+            isHovered = shouldHover
+            if !shouldHover {
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef { removeTrackingArea(existing) }
@@ -964,10 +1047,13 @@ private final class ColorModeOptionRowView: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if isHovered && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        guard isSelectableMode && !isSelectedMode else { return }
+        guard isSelectableMode && !isSelectedMode && temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateAppearance()
     }
@@ -1064,6 +1150,35 @@ private final class ColorModeMiniResetButton: NSControl {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = temotoIsPointerInsideVisibleRect
+        if isHovered != shouldHover || (!shouldHover && isPressed) {
+            isHovered = shouldHover
+            if !shouldHover {
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef { removeTrackingArea(existing) }
@@ -1075,9 +1190,13 @@ private final class ColorModeMiniResetButton: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if isHovered && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateAppearance()
     }

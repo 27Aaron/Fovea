@@ -6,6 +6,19 @@ extension NSView {
     var temotoIsDarkAppearance: Bool {
         effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
+
+    func temotoContainsEventLocation(_ event: NSEvent) -> Bool {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+        let localPoint = convert(event.locationInWindow, from: nil)
+        return visibleRect.contains(localPoint)
+    }
+
+    var temotoIsPointerInsideVisibleRect: Bool {
+        guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor else { return false }
+        let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+        let localPoint = convert(windowPoint, from: nil)
+        return visibleRect.contains(localPoint)
+    }
 }
 
 @MainActor
@@ -256,9 +269,11 @@ final class TemotoCardContainerView: NSView {
         }
     }
 
+    private var isSuppressingAppearanceUpdates = false
+
     var isHoveredHighlight: Bool = false {
         didSet {
-            if oldValue != isHoveredHighlight {
+            if !isSuppressingAppearanceUpdates && oldValue != isHoveredHighlight {
                 updateAppearanceColors(animated: true)
             }
         }
@@ -266,7 +281,7 @@ final class TemotoCardContainerView: NSView {
 
     var isActiveExpanded: Bool = false {
         didSet {
-            if oldValue != isActiveExpanded {
+            if !isSuppressingAppearanceUpdates && oldValue != isActiveExpanded {
                 updateAppearanceColors(animated: true)
             }
         }
@@ -274,18 +289,28 @@ final class TemotoCardContainerView: NSView {
 
     func setHoveredHighlight(_ hovered: Bool, animated: Bool) {
         guard isHoveredHighlight != hovered else { return }
+        isSuppressingAppearanceUpdates = true
         isHoveredHighlight = hovered
-        if !animated {
-            updateAppearanceColors(animated: false)
-        }
+        isSuppressingAppearanceUpdates = false
+        updateAppearanceColors(animated: animated)
     }
 
     func setActiveExpanded(_ active: Bool, animated: Bool) {
         guard isActiveExpanded != active else { return }
+        isSuppressingAppearanceUpdates = true
         isActiveExpanded = active
-        if !animated {
-            updateAppearanceColors(animated: false)
-        }
+        isSuppressingAppearanceUpdates = false
+        updateAppearanceColors(animated: animated)
+    }
+
+    /// Atomically updates both hover and expanded states in a single transition to prevent a 1-frame dark blink.
+    func transitionState(hovered: Bool, activeExpanded: Bool, animated: Bool) {
+        guard isHoveredHighlight != hovered || isActiveExpanded != activeExpanded else { return }
+        isSuppressingAppearanceUpdates = true
+        isHoveredHighlight = hovered
+        isActiveExpanded = activeExpanded
+        isSuppressingAppearanceUpdates = false
+        updateAppearanceColors(animated: animated)
     }
 
     override init(frame frameRect: NSRect) {
@@ -303,6 +328,7 @@ final class TemotoCardContainerView: NSView {
         layer?.cornerRadius = cornerRadius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.5
+        layer?.masksToBounds = true
         updateAppearanceColors(animated: false)
     }
 
@@ -474,7 +500,7 @@ final class TemotoBadgeView: NSView {
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        let hPad: CGFloat = (isPill && fixedHeight == nil) ? 7 : 5
+        let hPad: CGFloat = fixedHeight != nil ? 4 : (isPill ? 7 : 5)
         let vPad: CGFloat = isCompact ? 2 : 3
         addSubview(label)
         var constraints: [NSLayoutConstraint] = [
@@ -675,6 +701,17 @@ final class TemotoIconButton: NSControl {
         }
     }
 
+    func reconcileHoverWithPointer() {
+        let shouldHover = isEnabled && temotoIsPointerInsideVisibleRect
+        if isHovered != shouldHover || (!shouldHover && isPressed) {
+            isHovered = shouldHover
+            if !shouldHover {
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         resetInteractionState()
@@ -698,10 +735,13 @@ final class TemotoIconButton: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if isHovered && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        guard isEnabled else { return }
+        guard isEnabled, temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateAppearance()
     }
@@ -893,6 +933,35 @@ final class TemotoActionPillButton: NSControl {
         return NSSize(width: max(56, contentW + TemotoSpace.x3 * 2), height: buttonHeight)
     }
 
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = isEnabled && temotoIsPointerInsideVisibleRect
+        if isHovered != shouldHover || (!shouldHover && isPressed) {
+            isHovered = shouldHover
+            if !shouldHover {
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef {
@@ -906,9 +975,13 @@ final class TemotoActionPillButton: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if isHovered && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard isEnabled, temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateAppearance()
     }
@@ -972,7 +1045,7 @@ final class TemotoActionPillButton: NSControl {
                         : (isDark ? 0.09 : 0.075)
                 ).cgColor
                 self.titleLabel.textColor = .labelColor
-                self.iconView.contentTintColor = .secondaryLabelColor
+                self.iconView.contentTintColor = TemotoColor.subtleIcon
             }
         }
     }
@@ -1076,7 +1149,7 @@ final class TemotoPopUpButton: NSControl {
 
     override var intrinsicContentSize: NSSize {
         let textW = ceil(titleLabel.intrinsicContentSize.width)
-        let width = max(56, textW + TemotoSpace.x3 + TemotoSpace.x2 + 12 + TemotoSpace.x2)
+        let width = max(52, textW + 9 + 5 + 12 + 7)
         return NSSize(width: width, height: TemotoGestalt.controlHeight)
     }
 
@@ -1101,7 +1174,7 @@ final class TemotoPopUpButton: NSControl {
             .withSymbolConfiguration(chevronCfg)
         chevronImg?.isTemplate = true
         chevronView.image = chevronImg
-        chevronView.contentTintColor = .secondaryLabelColor
+        chevronView.contentTintColor = TemotoColor.subtleIcon
         chevronView.translatesAutoresizingMaskIntoConstraints = false
         chevronView.setContentHuggingPriority(.required, for: .horizontal)
         chevronView.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -1111,11 +1184,11 @@ final class TemotoPopUpButton: NSControl {
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoSpace.x2 + 2),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 9),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: chevronView.leadingAnchor, constant: -TemotoSpace.x1 - 2),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: chevronView.leadingAnchor, constant: -5),
 
-            chevronView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoSpace.x2),
+            chevronView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
             chevronView.centerYAnchor.constraint(equalTo: centerYAnchor),
             chevronView.widthAnchor.constraint(equalToConstant: 12),
             chevronView.heightAnchor.constraint(equalToConstant: 12)
@@ -1124,6 +1197,35 @@ final class TemotoPopUpButton: NSControl {
         setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
         setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .required, for: .horizontal)
         updateAppearance()
+    }
+
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = isEnabled && temotoIsPointerInsideVisibleRect
+        if isHovered != shouldHover || (!shouldHover && isPressed) {
+            isHovered = shouldHover
+            if !shouldHover {
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
     }
 
     override func updateTrackingAreas() {
@@ -1139,9 +1241,13 @@ final class TemotoPopUpButton: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if isHovered && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard isEnabled, temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateAppearance()
     }
@@ -1215,7 +1321,7 @@ final class TemotoPopUpButton: NSControl {
                     : (isDark ? 0.09 : 0.075)
             ).cgColor
             self.titleLabel.textColor = self.isPlaceholderSelection ? .secondaryLabelColor : .labelColor
-            self.chevronView.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor
+            self.chevronView.contentTintColor = self.isHovered ? .labelColor : TemotoColor.subtleIcon
         }
     }
 }

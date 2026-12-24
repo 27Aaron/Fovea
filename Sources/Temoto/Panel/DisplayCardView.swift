@@ -30,7 +30,7 @@ final class DisplayCardView: NSView {
     private let cardContainer = TemotoCardContainerView()
     private let mainStack = NSStackView()
 
-    private let displayIconWell = TemotoNeutralIconWellView(dimension: 32)
+    private let displayIconWell = TemotoNeutralIconWellView(dimension: 30)
     private let nameLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let spatialTagBadge = TemotoBadgeView(text: "", style: .neutral, compact: true)
@@ -68,7 +68,7 @@ final class DisplayCardView: NSView {
     private let volumeSlider = TemotoPillSlider()
     private let volumeBadge = TemotoBadgeView(text: "DDC", style: .neutral, isPill: true, fixedHeight: 24)
 
-    private let detailsClipView = NSView()
+    private let detailsClipView = FlippedStackContainerView()
     private var detailsHeightConstraint: NSLayoutConstraint!
     private let detailsContentView = NSStackView()
     private let configDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
@@ -224,14 +224,22 @@ final class DisplayCardView: NSView {
             guard let self, self.drawerAnimationToken == token else { return }
             self.isExpanded = targetExpanded
             self.isAnimatingDrawer = animated
-            self.cardContainer.setActiveExpanded(targetExpanded, animated: animated)
+            self.isHovered = false
+            self.resetInteractionStates()
+            self.cardContainer.transitionState(
+                hovered: false,
+                activeExpanded: targetExpanded,
+                animated: animated
+            )
+            if targetExpanded || self.detailsHeightConstraint.constant > 0.5 {
+                self.detailsContentView.isHidden = false
+            }
 
             if animated {
                 self.detailsHeightConstraint.animator().constant = targetHeight
-                self.detailsContentView.animator().alphaValue = targetExpanded ? 1.0 : 0.0
             } else {
                 self.detailsHeightConstraint.constant = targetHeight
-                self.detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
+                self.detailsContentView.isHidden = !targetExpanded
             }
         }
 
@@ -241,7 +249,9 @@ final class DisplayCardView: NSView {
             if collapseNestedColorMode && !self.isExpanded {
                 self.colorModeSection.setExpanded(false, animated: false)
             }
+            self.detailsContentView.isHidden = !(self.isExpanded && self.hasCollapsibleDetails)
             self.reconcileSettledDrawerHeight(notifyParent: false)
+            self.reconcileHoverStates()
         }
 
         return DrawerTransitionPlan(delta: delta, applyInContext: apply, complete: complete)
@@ -256,7 +266,7 @@ final class DisplayCardView: NSView {
         colorModeSection.setExpanded(false, animated: false)
         let targetHeight: CGFloat = targetExpanded ? measuredBaselineDetailsHeight() : 0
         detailsHeightConstraint.constant = targetHeight
-        detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
+        detailsContentView.isHidden = !targetExpanded
         cardContainer.setActiveExpanded(targetExpanded, animated: false)
         resetInteractionStates()
     }
@@ -270,6 +280,23 @@ final class DisplayCardView: NSView {
     func resetInteractionStates() {
         powerButton.resetInteractionState()
         cardSettingsButton.resetInteractionState()
+        inputPopUp.resetInteractionState()
+        resolutionPopUp.resetInteractionState()
+        refreshPopUp.resetInteractionState()
+        nativeHiDPIButton.resetInteractionState()
+        virtualHiDPIButton.resetInteractionState()
+        colorModeSection.resetInteractionStates()
+    }
+
+    func reconcileHoverStates() {
+        powerButton.reconcileHoverWithPointer()
+        cardSettingsButton.reconcileHoverWithPointer()
+        inputPopUp.reconcileHoverWithPointer()
+        resolutionPopUp.reconcileHoverWithPointer()
+        refreshPopUp.reconcileHoverWithPointer()
+        nativeHiDPIButton.reconcileHoverWithPointer()
+        virtualHiDPIButton.reconcileHoverWithPointer()
+        colorModeSection.reconcileHoverStates()
     }
 
     override func updateTrackingAreas() {
@@ -289,6 +316,7 @@ final class DisplayCardView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
+        guard temotoContainsEventLocation(event) else { return }
         onHoverChanged?(self, true)
     }
 
@@ -392,7 +420,7 @@ final class DisplayCardView: NSView {
             displayIconWell.leadingAnchor.constraint(equalTo: headerTapArea.leadingAnchor),
             displayIconWell.centerYAnchor.constraint(equalTo: headerTapArea.centerYAnchor),
 
-            nameLabel.leadingAnchor.constraint(equalTo: displayIconWell.trailingAnchor, constant: TemotoGestalt.siblingGap + 2),
+            nameLabel.leadingAnchor.constraint(equalTo: displayIconWell.trailingAnchor, constant: TemotoSpace.x2),
             nameLabel.topAnchor.constraint(equalTo: headerTapArea.topAnchor, constant: 1),
             nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerTapArea.trailingAnchor),
 
@@ -418,7 +446,7 @@ final class DisplayCardView: NSView {
         let trailingActions = NSStackView(views: [powerButton, cardSettingsButton])
         trailingActions.orientation = .horizontal
         trailingActions.alignment = .centerY
-        trailingActions.spacing = TemotoGestalt.atomicGap
+        trailingActions.spacing = 2
         trailingActions.detachesHiddenViews = true
         trailingActions.translatesAutoresizingMaskIntoConstraints = false
         trailingActions.setHuggingPriority(.required, for: .horizontal)
@@ -429,7 +457,7 @@ final class DisplayCardView: NSView {
         headerRow.addSubview(trailingActions)
 
         NSLayoutConstraint.activate([
-            headerRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+            headerRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
 
             headerTapArea.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor),
             headerTapArea.topAnchor.constraint(equalTo: headerRow.topAnchor),
@@ -521,7 +549,7 @@ final class DisplayCardView: NSView {
         detailsContentView.spacing = TemotoGestalt.groupGap
         detailsContentView.edgeInsets = NSEdgeInsets(top: TemotoGestalt.siblingGap, left: 0, bottom: 0, right: 0)
         detailsContentView.translatesAutoresizingMaskIntoConstraints = false
-        detailsContentView.alphaValue = 0
+        detailsContentView.isHidden = true
         detailsClipView.addSubview(detailsContentView)
 
         NSLayoutConstraint.activate([
@@ -569,7 +597,7 @@ final class DisplayCardView: NSView {
         refreshPopUp.onSelectTag = { [weak self] idx in
             self?.handleRefreshRatePicked(tag: idx)
         }
-        refreshPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 72).isActive = true
+        refreshPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 66).isActive = true
 
         resolutionRowStack.orientation = .horizontal
         resolutionRowStack.alignment = .centerY
@@ -819,7 +847,7 @@ final class DisplayCardView: NSView {
             isAnimatingDrawer = false
             isExpanded = false
             detailsHeightConstraint.constant = 0
-            detailsContentView.alphaValue = 0
+            detailsContentView.isHidden = true
             cardContainer.setActiveExpanded(false, animated: false)
         }
 
@@ -834,15 +862,16 @@ final class DisplayCardView: NSView {
     @discardableResult
     private func reconcileSettledDrawerHeight(notifyParent: Bool) -> Bool {
         guard !isAnimatingDrawer else { return false }
-        let targetHeight: CGFloat = (isExpanded && hasCollapsibleDetails) ? measuredDetailsHeight() : 0
+        let shouldShow = isExpanded && hasCollapsibleDetails
+        let targetHeight: CGFloat = shouldShow ? measuredDetailsHeight() : 0
         let changed = abs(detailsHeightConstraint.constant - targetHeight) > 0.5
         if changed {
             detailsHeightConstraint.constant = targetHeight
-            detailsContentView.alphaValue = (isExpanded && hasCollapsibleDetails) ? 1.0 : 0.0
             if notifyParent {
                 onLayoutHeightMayHaveChanged?()
             }
         }
+        detailsContentView.isHidden = !shouldShow
         return changed
     }
 

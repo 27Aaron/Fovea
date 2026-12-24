@@ -123,6 +123,24 @@ final class HiDPITests: XCTestCase {
         }
 
         XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [validMode], root: "/tmp/test/", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidRootPath("/tmp/test/"))
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [validMode], root: "/tmp/a/../b", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidRootPath("/tmp/a/../b"))
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
+            vendor: 0x1e6d, product: 0x5b55, scaledModes: [validMode], root: "/tmp/a\r\nb", owner: nil
+        )) { error in
+            XCTAssertEqual(error as? HiDPIOverrideError, .invalidRootPath("/tmp/a\r\nb"))
+        }
+
+        XCTAssertThrowsError(try HiDPIOverrideCommand.install(
             vendor: 0x1e6d, product: 0x5b55, scaledModes: [validMode], root: "/tmp/test", owner: "root:wheel; rm -rf /"
         )) { error in
             XCTAssertEqual(error as? HiDPIOverrideError, .invalidOwner("root:wheel; rm -rf /"))
@@ -132,6 +150,11 @@ final class HiDPITests: XCTestCase {
     func testAppleScriptLiteralEscaping() {
         let escaped = HiDPIOverrideCommand.appleScriptLiteral("echo \"hi\"\nprintf '\\t'")
         XCTAssertEqual(escaped, "echo \\\"hi\\\"\\nprintf '\\\\t'")
+
+        // Grapheme clusters with combining marks and CRLF must be escaped at scalar granularity.
+        let combining = "\"\u{0301}\\\u{0301}\r\n"
+        let escapedCombining = HiDPIOverrideCommand.appleScriptLiteral(combining)
+        XCTAssertEqual(escapedCombining, "\\\"\u{0301}\\\\\u{0301}\\r\\n")
     }
 
     @MainActor

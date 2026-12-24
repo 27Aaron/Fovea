@@ -264,7 +264,7 @@ public final class HiDPIService {
     }
 
     /// Runs `shellCommand` with admin privileges off the main thread while suppressing panel auto-dismiss; returns `nil` on success or an error message.
-    public func executePrivilegedCommand(_ shellCommand: String) async -> String? {
+    private func executePrivilegedCommand(_ shellCommand: String) async -> String? {
         let escaped = HiDPIOverrideCommand.appleScriptLiteral(shellCommand)
         let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
         defer {

@@ -125,8 +125,8 @@ public enum HiDPIOverrideCommand {
         let productFileName = String(format: "DisplayProductID-%x", product)
 
         let quotedRoot = shellSingleQuote(root)
-        let chownFileCmd = owner.map { "/usr/sbin/chown \(shellSingleQuote($0)) \"$TMP_MERGED\"" } ?? ":"
-        let chownDirCmd = owner.map { "/usr/sbin/chown \(shellSingleQuote($0)) \"$VENDOR_DIR\"" } ?? ":"
+        let chownFileCmd = owner.map { "/usr/sbin/chown -h \(shellSingleQuote($0)) \"$TMP_MERGED\"" } ?? ":"
+        let chownDirCmd = owner.map { "/usr/sbin/chown -h \(shellSingleQuote($0)) \"$VENDOR_DIR\"" } ?? ":"
 
         return """
         set -euo pipefail
@@ -169,25 +169,24 @@ public enum HiDPIOverrideCommand {
             exit 1
         fi
 
-        TMP_INCOMING=""
-        TMP_MERGED=""
-        trap '[ -n "$TMP_INCOMING" ] && /bin/rm -f "$TMP_INCOMING"; [ -n "$TMP_MERGED" ] && /bin/rm -f "$TMP_MERGED"' EXIT
-        TMP_INCOMING="$(/usr/bin/mktemp "$VENDOR_DIR/.fovea-incoming.XXXXXX")"
-        TMP_MERGED="$(/usr/bin/mktemp "$VENDOR_DIR/.fovea-merged.XXXXXX")"
+        STAGE_DIR="$(/usr/bin/mktemp -d /tmp/fovea-hidpi-stage.XXXXXX)"
+        trap '[ -n "$STAGE_DIR" ] && /bin/rm -rf "$STAGE_DIR"' EXIT
+        /bin/chmod 0700 "$STAGE_DIR"
+        TMP_INCOMING="$STAGE_DIR/incoming.plist"
+        TMP_MERGED="$STAGE_DIR/merged.plist"
 
         printf '%s' '\(base64Plist)' | /usr/bin/base64 -d > "$TMP_INCOMING"
         /usr/bin/plutil -lint -s "$TMP_INCOMING"
 
-        if [ -f "$TARGET" ]; then
+        if [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; then
             /usr/bin/plutil -lint -s "$TARGET"
-            /bin/cp "$TARGET" "$TMP_MERGED"
+            /bin/cp -P "$TARGET" "$TMP_MERGED"
             /usr/bin/plutil -convert xml1 "$TMP_MERGED"
             /usr/libexec/PlistBuddy -c 'Delete :scale-resolutions' "$TMP_MERGED" >/dev/null 2>&1 || true
-            INCOMING_NAME="$(/usr/bin/basename "$TMP_INCOMING")"
-            (cd "$VENDOR_DIR" && /usr/libexec/PlistBuddy -c "Merge $INCOMING_NAME" "$TMP_MERGED" >/dev/null)
+            (cd "$STAGE_DIR" && /usr/libexec/PlistBuddy -c "Merge incoming.plist" "$TMP_MERGED" >/dev/null)
             /usr/bin/plutil -convert xml1 "$TMP_MERGED"
         else
-            /bin/cp "$TMP_INCOMING" "$TMP_MERGED"
+            /bin/cp -P "$TMP_INCOMING" "$TMP_MERGED"
         fi
 
         /usr/bin/plutil -lint -s "$TMP_MERGED"
@@ -199,7 +198,6 @@ public enum HiDPIOverrideCommand {
             exit 1
         fi
         /bin/mv -f "$TMP_MERGED" "$TARGET"
-        /bin/rm -f "$TMP_INCOMING"
         """
     }
 
@@ -219,7 +217,7 @@ public enum HiDPIOverrideCommand {
         let vendorDirName = String(format: "DisplayVendorID-%x", vendor)
         let productFileName = String(format: "DisplayProductID-%x", product)
         let quotedRoot = shellSingleQuote(root)
-        let chownFileCmd = owner.map { "/usr/sbin/chown \(shellSingleQuote($0)) \"$TMP_CLEAN\"" } ?? ":"
+        let chownFileCmd = owner.map { "/usr/sbin/chown -h \(shellSingleQuote($0)) \"$TMP_CLEAN\"" } ?? ":"
 
         return """
         set -euo pipefail
@@ -243,21 +241,23 @@ public enum HiDPIOverrideCommand {
 
         /usr/bin/plutil -lint -s "$TARGET"
 
-        TMP_CLEAN=""
-        TMP_CHECK=""
-        trap '[ -n "$TMP_CLEAN" ] && /bin/rm -f "$TMP_CLEAN"; [ -n "$TMP_CHECK" ] && /bin/rm -f "$TMP_CHECK"' EXIT
-        TMP_CLEAN="$(/usr/bin/mktemp "$VENDOR_DIR/.fovea-clean.XXXXXX")"
-        TMP_CHECK="$(/usr/bin/mktemp "$VENDOR_DIR/.fovea-check.XXXXXX")"
+        STAGE_DIR="$(/usr/bin/mktemp -d /tmp/fovea-hidpi-remove.XXXXXX)"
+        trap '[ -n "$STAGE_DIR" ] && /bin/rm -rf "$STAGE_DIR"' EXIT
+        /bin/chmod 0700 "$STAGE_DIR"
+        TMP_CLEAN="$STAGE_DIR/clean.plist"
+        TMP_CHECK="$STAGE_DIR/check.plist"
+        TMP_PRINT="$STAGE_DIR/print.txt"
 
-        /bin/cp "$TARGET" "$TMP_CLEAN"
+        /bin/cp -P "$TARGET" "$TMP_CLEAN"
         /usr/bin/plutil -convert xml1 "$TMP_CLEAN"
         /usr/libexec/PlistBuddy -c 'Delete :scale-resolutions' "$TMP_CLEAN" >/dev/null 2>&1 || true
 
-        /bin/cp "$TMP_CLEAN" "$TMP_CHECK"
+        /bin/cp -P "$TMP_CLEAN" "$TMP_CHECK"
         /usr/libexec/PlistBuddy -c 'Delete :DisplayVendorID' "$TMP_CHECK" >/dev/null 2>&1 || true
         /usr/libexec/PlistBuddy -c 'Delete :DisplayProductID' "$TMP_CHECK" >/dev/null 2>&1 || true
 
-        if /usr/libexec/PlistBuddy -c 'Print' "$TMP_CHECK" 2>/dev/null | /usr/bin/awk 'NR>1 && $0 !~ /^[[:space:]]*}[[:space:]]*$/ && NF>0 { found=1 } END { exit !found }'; then
+        /usr/libexec/PlistBuddy -c 'Print' "$TMP_CHECK" > "$TMP_PRINT"
+        if /usr/bin/awk 'NR>1 && $0 !~ /^[[:space:]]*}[[:space:]]*$/ && NF>0 { found=1 } END { exit !found }' "$TMP_PRINT"; then
             /usr/bin/plutil -lint -s "$TMP_CLEAN"
             /bin/chmod 0644 "$TMP_CLEAN"
             \(chownFileCmd)
@@ -267,30 +267,32 @@ public enum HiDPIOverrideCommand {
             fi
             /bin/mv -f "$TMP_CLEAN" "$TARGET"
         else
-            /bin/rm -f "$TARGET" "$TMP_CLEAN" "$TMP_CHECK"
+            /bin/rm -f "$TARGET"
             /bin/rmdir "$VENDOR_DIR" 2>/dev/null || true
         fi
         """
     }
 
-    /// Escapes `script` for embedding inside an AppleScript double-quoted string.
+    /// Escapes `script` at the Unicode scalar level for embedding inside an AppleScript double-quoted string.
     public static func appleScriptLiteral(_ script: String) -> String {
         var result = ""
-        result.reserveCapacity(script.count + 32)
-        for ch in script {
-            switch ch {
-            case "\\":
+        result.reserveCapacity(script.unicodeScalars.count + 32)
+        for scalar in script.unicodeScalars {
+            switch scalar.value {
+            case 0x005C: // backslash
                 result.append("\\\\")
-            case "\"":
+            case 0x0022: // double quote
                 result.append("\\\"")
-            case "\n":
+            case 0x000A: // LF
                 result.append("\\n")
-            case "\r":
+            case 0x000D: // CR
                 result.append("\\r")
-            case "\t":
+            case 0x0009: // tab
                 result.append("\\t")
+            case 0x0000, 0x2028, 0x2029:
+                continue
             default:
-                result.append(ch)
+                result.unicodeScalars.append(scalar)
             }
         }
         return result
@@ -302,10 +304,14 @@ public enum HiDPIOverrideCommand {
 
     private static func validateRootPath(_ root: String) throws {
         guard !root.isEmpty,
+              root != "/",
               root.hasPrefix("/"),
-              !root.contains("\0"),
-              !root.contains("\n"),
-              !root.contains("\r") else {
+              !root.hasSuffix("/"),
+              !root.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            throw HiDPIOverrideError.invalidRootPath(root)
+        }
+        let components = root.split(separator: "/")
+        guard !components.contains("..") else {
             throw HiDPIOverrideError.invalidRootPath(root)
         }
     }

@@ -248,11 +248,16 @@ final class ScaffoldTests: XCTestCase {
         }
         XCTAssertEqual(fast, 42)
 
+        let unblockWorker = DispatchSemaphore(value: 0)
+        let workerDone = DispatchSemaphore(value: 0)
         let slow = await CGHelpers.runWithTimeout(seconds: 0.05, fallback: -1) {
-            Thread.sleep(forTimeInterval: 0.5)
+            defer { workerDone.signal() }
+            _ = unblockWorker.wait(timeout: .now() + 2.0)
             return 99
         }
         XCTAssertEqual(slow, -1)
+        unblockWorker.signal()
+        XCTAssertEqual(workerDone.wait(timeout: .now() + 2.0), .success)
     }
 
     func testDisplayColorModeHelpersAndMenuOrder() {
@@ -367,5 +372,84 @@ final class ScaffoldTests: XCTestCase {
         XCTAssertTrue(info.isColorModeProtected)
         XCTAssertEqual(info.gpuDitheringEnabled, false)
         XCTAssertEqual(info.colorModeSnapshot?.current, mode60)
+    }
+
+    @MainActor
+    func testReviewRegressionEdgeCases() {
+        // DisplayInfo clamped bounds do not emit spurious notifications and reject NaN.
+        let info = DisplayInfo(
+            displayID: 10,
+            displayUUID: "TEST-CLAMP-UUID",
+            name: "Clamp Monitor",
+            vendorID: 0x10AC,
+            productID: 0x4201,
+            isBuiltin: false,
+            brightness: 100,
+            softwareDimmingFactor: .nan,
+            volume: 0
+        )
+        XCTAssertEqual(info.softwareDimmingFactor, 1.0, accuracy: 0.0001)
+        var emitCount = 0
+        _ = info.addObserver { _ in emitCount += 1 }
+        info.brightness = 105
+        info.volume = -10
+        info.softwareDimmingFactor = .nan
+        XCTAssertEqual(emitCount, 0)
+        XCTAssertEqual(info.softwareDimmingFactor, 1.0, accuracy: 0.0001)
+
+        // CGHelpers.normalizeRotation handles huge finite values without trapping.
+        XCTAssertEqual(CGHelpers.normalizeRotation(1e30), 0)
+        XCTAssertEqual(CGHelpers.normalizeRotation(-90.0), 270)
+
+        // DDCInputSource catalog includes 0x1A and parses capabilities with space before '('.
+        XCTAssertEqual(DDCInputSource.from(code: 0x1A).name, "USB-C 2")
+        XCTAssertEqual(DDCInputSource.from(code: 0x1234).name, "输入源 0x1234")
+        let spacedCaps = DDCInputSource.parseCapabilities("(vcp(10 60 (0F 11 1A)))")
+        XCTAssertEqual(spacedCaps?.map(\.code), [0x0F, 0x11, 0x1A])
+
+        // DDCServiceMatcher Pass 1 respects path-segment boundaries (dispext1 != dispext10).
+        let svc10 = DDCServiceMatcher.Identity(vendor: 0, product: 0, serial: 0, location: "IOService:/arm-io/dispext10/dcp")
+        let disp1 = DDCServiceMatcher.Identity(vendor: 0x10AC, product: 0x1000, serial: 0, location: "IOService:/arm-io/dispext1")
+        let disp10 = DDCServiceMatcher.Identity(vendor: 0x10AC, product: 0x1000, serial: 0, location: "IOService:/arm-io/dispext10")
+        let match = DDCServiceMatcher.match(
+            services: [svc10],
+            displays: [(id: 1, identity: disp1), (id: 10, identity: disp10)]
+        )
+        XCTAssertEqual(match.byDisplayID[10], 0)
+        XCTAssertNil(match.byDisplayID[1])
+
+        // DisplayAlignmentMath handles 3-display swapSides without overlap and guards rulerTicks/applySavedProfile.
+        let left = AlignedDisplaySnapshot(
+            displayID: 1, uuid: "L", name: "Left", spatialTag: nil,
+            frame: DisplayFrame(id: 1, originX: -1920, originY: 0, width: 1920, height: 1080),
+            physicalSizeMM: CGSize(width: 600, height: 340)
+        )
+        let main = AlignedDisplaySnapshot(
+            displayID: 2, uuid: "M", name: "Main", spatialTag: nil,
+            frame: DisplayFrame(id: 2, originX: 0, originY: 0, width: 1920, height: 1080),
+            physicalSizeMM: CGSize(width: 600, height: 340)
+        )
+        let right = AlignedDisplaySnapshot(
+            displayID: 3, uuid: "R", name: "Right", spatialTag: nil,
+            frame: DisplayFrame(id: 3, originX: 1920, originY: 0, width: 1920, height: 1080),
+            physicalSizeMM: CGSize(width: 600, height: 340)
+        )
+        let seams = DisplayAlignmentMath.detectSeams(in: [left, main, right])
+        let lmSeam = seams.first { ($0.displayA == 1 && $0.displayB == 2) || ($0.displayA == 2 && $0.displayB == 1) }!
+        let swapped = DisplayAlignmentMath.swapSides(seam: lmSeam, in: [left, main, right])
+        let swappedLeft = swapped.first { $0.displayID == 1 }!.frame
+        let swappedRight = swapped.first { $0.displayID == 3 }!.frame
+        XCTAssertEqual(swappedLeft.originX, 1920)
+        XCTAssertEqual(swappedRight.originX, 3840)
+
+        XCTAssertTrue(DisplayAlignmentMath.rulerTicks(for: main, along: .right, anchorWorldPt: .infinity).isEmpty)
+        XCTAssertTrue(DisplayAlignmentMath.rulerTicks(for: main, along: .right, minorStepMM: 0.0001).isEmpty)
+
+        let extremeProfile = SavedAlignmentProfile(
+            topologyKey: DisplayAlignmentMath.topologyKey(forUUIDs: ["L", "M"])!,
+            origins: ["L": SavedDisplayOrigin(x: Int32.min, y: 0), "M": SavedDisplayOrigin(x: Int32.min, y: 0)],
+            savedAt: Date()
+        )
+        XCTAssertNotNil(DisplayAlignmentMath.applySavedProfile(extremeProfile, to: [left, main]))
     }
 }

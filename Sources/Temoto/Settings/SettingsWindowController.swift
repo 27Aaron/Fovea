@@ -569,7 +569,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let footer = makeUnifiedFooterBar(
             leadingIcon: "info.circle",
-            leadingText: "提示：按住 ⌥ Option + ⇧ Shift + 亮度或音量键可精细微调",
+            leadingText: "提示：按住 ⌥ 临时调节本机，按住 ⌥+⇧ 精细微调",
             trailingControl: nil
         )
         root.addSubview(footer)

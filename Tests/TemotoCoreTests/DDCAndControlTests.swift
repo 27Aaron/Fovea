@@ -613,5 +613,58 @@ final class DDCAndControlTests: XCTestCase {
         XCTAssertEqual(MediaKeyParser.parseRawKeyDown(keyCode: 113, flags: []), .brightnessUp(fine: false))
         XCTAssertEqual(MediaKeyParser.parseRawKeyDown(keyCode: 107, flags: []), .brightnessDown(fine: false))
         XCTAssertNil(MediaKeyParser.parseRawKeyDown(keyCode: 49, flags: []))
+
+        let hidUp = MediaKeyParser.parseHIDConsumerBrightness(
+            usagePage: MediaKeyParser.hidPageConsumer,
+            usage: MediaKeyParser.hidUsageBrightnessUp,
+            integerValue: 1,
+            flags: []
+        )
+        XCTAssertEqual(hidUp, MediaKeyEvent(code: .brightnessUp, phase: .down))
+
+        let hidRelease = MediaKeyParser.parseHIDConsumerBrightness(
+            usagePage: MediaKeyParser.hidPageConsumer,
+            usage: MediaKeyParser.hidUsageBrightnessDown,
+            integerValue: 0,
+            flags: []
+        )
+        XCTAssertEqual(hidRelease, MediaKeyEvent(code: .brightnessDown, phase: .up))
+        XCTAssertNil(MediaKeyParser.parseHIDConsumerBrightness(usagePage: 0x01, usage: 0x006F, integerValue: 1, flags: []))
+    }
+
+    func testMediaKeyPolicyKeyUpPairingOptionPassthroughAndHIDDeduplication() {
+        var policy = MediaKeyPolicy()
+
+        // Normal keyDown + paired keyUp are both consumed.
+        let down = MediaKeyEvent(code: .brightnessDown, phase: .down)
+        let up = MediaKeyEvent(code: .brightnessDown, phase: .up)
+        XCTAssertEqual(policy.decide(event: down, canCapture: true), .consume(action: .brightnessDown(fine: false), released: nil))
+        XCTAssertEqual(policy.decide(event: up, canCapture: false), .consume(action: nil, released: .brightnessDown))
+        XCTAssertEqual(policy.decide(event: up, canCapture: false), .passThrough)
+
+        // Bare Option passes through stripping Option on both down and up.
+        let optDown = MediaKeyEvent(code: .volumeUp, phase: .down, modifiers: .option)
+        let optUp = MediaKeyEvent(code: .volumeUp, phase: .up, modifiers: .option)
+        XCTAssertEqual(policy.decide(event: optDown, canCapture: true), .passThroughStrippingOption)
+        XCTAssertEqual(policy.decide(event: optUp, canCapture: false), .passThroughStrippingOption)
+
+        // Option+Shift stays captured as fine step.
+        let fineDown = MediaKeyEvent(code: .volumeUp, phase: .down, modifiers: [.option, .shift])
+        XCTAssertEqual(policy.decide(event: fineDown, canCapture: true), .consume(action: .volumeUp(fine: true), released: nil))
+
+        // Command/Control combinations pass through.
+        let cmdDown = MediaKeyEvent(code: .brightnessUp, phase: .down, modifiers: .command)
+        XCTAssertEqual(policy.decide(event: cmdDown, canCapture: true), .passThrough)
+
+        // Repeated mute down is consumed silently without toggling again.
+        let muteRepeat = MediaKeyEvent(code: .mute, phase: .down, isRepeat: true)
+        XCTAssertEqual(policy.decide(event: muteRepeat, canCapture: true), .consume(action: nil, released: nil))
+
+        // Bidirectional 40ms deduplicator between CGEventTap and IOHIDManager.
+        var dedup = BrightnessKeyDeduplicator(windowSeconds: 0.040)
+        XCTAssertTrue(dedup.recordCGEventAndShouldDispatch(code: .brightnessUp, phase: .down, isRepeat: false, at: 1.000))
+        XCTAssertFalse(dedup.shouldAcceptHIDEvent(code: .brightnessUp, phase: .down, at: 1.020))
+        XCTAssertTrue(dedup.shouldAcceptHIDEvent(code: .brightnessUp, phase: .down, at: 1.100))
+        XCTAssertFalse(dedup.recordCGEventAndShouldDispatch(code: .brightnessUp, phase: .down, isRepeat: false, at: 1.125))
     }
 }

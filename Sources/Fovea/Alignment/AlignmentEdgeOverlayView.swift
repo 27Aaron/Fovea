@@ -54,6 +54,7 @@ final class AlignmentEdgeOverlayView: NSView {
     var onSeamDragBegan: ((CGDirectDisplayID, String, NSPoint) -> Void)?
     var onSeamDragChanged: ((CGDirectDisplayID, String, NSPoint, Bool) -> Void)?
     var onSeamDragEnded: ((CGDirectDisplayID, String) -> Void)?
+    var onSeamDragCancelled: ((CGDirectDisplayID, String) -> Void)?
 
     private var displaySnapshot: AlignedDisplaySnapshot
     private var passableSegments: [AlignmentEdgeSegment] = []
@@ -159,12 +160,20 @@ final class AlignmentEdgeOverlayView: NSView {
 
         onSeamDragBegan?(displayID, targetSeam.seamID, NSEvent.mouseLocation)
 
-        while true {
-            guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .flagsChanged]) else {
+        var cancelled = false
+        while window.isVisible {
+            guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .flagsChanged, .keyDown]) else {
                 break
             }
             if next.type == .leftMouseUp {
                 break
+            }
+            if next.type == .keyDown {
+                if next.keyCode == 53 {
+                    cancelled = true
+                    break
+                }
+                continue
             }
             let optionHeld = next.modifierFlags.contains(.option)
             onSeamDragChanged?(displayID, targetSeam.seamID, NSEvent.mouseLocation, optionHeld)
@@ -173,7 +182,11 @@ final class AlignmentEdgeOverlayView: NSView {
         let finishedSeamID = targetSeam.seamID
         draggingSeamID = nil
         needsDisplay = true
-        onSeamDragEnded?(displayID, finishedSeamID)
+        if cancelled {
+            onSeamDragCancelled?(displayID, finishedSeamID)
+        } else {
+            onSeamDragEnded?(displayID, finishedSeamID)
+        }
     }
 
     private func seam(at localPoint: NSPoint) -> AlignmentEdgeSegment? {

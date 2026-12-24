@@ -66,6 +66,9 @@ final class ScreenAlignmentController {
     private var pendingNudgeTargetDisplayID: CGDirectDisplayID?
     private var sessionToken = UUID()
     private var reconcileTask: Task<Void, Never>?
+    private var topologyObserverTokens: [NSObjectProtocol] = []
+    private var workspaceSleepToken: NSObjectProtocol?
+    private var isApplyingOwnCommit = false
 
     private init() {}
 
@@ -112,6 +115,7 @@ final class ScreenAlignmentController {
         showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: nil, snapBadge: nil)
         lastPolledMouseAppKit = NSEvent.mouseLocation
         installKeyboardMonitor()
+        installTopologyObservers()
         startFocusPollTimer()
 
         NSApp.activate(ignoringOtherApps: true)
@@ -226,6 +230,71 @@ final class ScreenAlignmentController {
         }
     }
 
+    private func clearCrossingTrail() {
+        crossingTrailTimer?.invalidate()
+        crossingTrailTimer = nil
+        crossingTrailSeamID = nil
+        crossingTrailGlobalAxis = nil
+        crossingTrailTimestamp = 0
+    }
+
+    private func installTopologyObservers() {
+        removeTopologyObservers()
+
+        let displaysToken = NotificationCenter.default.addObserver(
+            forName: .foveaDisplaysDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleExternalTopologyChange()
+            }
+        }
+
+        let screenParamsToken = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleExternalTopologyChange()
+            }
+        }
+        topologyObserverTokens = [displaysToken, screenParamsToken]
+
+        workspaceSleepToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isActive else { return }
+                self.tearDownOverlaysAndState()
+            }
+        }
+    }
+
+    private func removeTopologyObservers() {
+        for token in topologyObserverTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        topologyObserverTokens.removeAll()
+        if let token = workspaceSleepToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+            workspaceSleepToken = nil
+        }
+    }
+
+    private func handleExternalTopologyChange() {
+        guard isActive, !isApplyingOwnCommit else { return }
+        let live = DisplayAlignmentEngine.captureActiveDisplays()
+        let currentIDs = Set(committedSnapshot.map(\.displayID))
+        let liveIDs = Set(live.map(\.displayID))
+        if live.count < 2 || liveIDs != currentIDs {
+            tearDownOverlaysAndState()
+        }
+    }
+
     private func cancelPendingNudgeDebounce() {
         nudgeDebounceTimer?.invalidate()
         nudgeDebounceTimer = nil
@@ -234,20 +303,25 @@ final class ScreenAlignmentController {
         pendingNudgeTargetDisplayID = nil
     }
 
+    private func commitPendingNudgeOriginToUndo() {
+        let origin = nudgeOriginSnapshot
+        cancelPendingNudgeDebounce()
+        if let origin {
+            recordUndoSnapshotIfChanged(from: origin, to: workingSnapshot)
+        }
+    }
+
     private func tearDownOverlaysAndState() {
         isActive = false
         sessionToken = UUID()
+        removeTopologyObservers()
         reconcileTask?.cancel()
         reconcileTask = nil
         dragSession = nil
         cancelPendingNudgeDebounce()
         readoutClearTimer?.invalidate()
         readoutClearTimer = nil
-        crossingTrailTimer?.invalidate()
-        crossingTrailTimer = nil
-        crossingTrailSeamID = nil
-        crossingTrailGlobalAxis = nil
-        crossingTrailTimestamp = 0
+        clearCrossingTrail()
         focusPollTimer?.invalidate()
         focusPollTimer = nil
 
@@ -419,6 +493,9 @@ final class ScreenAlignmentController {
                 }
                 edgeView.onSeamDragEnded = { [weak self] dispID, _ in
                     self?.handleDragEnded(draggedDisplayID: dispID)
+                }
+                edgeView.onSeamDragCancelled = { [weak self] dispID, seamID in
+                    self?.handleDragCancelled(displayID: dispID, seamID: seamID)
                 }
                 edgeView.update(
                     display: displayState,
@@ -757,13 +834,16 @@ final class ScreenAlignmentController {
 
     private func handleDragBegan(displayID: CGDirectDisplayID, seamID: String, startMouseAppKit: NSPoint) {
         markUserActivity()
+        NSApp.activate(ignoringOtherApps: true)
+        controlPill?.makeKeyAndOrderFront(nil)
         guard let seam = seams.first(where: { $0.id == seamID }),
               let partnerID = seam.partner(of: displayID),
               let partnerSnapshot = workingSnapshot.first(where: { $0.displayID == partnerID }) else {
             return
         }
 
-        cancelPendingNudgeDebounce()
+        commitPendingNudgeOriginToUndo()
+        clearCrossingTrail()
         reconcileTask?.cancel()
         reconcileTask = nil
         readoutClearTimer?.invalidate()
@@ -856,6 +936,17 @@ final class ScreenAlignmentController {
         )
     }
 
+    private func handleDragCancelled(displayID: CGDirectDisplayID, seamID: String) {
+        markUserActivity()
+        guard let session = dragSession, session.seam.id == seamID else { return }
+        dragSession = nil
+        workingSnapshot = session.originSnapshot
+        seams = DisplayAlignmentMath.detectSeams(in: workingSnapshot)
+        refreshEdgeVisualsInPlace()
+        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: "已取消拖拽", snapBadge: nil)
+        scheduleReadoutClear()
+    }
+
     private func installKeyboardMonitor() {
         if let existing = localKeyMonitor {
             NSEvent.removeMonitor(existing)
@@ -868,10 +959,11 @@ final class ScreenAlignmentController {
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         markUserActivity()
-        // Do not intercept typing when an inline calibration alert text field is focused.
-        if let keyWindow = NSApp.keyWindow,
-           keyWindow !== controlPill,
-           keyWindow.firstResponder is NSTextView {
+        // Never hijack keys while an app-modal alert or another Fovea window (e.g. Settings) is key.
+        if NSApp.modalWindow != nil {
+            return false
+        }
+        if let keyWindow = NSApp.keyWindow, keyWindow !== controlPill {
             return false
         }
 
@@ -985,6 +1077,7 @@ final class ScreenAlignmentController {
         if nudgeOriginSnapshot == nil {
             nudgeOriginSnapshot = workingSnapshot
         }
+        clearCrossingTrail()
 
         let preview = DisplayAlignmentMath.previewDrag(
             draggingDisplayID: targetDisplayID,
@@ -1060,6 +1153,10 @@ final class ScreenAlignmentController {
 
     private func selectSeam(id: String) {
         guard seams.contains(where: { $0.id == id }) else { return }
+        if nudgeDebounceTimer != nil {
+            flushPendingNudgeCommit()
+        }
+        guard seams.contains(where: { $0.id == id }) else { return }
         activeSeamID = id
         if let seam = activeSeam {
             lastLaserGlobalAxis = (seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5
@@ -1072,7 +1169,7 @@ final class ScreenAlignmentController {
 
     private func performQuickAlign(_ mode: QuickAlignMode) {
         guard let seam = activeSeam else { return }
-        cancelPendingNudgeDebounce()
+        commitPendingNudgeOriginToUndo()
         let previous = workingSnapshot
         let updated = DisplayAlignmentMath.quickAlign(seam: seam, mode: mode, in: previous)
         recordUndoSnapshotIfChanged(from: previous, to: updated)
@@ -1087,7 +1184,7 @@ final class ScreenAlignmentController {
 
     private func performSwapSides() {
         guard let seam = activeSeam else { return }
-        cancelPendingNudgeDebounce()
+        commitPendingNudgeOriginToUndo()
         let previous = workingSnapshot
         let updated = DisplayAlignmentMath.swapSides(seam: seam, in: previous)
         recordUndoSnapshotIfChanged(from: previous, to: updated)
@@ -1095,6 +1192,15 @@ final class ScreenAlignmentController {
     }
 
     private func performUndo() {
+        if let pendingOrigin = nudgeOriginSnapshot {
+            let pendingWorking = workingSnapshot
+            cancelPendingNudgeDebounce()
+            if originsDiffer(pendingOrigin, pendingWorking) {
+                redoStack.append(pendingWorking)
+            }
+            commitSessionInFrame(pendingOrigin, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已撤销", snapBadge: nil, preferredAnchorDisplayID: nil)
+            return
+        }
         cancelPendingNudgeDebounce()
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(workingSnapshot)
@@ -1102,14 +1208,14 @@ final class ScreenAlignmentController {
     }
 
     private func performRedo() {
-        cancelPendingNudgeDebounce()
+        commitPendingNudgeOriginToUndo()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(workingSnapshot)
         commitSessionInFrame(next, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已重做", snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performRestoreSavedProfile() {
-        cancelPendingNudgeDebounce()
+        commitPendingNudgeOriginToUndo()
         guard let profile = DisplayAlignmentEngine.savedProfile(for: workingSnapshot),
               let restored = DisplayAlignmentMath.applySavedProfile(profile, to: workingSnapshot) else {
             return
@@ -1120,7 +1226,7 @@ final class ScreenAlignmentController {
 
     private func performResetToInitial() {
         guard hasModifications else { return }
-        cancelPendingNudgeDebounce()
+        commitPendingNudgeOriginToUndo()
         recordUndoSnapshotIfChanged(from: workingSnapshot, to: initialSnapshot)
         commitSessionInFrame(initialSnapshot, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已还原初始排列", snapBadge: nil, preferredAnchorDisplayID: nil)
     }
@@ -1179,12 +1285,16 @@ final class ScreenAlignmentController {
         stack.addArrangedSubview(rowB)
         alert.accessoryView = stack
         alert.window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 5)
+        alert.window.initialFirstResponder = fieldA
 
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else {
-            controlPill?.makeKeyAndOrderFront(nil)
+            if isActive {
+                controlPill?.makeKeyAndOrderFront(nil)
+            }
             return
         }
+        guard isActive else { return }
 
         func applyField(_ field: NSTextField, for disp: AlignedDisplaySnapshot) {
             let raw = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1292,13 +1402,23 @@ final class ScreenAlignmentController {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
+        if readoutText != nil {
+            clearCrossingTrail()
+        }
+        isApplyingOwnCommit = true
         _ = DisplayAlignmentEngine.applyArrangementSync(targetDisplays, persistence: .forSession)
+        isApplyingOwnCommit = false
         if let cursorAnchor {
             compensateCursorPosition(using: cursorAnchor)
         }
         lastPolledMouseAppKit = NSEvent.mouseLocation
 
         let live = DisplayAlignmentEngine.captureActiveDisplays()
+        guard live.count >= 2 else {
+            CATransaction.commit()
+            tearDownOverlaysAndState()
+            return
+        }
         let newSeams = DisplayAlignmentMath.detectSeams(in: live)
         let reuseInPlace = canUpdateOverlaysInPlace(for: live, newSeams: newSeams)
 
@@ -1342,6 +1462,10 @@ final class ScreenAlignmentController {
                 return
             }
             let settled = DisplayAlignmentEngine.captureActiveDisplays()
+            guard settled.count >= 2 else {
+                self.tearDownOverlaysAndState()
+                return
+            }
             guard self.originsDiffer(self.committedSnapshot, settled) else { return }
 
             let newSeams = DisplayAlignmentMath.detectSeams(in: settled)
@@ -1441,6 +1565,7 @@ final class ScreenAlignmentController {
     }
 
     private func renderCurrentCrossingTrail() {
+        guard dragSession == nil, nudgeDebounceTimer == nil, readoutClearTimer == nil else { return }
         guard let seam = activeSeam else { return }
         let axis = lastLaserGlobalAxis ?? ((seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5)
         updateLasers(

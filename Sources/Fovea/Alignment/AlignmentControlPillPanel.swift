@@ -64,8 +64,8 @@ final class AlignmentControlPillPanel: NSPanel {
     private var seamIDs: [String] = []
     private var seamMenuItems: [(id: String, title: String, isActive: Bool)] = []
     private var rootStack = NSStackView()
-    private var moveObserverToken: NSObjectProtocol?
-    private var isProgrammaticallyMoving = false
+    nonisolated(unsafe) private var moveObserverToken: NSObjectProtocol?
+    private var programmaticMoveDepth = 0
     private var currentAnchorDisplayID: CGDirectDisplayID?
     private var userDraggedDisplayID: CGDirectDisplayID?
     private var transitionGeneration: UInt64 = 0
@@ -74,7 +74,7 @@ final class AlignmentControlPillPanel: NSPanel {
         self.actions = actions
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 520, height: 84),
-            styleMask: [.borderless, .nonactivatingPanel],
+            styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
@@ -100,9 +100,15 @@ final class AlignmentControlPillPanel: NSPanel {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isProgrammaticallyMoving else { return }
+                guard let self, self.programmaticMoveDepth == 0 else { return }
                 self.userDraggedDisplayID = self.currentAnchorDisplayID
             }
+        }
+    }
+
+    deinit {
+        if let token = moveObserverToken {
+            NotificationCenter.default.removeObserver(token)
         }
     }
 
@@ -260,7 +266,7 @@ final class AlignmentControlPillPanel: NSPanel {
                 width: size.width,
                 height: size.height
             )
-            isProgrammaticallyMoving = true
+            programmaticMoveDepth += 1
             alphaValue = 0.0
             setFrame(startFrame, display: true)
 
@@ -271,16 +277,19 @@ final class AlignmentControlPillPanel: NSPanel {
                 animator().alphaValue = 1.0
             }, completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self, self.transitionGeneration == gen else { return }
-                    self.isProgrammaticallyMoving = false
+                    guard let self else { return }
+                    self.programmaticMoveDepth = max(0, self.programmaticMoveDepth - 1)
+                    if self.transitionGeneration == gen {
+                        self.alphaValue = 1.0
+                    }
                 }
             })
         } else {
             transitionGeneration &+= 1
-            isProgrammaticallyMoving = true
+            programmaticMoveDepth += 1
             setFrameOrigin(targetOrigin)
             alphaValue = 1.0
-            isProgrammaticallyMoving = false
+            programmaticMoveDepth = max(0, programmaticMoveDepth - 1)
         }
     }
 
@@ -450,8 +459,10 @@ final class AlignmentControlPillPanel: NSPanel {
     private func resizeToFitContent() {
         contentView?.layoutSubtreeIfNeeded()
         let fitting = rootStack.fittingSize
+        let screenRect = screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        let maxAllowedWidth = max(540, (screenRect?.width ?? 1200) - 32)
         let targetSize = NSSize(
-            width: max(540, ceil(fitting.width) + FoveaSpace.x4 * 2),
+            width: min(maxAllowedWidth, max(540, ceil(fitting.width) + FoveaSpace.x4 * 2)),
             height: max(100, ceil(fitting.height) + FoveaSpace.x3 * 2)
         )
         guard abs(targetSize.width - frame.width) > 1 || abs(targetSize.height - frame.height) > 1 else {
@@ -459,12 +470,18 @@ final class AlignmentControlPillPanel: NSPanel {
         }
         let midX = frame.midX
         let minY = frame.minY
-        isProgrammaticallyMoving = true
+        var targetX = round(midX - targetSize.width * 0.5)
+        if let screenRect {
+            let minX = screenRect.minX + 16
+            let maxX = max(minX, screenRect.maxX - targetSize.width - 16)
+            targetX = min(maxX, max(minX, targetX))
+        }
+        programmaticMoveDepth += 1
         setFrame(
-            NSRect(x: round(midX - targetSize.width * 0.5), y: minY, width: targetSize.width, height: targetSize.height),
+            NSRect(x: targetX, y: minY, width: targetSize.width, height: targetSize.height),
             display: true
         )
-        isProgrammaticallyMoving = false
+        programmaticMoveDepth = max(0, programmaticMoveDepth - 1)
     }
 
     @objc private func handleUndo() {

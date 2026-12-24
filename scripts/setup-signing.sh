@@ -3,6 +3,14 @@ set -euo pipefail
 
 CERT_NAME="${CERT_NAME:-Fovea Dev}"
 LOGIN_KEYCHAIN="${HOME}/Library/Keychains/login.keychain-db"
+SETUP_TMPDIR=""
+
+cleanup_tmpdir() {
+    if [[ -n "${SETUP_TMPDIR}" && -d "${SETUP_TMPDIR}" ]]; then
+        rm -rf "${SETUP_TMPDIR}"
+    fi
+}
+trap cleanup_tmpdir EXIT
 
 usage() {
     cat <<EOF
@@ -23,9 +31,9 @@ cmd_local_cert() {
         exit 0
     fi
 
-    local tmpdir
-    tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/fovea-cert.XXXXXX")"
-    trap 'rm -rf "${tmpdir}"' EXIT
+    umask 077
+    SETUP_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/fovea-cert.XXXXXX")"
+    local tmpdir="${SETUP_TMPDIR}"
 
     local conf="${tmpdir}/cert.cnf"
     local key="${tmpdir}/key.pem"
@@ -103,37 +111,26 @@ if candidates:
 
     local sha1="${picked%%|*}"
     local name="${picked#*|}"
+    local quoted_name
+    quoted_name="$(printf '%q' "${name}")"
     echo "==> Selected certificate: ${name} (${sha1})"
-
-    local out_dir
-    out_dir="$(mktemp -d "${TMPDIR:-/tmp}/fovea-ci-export.XXXXXX")"
-    local p12_path="${out_dir}/macos-sign.p12"
-    local b64_path="${out_dir}/macos-sign.p12.b64"
-    local p12_pass
-    p12_pass="$(openssl rand -base64 24 | tr -d '\r\n')"
-
-    if ! security export -k "${LOGIN_KEYCHAIN}" -t identities -f pkcs12 -P "${p12_pass}" -o "${p12_path}" 2>/dev/null; then
-        echo "error: non-interactive export blocked by keychain ACL." >&2
-        echo "       Export the certificate as .p12 from Keychain Access and run:" >&2
-        echo "         base64 -i <cert.p12> | gh secret set MACOS_SIGN_P12_BASE64" >&2
-        echo "         printf '%s' '<password>' | gh secret set MACOS_SIGN_P12_PASSWORD" >&2
-        echo "         printf '%s' '${name}' | gh secret set MACOS_SIGN_IDENTITY" >&2
-        rm -rf "${out_dir}"
-        exit 1
-    fi
-
-    base64 -i "${p12_path}" | tr -d '\r\n' > "${b64_path}"
 
     cat <<EOF
 
-Exported encrypted .p12 to ${out_dir}. Configure GitHub Secrets with:
+For safety, this script does not run 'security export -t identities', because
+that command exports EVERY identity and private key in login.keychain-db.
 
-  gh secret set MACOS_SIGN_P12_BASE64 < "${b64_path}"
-  printf '%s' '${p12_pass}' | gh secret set MACOS_SIGN_P12_PASSWORD
-  printf '%s' '${name}' | gh secret set MACOS_SIGN_IDENTITY
+Instead, export ONLY this certificate from Keychain Access:
+  1. Open Keychain Access -> login -> My Certificates
+  2. Select "${name}" (SHA-1: ${sha1})
+  3. Right-click -> Export... -> Personal Information Exchange (.p12)
+  4. Protect the .p12 with a strong random password, then run:
 
-Remove temporary files immediately afterward:
-  rm -rf "${out_dir}"
+  base64 -i <exported.p12> | tr -d '\\r\\n' | gh secret set MACOS_SIGN_P12_BASE64
+  gh secret set MACOS_SIGN_P12_PASSWORD
+  printf '%s' ${quoted_name} | gh secret set MACOS_SIGN_IDENTITY
+
+Remove the exported .p12 file immediately after uploading the secrets.
 EOF
 }
 

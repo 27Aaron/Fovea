@@ -264,6 +264,46 @@ final class DDCAndControlTests: XCTestCase {
         let unmutedZeroSaved = VolumeMath.toggleMuteState(currentVolume: 0, isMuted: true, savedPreMuteVolume: 0)
         XCTAssertEqual(unmutedZeroSaved.volume, 25)
         XCTAssertFalse(unmutedZeroSaved.isMuted)
+
+        XCTAssertEqual(VolumeMath.parseMuteVCPReply(0x0001), true)
+        XCTAssertEqual(VolumeMath.parseMuteVCPReply(0x0002), false)
+        XCTAssertEqual(VolumeMath.parseMuteVCPReply(0xFF01), true)
+        XCTAssertNil(VolumeMath.parseMuteVCPReply(0x0000))
+
+        XCTAssertEqual(
+            VolumeMath.resolveMuteToggle(
+                supportsMuteVCP: true,
+                currentVolume: 64,
+                isMuted: false,
+                savedPreMuteVolume: nil
+            ),
+            .writeMuteVCP(DDCService.muteVCPValueMuted, isMuted: true)
+        )
+        XCTAssertEqual(
+            VolumeMath.resolveMuteToggle(
+                supportsMuteVCP: true,
+                currentVolume: 64,
+                isMuted: true,
+                savedPreMuteVolume: nil
+            ),
+            .writeMuteVCP(DDCService.muteVCPValueUnmuted, isMuted: false)
+        )
+        XCTAssertEqual(
+            VolumeMath.resolveMuteToggle(
+                supportsMuteVCP: false,
+                currentVolume: 64,
+                isMuted: false,
+                savedPreMuteVolume: nil
+            ),
+            .writeVolumePercent(0, isMuted: true, preMuteVolume: 64)
+        )
+
+        var muteReplyBytes: [UInt8] = [0x6E, 0x88, 0x02, 0x00, DDCService.muteVCP, 0x01, 0x00, 0x00, 0x00, 0x01]
+        muteReplyBytes.append(DDCPacket.checksum(seed: 0x50, bytes: muteReplyBytes))
+        XCTAssertEqual(
+            DDCPacket.parseGetVCPReply(muteReplyBytes, expectedCommand: DDCService.muteVCP),
+            VCPValue(current: 1, max: 0)
+        )
     }
 
     func testVolumeAudioRoutingAndControllerExtraction() {

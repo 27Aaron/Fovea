@@ -77,7 +77,9 @@ public enum DDCPacket {
         let maxVal = (UInt16(reply[6]) << 8) | UInt16(reply[7])
         let curVal = (UInt16(reply[8]) << 8) | UInt16(reply[9])
 
-        if maxVal == 0 && !allowZeroMax && expectedCommand != DDCInputSource.vcpCode {
+        if maxVal == 0 && !allowZeroMax
+            && expectedCommand != DDCInputSource.vcpCode
+            && expectedCommand != DDCService.muteVCP {
             return nil
         }
         return VCPValue(current: curVal, max: maxVal)
@@ -127,6 +129,9 @@ public final class DDCService: @unchecked Sendable {
 
     public static let brightnessVCP: UInt8 = 0x10
     public static let volumeVCP: UInt8 = 0x62
+    public static let muteVCP: UInt8 = 0x8D
+    public static let muteVCPValueMuted: UInt16 = 0x0001
+    public static let muteVCPValueUnmuted: UInt16 = 0x0002
     public static let inputSourceVCP: UInt8 = DDCInputSource.vcpCode
 
     private static let slowOpThresholdMs = 500.0

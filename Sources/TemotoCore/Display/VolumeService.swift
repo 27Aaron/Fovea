@@ -52,6 +52,49 @@ public enum VolumeMath {
         }
     }
 
+    public enum HardwareMuteCommand: Equatable, Sendable {
+        case writeMuteVCP(UInt16, isMuted: Bool)
+        case writeVolumePercent(Int, isMuted: Bool, preMuteVolume: Int?)
+    }
+
+    /// Interprets an MCCS VCP `0x8D` reply value (`1` = muted, `2` = unmuted).
+    public static func parseMuteVCPReply(_ rawCurrent: UInt16) -> Bool? {
+        switch rawCurrent & 0xFF {
+        case DDCService.muteVCPValueMuted:
+            return true
+        case DDCService.muteVCPValueUnmuted:
+            return false
+        default:
+            return nil
+        }
+    }
+
+    /// Prefers MCCS VCP `0x8D` hardware mute when supported; otherwise falls back to volume-0 emulation.
+    public static func resolveMuteToggle(
+        supportsMuteVCP: Bool,
+        currentVolume: Int,
+        isMuted: Bool,
+        savedPreMuteVolume: Int?,
+        defaultRestore: Int = defaultRestoreVolume
+    ) -> HardwareMuteCommand {
+        if supportsMuteVCP {
+            let targetMuted = !isMuted
+            let value = targetMuted ? DDCService.muteVCPValueMuted : DDCService.muteVCPValueUnmuted
+            return .writeMuteVCP(value, isMuted: targetMuted)
+        }
+        let fallback = toggleMuteState(
+            currentVolume: currentVolume,
+            isMuted: isMuted,
+            savedPreMuteVolume: savedPreMuteVolume,
+            defaultRestore: defaultRestore
+        )
+        return .writeVolumePercent(
+            fallback.volume,
+            isMuted: fallback.isMuted,
+            preMuteVolume: fallback.preMuteVolume
+        )
+    }
+
     /// Toggles mute; unmuting restores `savedPreMuteVolume` if positive, else `defaultRestore`.
     public static func toggleMuteState(
         currentVolume: Int,
@@ -161,12 +204,17 @@ public final class VolumeService {
     public static let shared = VolumeService()
 
     private var ddcMaxByDisplay: [CGDirectDisplayID: UInt16] = [:]
+    private var muteVCPSupportedByDisplay: [CGDirectDisplayID: Bool] = [:]
     private var pendingPercent: [CGDirectDisplayID: Int] = [:]
     private var pumpActive: Set<CGDirectDisplayID> = []
     private var unansweredProbes: Set<CGDirectDisplayID> = []
     private var audioOutputTieCache: [String: String?] = [:]
 
     private init() {}
+
+    public func supportsHardwareMuteVCP(for displayID: CGDirectDisplayID) -> Bool {
+        muteVCPSupportedByDisplay[displayID] == true
+    }
 
     public func refreshVolume(for display: DisplayInfo) {
         let settings = AppSettings.shared
@@ -238,8 +286,28 @@ public final class VolumeService {
                     d.volumeSupported = true
                     if self.pendingPercent[displayID] == nil && !self.pumpActive.contains(displayID) {
                         d.volume = percent
-                        d.isMuted = (percent == 0)
+                        if self.muteVCPSupportedByDisplay[displayID] != true {
+                            d.isMuted = (percent == 0)
+                        }
                     }
+                }
+                self.probeHardwareMuteVCP(for: display)
+            }
+        }
+    }
+
+    private func probeHardwareMuteVCP(for display: DisplayInfo) {
+        let displayID = display.displayID
+        DDCService.shared.readAsync(displayID: displayID, command: DDCService.muteVCP) { [weak self] reply in
+            Task { @MainActor [weak self] in
+                guard let self,
+                      let reply,
+                      let muted = VolumeMath.parseMuteVCPReply(reply.current) else {
+                    return
+                }
+                self.muteVCPSupportedByDisplay[displayID] = true
+                if self.pendingPercent[displayID] == nil && !self.pumpActive.contains(displayID) {
+                    display.isMuted = muted
                 }
             }
         }
@@ -259,12 +327,22 @@ public final class VolumeService {
 
         guard !display.isVirtual, !display.ddcDisabledByUser, !display.volumeDisabled else { return }
 
+        let wasMuted = display.isMuted
+        let usesMuteVCP = muteVCPSupportedByDisplay[display.displayID] == true
+
         display.performBatchUpdate { d in
             d.volume = clamped
             d.isMuted = (clamped == 0)
         }
         if clamped > 0 {
             AppSettings.shared.setPreMuteVolume(clamped, for: display.displayUUID)
+            if wasMuted && usesMuteVCP {
+                DDCService.shared.writeAsync(
+                    displayID: display.displayID,
+                    command: DDCService.muteVCP,
+                    value: DDCService.muteVCPValueUnmuted
+                )
+            }
         }
         pendingPercent[display.displayID] = clamped
         pumpDDCVolume(for: display.displayID)
@@ -281,26 +359,67 @@ public final class VolumeService {
             return
         }
 
+        let displayID = display.displayID
         let uuid = display.displayUUID
-        let transition = VolumeMath.toggleMuteState(
+        let supportsMuteVCP = muteVCPSupportedByDisplay[displayID] == true
+        let command = VolumeMath.resolveMuteToggle(
+            supportsMuteVCP: supportsMuteVCP,
             currentVolume: display.volume,
             isMuted: display.isMuted,
             savedPreMuteVolume: AppSettings.shared.preMuteVolume(for: uuid)
         )
-        if let saved = transition.preMuteVolume {
+
+        switch command {
+        case .writeMuteVCP(let rawValue, let targetMuted):
+            display.isMuted = targetMuted
+            DDCService.shared.writeAsync(
+                displayID: displayID,
+                command: DDCService.muteVCP,
+                value: rawValue
+            ) { [weak self] ok in
+                guard !ok else { return }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.muteVCPSupportedByDisplay[displayID] = false
+                    self.applyVolumeFallbackMute(targetMuted: targetMuted, for: display)
+                }
+            }
+
+        case .writeVolumePercent(let volume, let isMuted, let saved):
+            if let saved {
+                AppSettings.shared.setPreMuteVolume(saved, for: uuid)
+            }
+            display.performBatchUpdate { d in
+                d.volume = volume
+                d.isMuted = isMuted
+            }
+            pendingPercent[displayID] = volume
+            pumpDDCVolume(for: displayID)
+        }
+    }
+
+    private func applyVolumeFallbackMute(targetMuted: Bool, for display: DisplayInfo) {
+        let uuid = display.displayUUID
+        let fallback = VolumeMath.toggleMuteState(
+            currentVolume: display.volume,
+            isMuted: !targetMuted,
+            savedPreMuteVolume: AppSettings.shared.preMuteVolume(for: uuid)
+        )
+        if let saved = fallback.preMuteVolume {
             AppSettings.shared.setPreMuteVolume(saved, for: uuid)
         }
         display.performBatchUpdate { d in
-            d.volume = transition.volume
-            d.isMuted = transition.isMuted
+            d.volume = fallback.volume
+            d.isMuted = fallback.isMuted
         }
-        pendingPercent[display.displayID] = transition.volume
+        pendingPercent[display.displayID] = fallback.volume
         pumpDDCVolume(for: display.displayID)
     }
 
     @discardableResult
     public func stepVolume(for display: DisplayInfo, up: Bool, fine: Bool = false) -> OSDEvent {
-        let base = display.isMuted ? 0 : display.volume
+        let usesMuteVCP = muteVCPSupportedByDisplay[display.displayID] == true
+        let base = (display.isMuted && !(usesMuteVCP && display.volume > 0)) ? 0 : display.volume
         let next = VolumeMath.nextStep(from: base, up: up, fine: fine)
         setVolume(next, for: display)
         return OSDEvent(
@@ -486,6 +605,7 @@ public final class VolumeService {
 
     public func invalidate(for displayID: CGDirectDisplayID) {
         ddcMaxByDisplay.removeValue(forKey: displayID)
+        muteVCPSupportedByDisplay.removeValue(forKey: displayID)
         pendingPercent.removeValue(forKey: displayID)
         unansweredProbes.remove(displayID)
     }

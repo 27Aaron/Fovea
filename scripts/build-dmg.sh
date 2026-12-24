@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Temoto"
+APP_NAME="Fovea"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 DMG_PATH="${DIST_DIR}/${APP_NAME}.dmg"
@@ -15,7 +15,7 @@ usage() {
 Usage: $(basename "$0") [options]
 
 Options:
-  --rebuild              Force rebuild dist/Temoto.app before packaging DMG
+  --rebuild              Force rebuild dist/Fovea.app before packaging DMG
   --universal            Build universal binary (passed through to build-app.sh)
   --debug                Build debug binary (passed through to build-app.sh)
   --scratch-path <path>  Custom SwiftPM scratch path (passed through to build-app.sh)
@@ -54,7 +54,7 @@ if [[ "${REBUILD}" -eq 1 || ! -d "${APP_BUNDLE}" ]]; then
     "${ROOT_DIR}/scripts/build-app.sh" "${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}"
 fi
 
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/temoto-dmg-stage.XXXXXX")"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/fovea-dmg-stage.XXXXXX")"
 cleanup() {
     rm -rf "${STAGE_DIR}"
 }

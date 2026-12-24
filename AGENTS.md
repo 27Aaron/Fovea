@@ -1,4 +1,4 @@
-# Temoto
+# Fovea
 
 Pure Swift + AppKit macOS menu bar display manager (`arm64` + `x86_64`). UI strings are Simplified Chinese; code comments are plain English.
 

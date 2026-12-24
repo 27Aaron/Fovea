@@ -1,0 +1,548 @@
+import Foundation
+import AppKit
+import CoreGraphics
+import IOKit
+import IOKit.graphics
+import CFoveaBridge
+
+@MainActor
+public final class HiDPIService {
+    public static let shared = HiDPIService()
+
+    private let overridesRoot: String
+    private let owner: String?
+
+    // Serializes privileged AppleScript prompts off the main thread.
+    private static let scriptQueue = DispatchQueue(label: "com.fovea.app.privileged-command")
+    private static var screenParametersObserver: NSObjectProtocol?
+
+    public init(
+        overridesRoot: String = HiDPIOverrideCommand.defaultOverridesRoot,
+        owner: String? = HiDPIOverrideCommand.defaultOwner
+    ) {
+        self.overridesRoot = overridesRoot
+        self.owner = owner
+    }
+
+    /// Registers HiDPI, resolution, virtual display, color-mode protection, and dithering hooks on `displayManager`.
+    public static func wire(displayManager: DisplayManager) {
+        MirroredModeService.shared.recoverStrandedMirrors()
+
+        displayManager.shouldExcludeDisplay = { displayID in
+            MirroredModeService.isMirrorVirtual(displayID)
+        }
+        displayManager.isVirtualDisplay = { displayID in
+            VirtualDisplayService.isFoveaVirtualDisplay(displayID)
+        }
+        displayManager.onPopulateHiDPIState = { [weak displayManager] display in
+            Task { @MainActor in
+                await ResolutionService.shared.refreshModes(for: display)
+                await MirroredModeService.shared.reapplySaved(for: display)
+                DisplayColorModeService.shared.refreshColorModes(for: display)
+                DitherService.shared.refreshDithering(for: display, among: displayManager?.displays)
+                _ = await DisplayColorModeService.shared.restoreProtectedModeIfNeeded(for: display)
+            }
+        }
+        let liveDisplaysProvider: @MainActor () -> [DisplayInfo] = { [weak displayManager] in
+            displayManager?.displays ?? []
+        }
+
+        if let existingObserver = screenParametersObserver {
+            NotificationCenter.default.removeObserver(existingObserver)
+            screenParametersObserver = nil
+        }
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                DisplayColorModeService.shared.scheduleProtectedRestore(
+                    using: liveDisplaysProvider,
+                    delays: [0.4, 1.5]
+                )
+                DitherService.shared.scheduleReapply(
+                    using: liveDisplaysProvider,
+                    delays: [0.4, 1.5]
+                )
+            }
+        }
+
+        displayManager.onTopologyChanged = { [weak displayManager] online in
+            if displayManager?.isWakeTopologyFrozen != true {
+                MirroredModeService.shared.reconcile(online: online)
+            }
+            DisplayColorModeService.shared.scheduleProtectedRestore(
+                using: liveDisplaysProvider,
+                delays: [0.5, 1.5, 3.0, 5.0]
+            )
+            DitherService.shared.scheduleReapply(
+                using: liveDisplaysProvider,
+                delays: [1.0, 3.0]
+            )
+        }
+        displayManager.onDisplaysWillSleep = { displays in
+            ResolutionService.shared.snapshotModes(for: displays)
+        }
+        displayManager.onDisplaysDidWake = { displays in
+            Task { @MainActor in
+                await ResolutionService.shared.restoreModesAfterWake(for: displays)
+                DisplayColorModeService.shared.scheduleProtectedRestore(
+                    using: liveDisplaysProvider,
+                    delays: [0.3, 1.5, 3.5]
+                )
+                DitherService.shared.scheduleReapply(
+                    using: liveDisplaysProvider,
+                    delays: [0.5, 2.5]
+                )
+            }
+        }
+        displayManager.onWillTerminate = {
+            if let obs = screenParametersObserver {
+                NotificationCenter.default.removeObserver(obs)
+                screenParametersObserver = nil
+            }
+            MirroredModeService.shared.teardownAll()
+        }
+    }
+
+    public static func wireDefaultDisplayManager() {
+        wire(displayManager: .shared)
+    }
+
+    /// `false` on Apple A-series chips that cap HiDPI backing stores at panel resolution.
+    public nonisolated static let smoothScalingSupported: Bool = {
+        var size = 0
+        guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 0 else {
+            return true
+        }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname("machdep.cpu.brand_string", &buffer, &size, nil, 0) == 0 else {
+            return true
+        }
+        let brand = String(bytes: buffer.prefix { $0 != 0 }, encoding: .utf8) ?? ""
+        return !brand.hasPrefix("Apple A")
+    }()
+
+    public func isHiDPIEnabled(vendor: UInt32, product: UInt32) -> Bool {
+        guard vendor != 0, product != 0 else { return false }
+        let url = HiDPIOverrideCommand.overrideFileURL(vendor: vendor, product: product, root: overridesRoot)
+        guard let data = try? Data(contentsOf: url),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let modes = dict["scale-resolutions"] as? [Data] else {
+            return false
+        }
+        return !modes.isEmpty
+    }
+
+    /// Order-independent check against the on-disk `scale-resolutions` array.
+    public func overridePlistMatches(vendor: UInt32, product: UInt32, scaledModes: [Data]) -> Bool {
+        guard vendor != 0, product != 0 else { return false }
+        let url = HiDPIOverrideCommand.overrideFileURL(vendor: vendor, product: product, root: overridesRoot)
+        guard let data = try? Data(contentsOf: url),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let existing = dict["scale-resolutions"] as? [Data] else {
+            return false
+        }
+        return Set(existing) == Set(scaledModes)
+    }
+
+    public func smoothScalingWouldPrompt(
+        vendor: UInt32,
+        product: UInt32,
+        nativeWidth: Int,
+        nativeHeight: Int
+    ) -> Bool {
+        let target = Self.generateSmoothScaledModes(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
+        guard !target.isEmpty else { return false }
+        return !overridePlistMatches(vendor: vendor, product: product, scaledModes: target)
+    }
+
+    /// Installs the HiDPI override plist for `display`; returns `nil` on success or an error message.
+    public func enableSmoothScaling(for display: DisplayInfo, softReconnect shouldReconnect: Bool = false) async -> String? {
+        guard !display.isBuiltin else {
+            return "内置显示器无需安装 HiDPI 配置文件。"
+        }
+        let nativeW = display.nativeWidth > 0 ? display.nativeWidth : (display.currentMode?.pixelWidth ?? 0)
+        let nativeH = display.nativeHeight > 0 ? display.nativeHeight : (display.currentMode?.pixelHeight ?? 0)
+        guard nativeW > 0, nativeH > 0 else {
+            return "无法读取该显示器的原生分辨率。"
+        }
+
+        let err = await enableSmoothScaling(
+            vendor: display.vendorID,
+            product: display.productID,
+            nativeWidth: nativeW,
+            nativeHeight: nativeH
+        )
+        if let err {
+            return err
+        }
+
+        display.isHiDPIOverrideEnabled = isHiDPIEnabled(vendor: display.vendorID, product: display.productID)
+        if shouldReconnect {
+            _ = await softReconnect(display: display)
+        } else {
+            ResolutionService.shared.scheduleRefreshModes(for: display)
+        }
+        return nil
+    }
+
+    /// Installs the HiDPI override plist, skipping admin auth when the on-disk plist already matches.
+    public func enableSmoothScaling(
+        vendor: UInt32,
+        product: UInt32,
+        nativeWidth: Int,
+        nativeHeight: Int
+    ) async -> String? {
+        let target = Self.generateSmoothScaledModes(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
+        guard !target.isEmpty else {
+            return "无法为当前分辨率生成有效的 HiDPI 档位。"
+        }
+
+        if overridePlistMatches(vendor: vendor, product: product, scaledModes: target) {
+            triggerDisplayReenumeration(vendor: vendor, product: product)
+            return nil
+        }
+
+        let script: String
+        do {
+            script = try HiDPIOverrideCommand.install(
+                vendor: vendor,
+                product: product,
+                scaledModes: target,
+                root: overridesRoot,
+                owner: owner
+            )
+        } catch {
+            return "生成 HiDPI 配置脚本失败：\(error.localizedDescription)"
+        }
+
+        if let err = await executePrivilegedCommand(script) {
+            return err
+        }
+
+        triggerDisplayReenumeration(vendor: vendor, product: product)
+        return nil
+    }
+
+    /// Removes `scale-resolutions` for `display`, preserving unrelated keys; returns `nil` on success or an error message.
+    public func disableHiDPI(for display: DisplayInfo, softReconnect shouldReconnect: Bool = false) async -> String? {
+        let err = await disableHiDPI(vendor: display.vendorID, product: display.productID)
+        if let err {
+            return err
+        }
+        display.isHiDPIOverrideEnabled = isHiDPIEnabled(vendor: display.vendorID, product: display.productID)
+        if shouldReconnect && !display.isBuiltin {
+            _ = await softReconnect(display: display)
+        } else {
+            ResolutionService.shared.scheduleRefreshModes(for: display)
+        }
+        return nil
+    }
+
+    public func disableHiDPI(vendor: UInt32, product: UInt32) async -> String? {
+        guard isHiDPIEnabled(vendor: vendor, product: product) else { return nil }
+        let script: String
+        do {
+            script = try HiDPIOverrideCommand.remove(
+                vendor: vendor,
+                product: product,
+                root: overridesRoot,
+                owner: owner
+            )
+        } catch {
+            return "生成移除 HiDPI 配置脚本失败：\(error.localizedDescription)"
+        }
+
+        if let err = await executePrivilegedCommand(script) {
+            return err
+        }
+
+        triggerDisplayReenumeration(vendor: vendor, product: product)
+        return nil
+    }
+
+    /// Runs `shellCommand` with admin privileges off the main thread while suppressing panel auto-dismiss; returns `nil` on success or an error message.
+    public func executePrivilegedCommand(_ shellCommand: String) async -> String? {
+        let escaped = HiDPIOverrideCommand.appleScriptLiteral(shellCommand)
+        let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 500_000_000)
+        }
+
+        return await withCheckedContinuation { continuation in
+            Self.scriptQueue.async {
+                let source = "do shell script \"\(escaped)\" with administrator privileges"
+                guard let appleScript = NSAppleScript(source: source) else {
+                    continuation.resume(returning: "无法创建管理员授权脚本。")
+                    return
+                }
+                var errorDict: NSDictionary?
+                _ = appleScript.executeAndReturnError(&errorDict)
+                guard let errorDict else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let errorNumber = (errorDict[NSAppleScript.errorNumber] as? NSNumber)?.intValue
+                let message = (errorDict[NSAppleScript.errorMessage] as? String) ?? "未知错误"
+                if errorNumber == -128 || message.localizedCaseInsensitiveContains("cancel") {
+                    continuation.resume(returning: "已取消管理员授权。")
+                } else {
+                    continuation.resume(returning: "管理员授权执行失败：\(message)")
+                }
+            }
+        }
+    }
+
+    public func triggerDisplayReenumeration(vendor: UInt32, product: UInt32) {
+        var iterator: io_iterator_t = 0
+        guard let matching = IOServiceMatching("IODisplayConnect"),
+              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+            return
+        }
+        defer { IOObjectRelease(iterator) }
+
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+
+            guard let info = IODisplayCreateInfoDictionary(
+                service,
+                IOOptionBits(kIODisplayOnlyPreferredName)
+            )?.takeRetainedValue() as NSDictionary? else {
+                continue
+            }
+
+            guard let serviceVendor = Self.readUInt32(from: info, key: "DisplayVendorID"),
+                  let serviceProduct = Self.readUInt32(from: info, key: "DisplayProductID"),
+                  serviceVendor == vendor,
+                  serviceProduct == product else {
+                continue
+            }
+
+            let probeStatus = IOServiceRequestProbe(service, 0)
+            FoveaLog.hidpi.info("IOServiceRequestProbe(vendor=\(vendor, privacy: .public), product=\(product, privacy: .public)) -> \(probeStatus, privacy: .public)")
+            break
+        }
+    }
+
+    @discardableResult
+    public func softReconnect(display: DisplayInfo) async -> Bool {
+        guard !display.isBuiltin, !display.isVirtual else { return false }
+        let ok = await softReconnect(displayID: display.displayID)
+        if ok {
+            await ResolutionService.shared.refreshModes(for: display)
+        }
+        return ok
+    }
+
+    /// Toggles `SLSConfigureDisplayEnabled` to re-enumerate modes; refuses built-in or single-display setups.
+    @discardableResult
+    public func softReconnect(displayID: CGDirectDisplayID) async -> Bool {
+        guard displayID != kCGNullDirectDisplay,
+              !CGHelpers.isBuiltin(displayID) else {
+            return false
+        }
+        let active = CGHelpers.activeDisplays()
+        guard active.count > 1 else {
+            FoveaLog.hidpi.notice("Skipping soft-reconnect for display \(displayID, privacy: .public): only active display")
+            return false
+        }
+
+        let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 1_000_000_000)
+        }
+
+        DisplayPowerService.shared.setTopologyBusy(true)
+        defer { DisplayPowerService.shared.setTopologyBusy(false) }
+
+        // Hold DDC queues across disable/re-enable to avoid WindowServer deadlocking behind an Apple Silicon I2C call.
+        let releaseDDC = await DDCService.shared.hold()
+        defer { releaseDDC() }
+
+        let disabled = await Self.configureDisplayEnabled(displayID, enabled: false)
+        guard disabled else {
+            FoveaLog.hidpi.info("Soft-reconnect disable step unavailable or failed for display \(displayID, privacy: .public)")
+            return false
+        }
+
+        try? await Task.sleep(nanoseconds: 450_000_000)
+
+        var reenabled = await Self.configureDisplayEnabled(displayID, enabled: true)
+        if !reenabled {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            reenabled = await Self.configureDisplayEnabled(displayID, enabled: true)
+        }
+
+        if reenabled {
+            _ = await DisplayReconfigWaiter.shared.next(
+                for: displayID,
+                matching: [.enabledFlag, .addFlag, .setModeFlag],
+                timeout: 2.0
+            )
+            FoveaLog.hidpi.info("Soft-reconnect completed for display \(displayID, privacy: .public)")
+        } else {
+            FoveaLog.hidpi.error("Soft-reconnect re-enable failed for display \(displayID, privacy: .public)")
+        }
+        return reenabled
+    }
+
+    /// Encodes `(backingWidth, backingHeight)` as an 8-byte big-endian `scale-resolutions` entry.
+    public nonisolated static func encodeScaledMode(backingWidth: Int, backingHeight: Int) -> Data {
+        let w = UInt32(max(0, backingWidth))
+        let h = UInt32(max(0, backingHeight))
+        var bytes = [UInt8](repeating: 0, count: 8)
+        bytes[0] = UInt8((w >> 24) & 0xFF)
+        bytes[1] = UInt8((w >> 16) & 0xFF)
+        bytes[2] = UInt8((w >> 8) & 0xFF)
+        bytes[3] = UInt8(w & 0xFF)
+        bytes[4] = UInt8((h >> 24) & 0xFF)
+        bytes[5] = UInt8((h >> 16) & 0xFF)
+        bytes[6] = UInt8((h >> 8) & 0xFF)
+        bytes[7] = UInt8(h & 0xFF)
+        return Data(bytes)
+    }
+
+    public nonisolated static func decodeScaledMode(_ data: Data) -> (backingWidth: Int, backingHeight: Int)? {
+        guard data.count == 8 else { return nil }
+        let start = data.startIndex
+        let w = (UInt32(data[start]) << 24)
+            | (UInt32(data[start + 1]) << 16)
+            | (UInt32(data[start + 2]) << 8)
+            | UInt32(data[start + 3])
+        let h = (UInt32(data[start + 4]) << 24)
+            | (UInt32(data[start + 5]) << 16)
+            | (UInt32(data[start + 6]) << 8)
+            | UInt32(data[start + 7])
+        return (Int(w), Int(h))
+    }
+
+    public nonisolated static func generateSmoothScaledModes(
+        nativeWidth: Int,
+        nativeHeight: Int,
+        minScale: Double = 0.5
+    ) -> [Data] {
+        smoothScaledLogicalSizes(
+            nativeWidth: nativeWidth,
+            nativeHeight: nativeHeight,
+            minScale: minScale
+        ).map { size in
+            encodeScaledMode(backingWidth: size.width * 2, backingHeight: size.height * 2)
+        }
+    }
+
+    public nonisolated static func smoothScaledLogicalSizes(
+        nativeWidth: Int,
+        nativeHeight: Int,
+        minScale: Double = 0.5
+    ) -> [LogicalResolution] {
+        guard nativeWidth > 0, nativeHeight > 0 else { return [] }
+        let clampedMinScale = min(1.0, max(0.25, minScale))
+        let aspect = Double(nativeWidth) / Double(nativeHeight)
+        let minWidth = max(800, Int((Double(nativeWidth) * clampedMinScale).rounded()))
+        // Cap logical width at 8192 so 2x backing stays within the 16384px limit.
+        let maxLogicalWidth = min(nativeWidth, 8_192)
+
+        var byWidth: [Int: Int] = [:]
+
+        if maxLogicalWidth >= 800, nativeHeight >= 600, nativeHeight <= 8_192 {
+            byWidth[maxLogicalWidth] = Int((Double(maxLogicalWidth) / aspect).rounded())
+        }
+
+        var w = maxLogicalWidth - (maxLogicalWidth % 16 == 0 ? 16 : (maxLogicalWidth % 16))
+        if w == maxLogicalWidth { w -= 16 }
+        while w >= minWidth {
+            let h = Int((Double(w) / aspect).rounded())
+            if w >= 800, h >= 600, h <= 8_192 {
+                byWidth[w] = h
+            }
+            w -= 16
+        }
+
+        for candidate in canonicalErgonomicStops {
+            guard candidate.width <= maxLogicalWidth,
+                  candidate.width >= minWidth,
+                  candidate.width >= 800,
+                  candidate.height >= 600,
+                  candidate.height <= 8_192 else {
+                continue
+            }
+            let candidateAspect = Double(candidate.width) / Double(candidate.height)
+            guard abs(candidateAspect - aspect) / aspect < 0.015 else { continue }
+            if byWidth[candidate.width] == nil {
+                byWidth[candidate.width] = Int((Double(candidate.width) / aspect).rounded())
+            }
+        }
+
+        return byWidth.keys
+            .sorted(by: >)
+            .compactMap { width in
+                guard let height = byWidth[width] else { return nil }
+                return LogicalResolution(width: width, height: height)
+            }
+    }
+
+    private nonisolated static let canonicalErgonomicStops: [LogicalResolution] = [
+        LogicalResolution(width: 3840, height: 2160),
+        LogicalResolution(width: 3360, height: 1890),
+        LogicalResolution(width: 3200, height: 1800),
+        LogicalResolution(width: 3008, height: 1692),
+        LogicalResolution(width: 2560, height: 1440),
+        LogicalResolution(width: 2304, height: 1296),
+        LogicalResolution(width: 2048, height: 1152),
+        LogicalResolution(width: 1920, height: 1080),
+        LogicalResolution(width: 1600, height: 900),
+        LogicalResolution(width: 1440, height: 810),
+        LogicalResolution(width: 1280, height: 720),
+        LogicalResolution(width: 2560, height: 1600),
+        LogicalResolution(width: 2304, height: 1440),
+        LogicalResolution(width: 1920, height: 1200),
+        LogicalResolution(width: 1680, height: 1050),
+        LogicalResolution(width: 1440, height: 900),
+        LogicalResolution(width: 1280, height: 800),
+        LogicalResolution(width: 5120, height: 2160),
+        LogicalResolution(width: 3840, height: 1620),
+        LogicalResolution(width: 3440, height: 1440),
+        LogicalResolution(width: 3008, height: 1260),
+        LogicalResolution(width: 2560, height: 1080),
+        LogicalResolution(width: 2560, height: 1072),
+        LogicalResolution(width: 2288, height: 958),
+        LogicalResolution(width: 2048, height: 858),
+        LogicalResolution(width: 1920, height: 804),
+        LogicalResolution(width: 1720, height: 720),
+        LogicalResolution(width: 5120, height: 1440),
+        LogicalResolution(width: 3840, height: 1080),
+        LogicalResolution(width: 3200, height: 900),
+        LogicalResolution(width: 2560, height: 720)
+    ]
+
+    private static func readUInt32(from dict: NSDictionary, key: String) -> UInt32? {
+        if let value = dict[key] as? UInt32 {
+            return value
+        }
+        if let value = dict[key] as? NSNumber {
+            return value.uint32Value
+        }
+        if let value = dict[key] as? Int {
+            return UInt32(bitPattern: Int32(truncatingIfNeeded: value))
+        }
+        return nil
+    }
+
+    private static func configureDisplayEnabled(_ displayID: CGDirectDisplayID, enabled: Bool) async -> Bool {
+        await CGHelpers.runWithTimeout(seconds: 6, fallback: false) {
+            var config: CGDisplayConfigRef?
+            guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else {
+                return false
+            }
+            let status = SLSConfigureDisplayEnabled(cfg, displayID, enabled)
+            guard status == .success else {
+                CGCancelDisplayConfiguration(cfg)
+                return false
+            }
+            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
+            return CGCompleteDisplayConfiguration(cfg, .forSession) == .success
+        }
+    }
+}

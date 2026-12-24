@@ -2,24 +2,24 @@
 import PackageDescription
 
 let package = Package(
-    name: "Temoto",
+    name: "Fovea",
     platforms: [
         .macOS(.v14)
     ],
     products: [
         .library(
-            name: "TemotoCore",
-            targets: ["TemotoCore"]
+            name: "FoveaCore",
+            targets: ["FoveaCore"]
         ),
         .executable(
-            name: "Temoto",
-            targets: ["Temoto"]
+            name: "Fovea",
+            targets: ["Fovea"]
         )
     ],
     targets: [
         .target(
-            name: "CTemotoBridge",
-            path: "Sources/CTemotoBridge",
+            name: "CFoveaBridge",
+            path: "Sources/CFoveaBridge",
             publicHeadersPath: "include",
             linkerSettings: [
                 .linkedFramework("Foundation"),
@@ -28,9 +28,9 @@ let package = Package(
             ]
         ),
         .target(
-            name: "TemotoCore",
-            dependencies: ["CTemotoBridge"],
-            path: "Sources/TemotoCore",
+            name: "FoveaCore",
+            dependencies: ["CFoveaBridge"],
+            path: "Sources/FoveaCore",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("Carbon"),
@@ -43,17 +43,17 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "Temoto",
-            dependencies: ["TemotoCore"],
-            path: "Sources/Temoto",
+            name: "Fovea",
+            dependencies: ["FoveaCore"],
+            path: "Sources/Fovea",
             linkerSettings: [
                 .linkedFramework("AppKit")
             ]
         ),
         .testTarget(
-            name: "TemotoCoreTests",
-            dependencies: ["TemotoCore"],
-            path: "Tests/TemotoCoreTests"
+            name: "FoveaCoreTests",
+            dependencies: ["FoveaCore"],
+            path: "Tests/FoveaCoreTests"
         )
     ]
 )

@@ -19,7 +19,7 @@ jobs:
     name: Build & Publish Universal Release
     runs-on: macos-15
     env:
-      KEYCHAIN_PATH: ${{ runner.temp }}/temoto-signing.keychain-db
+      KEYCHAIN_PATH: ${{ runner.temp }}/fovea-signing.keychain-db
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -91,8 +91,8 @@ jobs:
           TAG="${{ steps.version.outputs.tag }}"
           VER="${{ steps.version.outputs.version }}"
           ASSETS=(
-            "dist/Temoto-${VER}-macOS.zip"
-            "dist/Temoto-${VER}-macOS.dmg"
+            "dist/Fovea-${VER}-macOS.zip"
+            "dist/Fovea-${VER}-macOS.dmg"
             "dist/SHA256SUMS.txt"
           )
 
@@ -100,6 +100,6 @@ jobs:
             gh release upload "${TAG}" "${ASSETS[@]}" --clobber
           else
             gh release create "${TAG}" "${ASSETS[@]}" \
-              --title "Temoto ${TAG}" \
+              --title "Fovea ${TAG}" \
               --generate-notes
           fi

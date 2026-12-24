@@ -5,17 +5,17 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
     <key>CFBundleDisplayName</key>
-    <string>Temoto</string>
+    <string>Fovea</string>
     <key>CFBundleExecutable</key>
-    <string>Temoto</string>
+    <string>Fovea</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.temoto.app</string>
+    <string>com.fovea.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Temoto</string>
+    <string>Fovea</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -29,11 +29,11 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAccessibilityUsageDescription</key>
-    <string>Temoto 需要辅助功能权限以监听键盘亮度键与音量键，并直接调节外接显示器亮度与音量。</string>
+    <string>Fovea 需要辅助功能权限以监听键盘亮度键与音量键，并直接调节外接显示器亮度与音量。</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright © 2026 Temoto Contributors. Licensed under GNU GPLv3.</string>
+    <string>Copyright © 2026 Fovea Contributors. Licensed under GNU GPLv3.</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
 </dict>

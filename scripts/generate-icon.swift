@@ -15,7 +15,7 @@ let outputPath: String = {
 
 let outputURL = URL(fileURLWithPath: outputPath)
 let tempRoot = FileManager.default.temporaryDirectory
-    .appendingPathComponent("temoto-icon-\(UUID().uuidString)", isDirectory: true)
+    .appendingPathComponent("fovea-icon-\(UUID().uuidString)", isDirectory: true)
 let iconsetURL = tempRoot.appendingPathComponent("AppIcon.iconset", isDirectory: true)
 
 func drawIcon(pixelSize: Int) -> NSBitmapImageRep? {

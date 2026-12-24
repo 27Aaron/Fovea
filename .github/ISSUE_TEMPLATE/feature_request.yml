@@ -14,6 +14,6 @@ body:
     id: proposal
     attributes:
       label: 期望方案
-      description: 你希望 Temoto 如何支持或交互
+      description: 你希望 Fovea 如何支持或交互
     validations:
       required: true

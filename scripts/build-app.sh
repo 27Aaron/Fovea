@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Temoto"
+APP_NAME="Fovea"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 INFO_PLIST="${ROOT_DIR}/Resources/Info.plist"
@@ -70,7 +70,7 @@ if [[ "${REGEN_ICON}" -eq 1 || ! -f "${ICON_FILE}" ]]; then
     swift "${ROOT_DIR}/scripts/generate-icon.swift" "${ICON_FILE}"
 fi
 
-BUILD_BASE="${SCRATCH_PATH:-/tmp/temoto-build-dist}"
+BUILD_BASE="${SCRATCH_PATH:-/tmp/fovea-build-dist}"
 cd "${ROOT_DIR}"
 
 if [[ "${UNIVERSAL}" -eq 1 ]]; then
@@ -102,8 +102,8 @@ fi
 
 cp "${INFO_PLIST}" "${APP_BUNDLE}/Contents/Info.plist"
 GIT_SHA="$(git -C "${ROOT_DIR}" rev-parse --short=7 HEAD 2>/dev/null || echo dev)"
-/usr/libexec/PlistBuddy -c "Delete :TemotoGitCommit" "${APP_BUNDLE}/Contents/Info.plist" 2>/dev/null || true
-/usr/libexec/PlistBuddy -c "Add :TemotoGitCommit string ${GIT_SHA}" "${APP_BUNDLE}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Delete :FoveaGitCommit" "${APP_BUNDLE}/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :FoveaGitCommit string ${GIT_SHA}" "${APP_BUNDLE}/Contents/Info.plist"
 
 cp "${ICON_FILE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
@@ -213,7 +213,7 @@ if [[ -n "${SIGN_IDENTITY}" ]]; then
 else
     for pattern in \
         '^Developer ID Application:' \
-        '^Temoto Dev$' \
+        '^Fovea Dev$' \
         '^Apple Development:'; do
         PICKED="$(pick_valid_identity "${pattern}")"
         if [[ -n "${PICKED}" ]]; then
@@ -234,7 +234,7 @@ if [[ "${SIGN_IDENTITY}" != "-" && "${SIGN_LABEL}" == Apple\ Development:* ]]; t
     CERT_OU="$(extract_cert_ou "${SIGN_IDENTITY}")"
     if [[ -n "${CERT_OU}" ]]; then
         APP_SIGN_ARGS+=(
-            -r="designated => identifier \"com.temoto.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[subject.OU] = \"${CERT_OU}\""
+            -r="designated => identifier \"com.fovea.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[subject.OU] = \"${CERT_OU}\""
         )
     fi
 elif [[ "${SIGN_IDENTITY}" != "-" && "${SIGN_LABEL}" == Developer\ ID\ Application:* ]]; then

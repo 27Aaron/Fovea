@@ -45,7 +45,7 @@ done
 
 ROOT_DIR="$(cd "${ROOT_DIR}" && pwd)"
 
-echo "==> Running Temoto static & policy checks (${ROOT_DIR})..."
+echo "==> Running Fovea static & policy checks (${ROOT_DIR})..."
 
 python3 - "${ROOT_DIR}" <<'PY'
 import os
@@ -80,6 +80,7 @@ ALIGNMENT_TCC_RE = re.compile(
 )
 FORBIDDEN_PATTERNS = [
     ("brand-leak", re.compile(r"\bCrisp\b")),
+    ("brand-leak", re.compile(r"\bTemoto\b", re.IGNORECASE)),
     ("brand-leak", re.compile(r"didriksg", re.IGNORECASE)),
     ("brand-leak", re.compile(r"MiDisplay", re.IGNORECASE)),
     ("forbidden-non-goal", re.compile(r"\bCGDisplaySetInvertedPolarity\b")),
@@ -334,7 +335,7 @@ TEXTFIELD_SUBCLASS_RE = re.compile(r"\bclass\s+\w+\s*:\s*NSTextField\b")
 FOCUS_RING_NONE_RE = re.compile(r"\bfocusRingType\s*=\s*\.none\b")
 BECOME_FIRST_RESPONDER_RE = re.compile(r"\boverride\s+func\s+becomeFirstResponder\s*\(")
 POPUP_NO_EXPAND_RE = re.compile(
-    r"(?:(?:let|var)\s+|self\.)?(\w+)\s*=\s*TemotoPopUpButton\([^)]*expandsToFill\s*:\s*false"
+    r"(?:(?:let|var)\s+|self\.)?(\w+)\s*=\s*FoveaPopUpButton\([^)]*expandsToFill\s*:\s*false"
 )
 CLIPVIEW_TOP_PIN_RE = re.compile(
     r"\b(\w+)\.topAnchor\.constraint\(\s*equalTo\s*:\s*(\w+(?:\.contentView)?)\.topAnchor\b"
@@ -363,7 +364,7 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
     def is_scroll_view(ident):
         return bool(
             re.search(rf"\b{re.escape(ident)}\.(?:documentView|hasVerticalScroller|hasHorizontalScroller)\b", full_code)
-            or re.search(rf"\b{re.escape(ident)}\s*(?::[^=]+)?=\s*(?:NSScrollView|TemotoOverlayScrollView)\b", full_code)
+            or re.search(rf"\b{re.escape(ident)}\s*(?::[^=]+)?=\s*(?:NSScrollView|FoveaOverlayScrollView)\b", full_code)
         )
 
     # no-clipview-top-pin: reject .topAnchor pins to unflipped vertical NSClipView
@@ -495,9 +496,9 @@ for subdir in ("Sources", "Tests"):
                     lno = start_line + offset
                     if subdir == "Sources" and SWIFTUI_IMPORT_RE.search(cline):
                         add_violation(rel_path, lno, "no-swiftui", "import SwiftUI is forbidden in Sources/")
-                    if rel_path.startswith("Sources/Temoto/") and POPUP_RE.search(cline):
-                        add_violation(rel_path, lno, "no-stock-popup", "Use TemotoPopUpButton instead of NSPopUpButton")
-                    if rel_path.startswith("Sources/Temoto/Alignment/"):
+                    if rel_path.startswith("Sources/Fovea/") and POPUP_RE.search(cline):
+                        add_violation(rel_path, lno, "no-stock-popup", "Use FoveaPopUpButton instead of NSPopUpButton")
+                    if rel_path.startswith("Sources/Fovea/Alignment/"):
                         m = ALIGNMENT_TCC_RE.search(cline)
                         if m:
                             add_violation(rel_path, lno, "alignment-zero-tcc", f"Forbidden TCC/AX/global monitor API in Alignment/: {m.group(1)}")
@@ -511,7 +512,7 @@ for subdir in ("Sources", "Tests"):
 
         if subdir == "Sources" and is_swift:
             check_cg_cancel_after_complete(rel_path, code_segments)
-        if rel_path.startswith("Sources/Temoto/") and is_swift:
+        if rel_path.startswith("Sources/Fovea/") and is_swift:
             check_ui_ergonomic_guards(rel_path, code_segments)
 
 # Inspect scripts/ comments + bash syntax
@@ -548,12 +549,12 @@ else:
             add_violation(info_plist_rel, 1, "info-plist", "LSUIElement must be true")
         if plist.get("NSHighResolutionCapable") is not True:
             add_violation(info_plist_rel, 1, "info-plist", "NSHighResolutionCapable must be true")
-        if plist.get("CFBundleIdentifier") != "com.temoto.app":
+        if plist.get("CFBundleIdentifier") != "com.fovea.app":
             add_violation(
                 info_plist_rel,
                 1,
                 "info-plist",
-                f"CFBundleIdentifier must be com.temoto.app (got {plist.get('CFBundleIdentifier')!r})",
+                f"CFBundleIdentifier must be com.fovea.app (got {plist.get('CFBundleIdentifier')!r})",
             )
 
 if violations:
@@ -569,7 +570,7 @@ if [[ "${RUN_FULL}" -eq 1 ]]; then
     if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer" ]]; then
         export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
     fi
-    BASE_SCRATCH="${SCRATCH_PATH:-/tmp/temoto-build-lint}"
+    BASE_SCRATCH="${SCRATCH_PATH:-/tmp/fovea-build-lint}"
     cd "${ROOT_DIR}"
 
     echo "==> Running swift test (arm64)..."

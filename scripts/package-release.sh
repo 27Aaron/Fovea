@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Temoto"
+APP_NAME="Fovea"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/${APP_NAME}.app"
 
@@ -76,7 +76,7 @@ echo "==> Creating ${ZIP_PATH}..."
 rm -f "${ZIP_PATH}"
 ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
 
-# Package DMG from the already-built dist/Temoto.app without triggering a second compile.
+# Package DMG from the already-built dist/Fovea.app without triggering a second compile.
 "${ROOT_DIR}/scripts/build-dmg.sh"
 mv -f "${DIST_DIR}/${APP_NAME}.dmg" "${DMG_PATH}"
 

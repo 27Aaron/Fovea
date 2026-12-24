@@ -1,0 +1,1068 @@
+import Foundation
+import AppKit
+import CoreGraphics
+import ApplicationServices
+import IOKit.hid
+import os
+import os.log
+
+public enum MediaKeyAction: Equatable, Sendable {
+    case brightnessUp(fine: Bool)
+    case brightnessDown(fine: Bool)
+    case volumeUp(fine: Bool)
+    case volumeDown(fine: Bool)
+    case mute
+
+    public var isVolume: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .mute: return true
+        case .brightnessUp, .brightnessDown: return false
+        }
+    }
+}
+
+public enum MediaKeyCode: Equatable, Hashable, Sendable {
+    case brightnessUp
+    case brightnessDown
+    case volumeUp
+    case volumeDown
+    case mute
+
+    public var isVolume: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .mute: return true
+        case .brightnessUp, .brightnessDown: return false
+        }
+    }
+
+    public var isBrightness: Bool {
+        !isVolume
+    }
+}
+
+public enum MediaKeyPhase: Equatable, Hashable, Sendable {
+    case down
+    case up
+}
+
+public struct MediaKeyModifiers: OptionSet, Equatable, Sendable {
+    public let rawValue: UInt8
+
+    public init(rawValue: UInt8) {
+        self.rawValue = rawValue
+    }
+
+    public static let option = MediaKeyModifiers(rawValue: 1 << 0)
+    public static let shift = MediaKeyModifiers(rawValue: 1 << 1)
+    public static let command = MediaKeyModifiers(rawValue: 1 << 2)
+    public static let control = MediaKeyModifiers(rawValue: 1 << 3)
+
+    public init(cgFlags: CGEventFlags) {
+        var value: UInt8 = 0
+        if cgFlags.contains(.maskAlternate) { value |= Self.option.rawValue }
+        if cgFlags.contains(.maskShift) { value |= Self.shift.rawValue }
+        if cgFlags.contains(.maskCommand) { value |= Self.command.rawValue }
+        if cgFlags.contains(.maskControl) { value |= Self.control.rawValue }
+        self.rawValue = value
+    }
+}
+
+public struct MediaKeyEvent: Equatable, Sendable {
+    public let code: MediaKeyCode
+    public let phase: MediaKeyPhase
+    public let isRepeat: Bool
+    public let modifiers: MediaKeyModifiers
+
+    public init(
+        code: MediaKeyCode,
+        phase: MediaKeyPhase,
+        isRepeat: Bool = false,
+        modifiers: MediaKeyModifiers = []
+    ) {
+        self.code = code
+        self.phase = phase
+        self.isRepeat = isRepeat
+        self.modifiers = modifiers
+    }
+}
+
+public enum MediaKeyDecision: Equatable, Sendable {
+    case passThrough
+    case passThroughStrippingOption
+    case consume(action: MediaKeyAction?, released: MediaKeyCode?)
+}
+
+/// Pure state machine pairing keyDown/keyUp consumption and Option-key temporary system passthrough.
+public struct MediaKeyPolicy: Equatable, Sendable {
+    private var consumedKeys: Set<MediaKeyCode> = []
+    private var optionPassedKeys: Set<MediaKeyCode> = []
+
+    public init() {}
+
+    public func isTrackingKeyUp(for code: MediaKeyCode) -> Bool {
+        consumedKeys.contains(code) || optionPassedKeys.contains(code)
+    }
+
+    public mutating func decide(event: MediaKeyEvent, canCapture: Bool) -> MediaKeyDecision {
+        switch event.phase {
+        case .up:
+            if consumedKeys.remove(event.code) != nil {
+                return .consume(action: nil, released: event.code)
+            }
+            if optionPassedKeys.remove(event.code) != nil {
+                return .passThroughStrippingOption
+            }
+            return .passThrough
+
+        case .down:
+            if event.modifiers.contains(.command) || event.modifiers.contains(.control) {
+                consumedKeys.remove(event.code)
+                optionPassedKeys.remove(event.code)
+                return .passThrough
+            }
+
+            guard canCapture else {
+                consumedKeys.remove(event.code)
+                optionPassedKeys.remove(event.code)
+                return .passThrough
+            }
+
+            // Holding bare Option temporarily passes through to macOS without opening System Settings.
+            if event.modifiers == .option {
+                consumedKeys.remove(event.code)
+                optionPassedKeys.insert(event.code)
+                return .passThroughStrippingOption
+            }
+
+            optionPassedKeys.remove(event.code)
+            consumedKeys.insert(event.code)
+
+            let fine = event.modifiers.contains([.option, .shift])
+            switch event.code {
+            case .brightnessUp:
+                return .consume(action: .brightnessUp(fine: fine), released: nil)
+            case .brightnessDown:
+                return .consume(action: .brightnessDown(fine: fine), released: nil)
+            case .volumeUp:
+                return .consume(action: .volumeUp(fine: fine), released: nil)
+            case .volumeDown:
+                return .consume(action: .volumeDown(fine: fine), released: nil)
+            case .mute:
+                return .consume(action: event.isRepeat ? nil : .mute, released: nil)
+            }
+        }
+    }
+
+    public mutating func reset() {
+        consumedKeys.removeAll()
+        optionPassedKeys.removeAll()
+    }
+}
+
+/// Bidirectional time-window deduplicator between `CGEventTap` and `IOHIDManager` brightness keys.
+public struct BrightnessKeyDeduplicator: Equatable, Sendable {
+    private struct Key: Hashable {
+        let code: MediaKeyCode
+        let phase: MediaKeyPhase
+    }
+
+    public let windowSeconds: TimeInterval
+    private var lastCGEventTimestamps: [Key: TimeInterval] = [:]
+    private var lastHIDEventTimestamps: [Key: TimeInterval] = [:]
+
+    public init(windowSeconds: TimeInterval = 0.040) {
+        self.windowSeconds = windowSeconds
+    }
+
+    public mutating func recordCGEventAndShouldDispatch(
+        code: MediaKeyCode,
+        phase: MediaKeyPhase,
+        isRepeat: Bool,
+        at timestamp: TimeInterval
+    ) -> Bool {
+        let key = Key(code: code, phase: phase)
+        if !isRepeat,
+           let hidTime = lastHIDEventTimestamps[key],
+           timestamp >= hidTime,
+           (timestamp - hidTime) <= windowSeconds {
+            lastHIDEventTimestamps.removeValue(forKey: key)
+            return false
+        }
+        lastCGEventTimestamps[key] = timestamp
+        return true
+    }
+
+    public mutating func shouldAcceptHIDEvent(
+        code: MediaKeyCode,
+        phase: MediaKeyPhase,
+        at timestamp: TimeInterval
+    ) -> Bool {
+        let key = Key(code: code, phase: phase)
+        if let cgTime = lastCGEventTimestamps[key],
+           timestamp >= cgTime,
+           (timestamp - cgTime) <= windowSeconds {
+            lastCGEventTimestamps.removeValue(forKey: key)
+            return false
+        }
+        lastHIDEventTimestamps[key] = timestamp
+        return true
+    }
+
+    public mutating func reset() {
+        lastCGEventTimestamps.removeAll()
+        lastHIDEventTimestamps.removeAll()
+    }
+}
+
+public enum MediaKeyParser {
+    public static let cgEventTypeSystemDefinedRaw: UInt32 = 14
+    public static let nxSubtypeAuxControlButtons: Int16 = 8
+
+    public static let nxKeySoundUp: Int = 0
+    public static let nxKeySoundDown: Int = 1
+    public static let nxKeyBrightnessUp: Int = 2
+    public static let nxKeyBrightnessDown: Int = 3
+    public static let nxKeyMute: Int = 7
+
+    public static let hidPageConsumer: UInt32 = 0x0C
+    public static let hidUsageBrightnessUp: UInt32 = 0x006F
+    public static let hidUsageBrightnessDown: UInt32 = 0x0070
+
+    /// Decodes `NX_SYSDEFINED` key-down events (`subtype == 8`); returns `nil` on key-up.
+    public static func parseSystemDefined(
+        subtype: Int16,
+        data1: Int,
+        flags: CGEventFlags
+    ) -> MediaKeyAction? {
+        guard let event = parseSystemDefinedEvent(subtype: subtype, data1: data1, flags: flags),
+              event.phase == .down else {
+            return nil
+        }
+        let fine = flags.contains([.maskAlternate, .maskShift])
+        switch event.code {
+        case .brightnessUp: return .brightnessUp(fine: fine)
+        case .brightnessDown: return .brightnessDown(fine: fine)
+        case .volumeUp: return .volumeUp(fine: fine)
+        case .volumeDown: return .volumeDown(fine: fine)
+        case .mute: return .mute
+        }
+    }
+
+    /// Decodes both key-down (`0x0A`) and key-up (`0x0B`) `NX_SYSDEFINED` media events.
+    public static func parseSystemDefinedEvent(
+        subtype: Int16,
+        data1: Int,
+        flags: CGEventFlags
+    ) -> MediaKeyEvent? {
+        guard subtype == nxSubtypeAuxControlButtons else { return nil }
+        let rawState = (data1 >> 8) & 0xFF
+        let phase: MediaKeyPhase
+        if rawState == 0x0A {
+            phase = .down
+        } else if rawState == 0x0B {
+            phase = .up
+        } else {
+            return nil
+        }
+
+        let isRepeat = (data1 & 0x01) != 0
+        let keyCode = (data1 >> 16) & 0xFF
+        let mappedCode: MediaKeyCode
+        switch keyCode {
+        case nxKeyBrightnessUp:
+            mappedCode = .brightnessUp
+        case nxKeyBrightnessDown:
+            mappedCode = .brightnessDown
+        case nxKeySoundUp:
+            mappedCode = .volumeUp
+        case nxKeySoundDown:
+            mappedCode = .volumeDown
+        case nxKeyMute:
+            mappedCode = .mute
+        default:
+            return nil
+        }
+
+        return MediaKeyEvent(
+            code: mappedCode,
+            phase: phase,
+            isRepeat: phase == .down && isRepeat,
+            modifiers: MediaKeyModifiers(cgFlags: flags)
+        )
+    }
+
+    /// Decodes raw brightness keycodes for clamshell mode (`144`/`145`) and F14/F15 keyboards (`107`/`113`).
+    public static func parseRawKeyDown(
+        keyCode: Int64,
+        flags: CGEventFlags
+    ) -> MediaKeyAction? {
+        guard let event = parseRawKeyEvent(keyCode: keyCode, isDown: true, isRepeat: false, flags: flags) else {
+            return nil
+        }
+        let fine = flags.contains([.maskAlternate, .maskShift])
+        switch event.code {
+        case .brightnessUp: return .brightnessUp(fine: fine)
+        case .brightnessDown: return .brightnessDown(fine: fine)
+        default: return nil
+        }
+    }
+
+    public static func parseRawKeyEvent(
+        keyCode: Int64,
+        isDown: Bool,
+        isRepeat: Bool,
+        flags: CGEventFlags
+    ) -> MediaKeyEvent? {
+        let mappedCode: MediaKeyCode
+        switch keyCode {
+        case 144, 113:
+            mappedCode = .brightnessUp
+        case 145, 107:
+            mappedCode = .brightnessDown
+        default:
+            return nil
+        }
+        return MediaKeyEvent(
+            code: mappedCode,
+            phase: isDown ? .down : .up,
+            isRepeat: isDown && isRepeat,
+            modifiers: MediaKeyModifiers(cgFlags: flags)
+        )
+    }
+
+    /// Decodes HID Consumer Page (`0x0C`) brightness controls (`0x006F` up / `0x0070` down).
+    public static func parseHIDConsumerBrightness(
+        usagePage: UInt32,
+        usage: UInt32,
+        integerValue: Int,
+        flags: CGEventFlags
+    ) -> MediaKeyEvent? {
+        guard usagePage == hidPageConsumer else { return nil }
+        let mappedCode: MediaKeyCode
+        switch usage {
+        case hidUsageBrightnessUp:
+            mappedCode = .brightnessUp
+        case hidUsageBrightnessDown:
+            mappedCode = .brightnessDown
+        default:
+            return nil
+        }
+        return MediaKeyEvent(
+            code: mappedCode,
+            phase: integerValue != 0 ? .down : .up,
+            isRepeat: false,
+            modifiers: MediaKeyModifiers(cgFlags: flags)
+        )
+    }
+}
+
+private func foveaMediaKeyEventCallback(
+    proxy: CGEventTapProxy,
+    type: CGEventType,
+    event: CGEvent,
+    userInfo: UnsafeMutableRawPointer?
+) -> Unmanaged<CGEvent>? {
+    guard let userInfo else { return Unmanaged.passUnretained(event) }
+    let service = Unmanaged<MediaKeyService>.fromOpaque(userInfo).takeUnretainedValue()
+    return service.handleEventFromTapThread(type: type, event: event)
+}
+
+private func foveaHIDBrightnessCallback(
+    context: UnsafeMutableRawPointer?,
+    result: IOReturn,
+    sender: UnsafeMutableRawPointer?,
+    value: IOHIDValue
+) {
+    guard let context else { return }
+    let service = Unmanaged<MediaKeyService>.fromOpaque(context).takeUnretainedValue()
+    service.handleHIDValueOnTapThread(value)
+}
+
+private final class TapDecisionLatch: @unchecked Sendable {
+    enum StartAction {
+        case answerSync
+        case actDeferred
+        case skip
+    }
+
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var timedOut = false
+    private var answered = false
+    private var resultValue = false
+    private var lateActionAllowed = false
+
+    func beginOnMain() -> StartAction {
+        lock.lock()
+        defer { lock.unlock() }
+        if !timedOut {
+            return .answerSync
+        }
+        return lateActionAllowed ? .actDeferred : .skip
+    }
+
+    func finishSync(result: Bool) {
+        lock.lock()
+        self.resultValue = result
+        self.answered = true
+        lock.unlock()
+        semaphore.signal()
+    }
+
+    func wait(timeout: TimeInterval, lateAnswer: Bool, onTimeout: () -> Void) -> Bool {
+        let waitResult = semaphore.wait(timeout: .now() + timeout)
+        lock.lock()
+        defer { lock.unlock() }
+        if waitResult == .success && answered {
+            return resultValue
+        }
+        timedOut = true
+        lateActionAllowed = lateAnswer
+        onTimeout()
+        return lateAnswer
+    }
+}
+
+@MainActor
+public final class MediaKeyService: @unchecked Sendable {
+    public static let shared = MediaKeyService()
+
+    public var onBrightnessKeyEvent: (@MainActor (MediaKeyEvent) -> Bool)?
+
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+    private var hidManager: IOHIDManager?
+    private var selfRetained: Unmanaged<MediaKeyService>?
+    private var disabledAt: TimeInterval = 0
+    private var retryTimer: Timer?
+    private var trustWatchdogTimer: Timer?
+    private var activationObserver: NSObjectProtocol?
+    private var settingsObserver: NSObjectProtocol?
+
+    private static let rearmSettleDelay: TimeInterval = 3.0
+    private static let trustWatchdogInterval: TimeInterval = 2.5
+    private nonisolated static let mainAnswerTimeout: TimeInterval = 0.2
+    private nonisolated static let maxQueuedLatePresses = 4
+    // Strips device-independent Option plus left/right physical Option bits so macOS skips System Settings.
+    private nonisolated static let optionStripMask = CGEventFlags(
+        rawValue: CGEventFlags.maskAlternate.rawValue | 0x0000_0020 | 0x0000_0040
+    )
+
+    private struct SharedTapState {
+        var mainIsLate = false
+        var latePresses = 0
+        var lastTookBrightness = false
+        var lastTookVolume = false
+        var policy = MediaKeyPolicy()
+        var brightnessDedup = BrightnessKeyDeduplicator()
+    }
+    private nonisolated let tapState = OSAllocatedUnfairLock(initialState: SharedTapState())
+
+    // Dedicated tap thread prevents system keyboard delivery from blocking behind main-thread UI work.
+    private nonisolated(unsafe) static let tapRunLoop: CFRunLoop = {
+        let ready = DispatchSemaphore(value: 0)
+        let storage = OSAllocatedUnfairLock<CFRunLoop?>(uncheckedState: nil)
+        let thread = Thread {
+            storage.withLockUnchecked { $0 = CFRunLoopGetCurrent() }
+            RunLoop.current.add(NSMachPort(), forMode: .common)
+            ready.signal()
+            while true {
+                CFRunLoopRun()
+            }
+        }
+        thread.name = "com.fovea.app.mediakey-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return storage.withLockUnchecked { $0 }!
+    }()
+
+    private init() {
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: .foveaSettingsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncWithSettings()
+            }
+        }
+    }
+
+    public var isAccessibilityTrusted: Bool {
+        AXIsProcessTrusted()
+    }
+
+    public var isRunning: Bool {
+        eventTap != nil
+    }
+
+    public func requestAccessibilityPermission(openSettings: Bool = true) {
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        if openSettings {
+            openAccessibilitySettings()
+        }
+        start()
+    }
+
+    public func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    public func syncWithSettings() {
+        let settings = AppSettings.shared
+        let wantsTap = settings.interceptBrightnessKeys || settings.interceptVolumeKeys
+        if wantsTap {
+            startIfTrusted()
+        } else {
+            stopRetrying()
+            stop()
+        }
+    }
+
+    public func startIfTrusted() {
+        if AXIsProcessTrusted() {
+            start()
+        }
+    }
+
+    /// Installs the event tap and HID fallback (idempotent); retries automatically until Accessibility is granted.
+    public func start() {
+        guard eventTap == nil else { return }
+
+        let retained = Unmanaged.passRetained(self)
+        let mask = CGEventMask(1 << MediaKeyParser.cgEventTypeSystemDefinedRaw)
+            | CGEventMask(1 << CGEventType.keyDown.rawValue)
+            | CGEventMask(1 << CGEventType.keyUp.rawValue)
+
+        let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: foveaMediaKeyEventCallback,
+            userInfo: retained.toOpaque()
+        )
+
+        guard let tap else {
+            retained.release()
+            scheduleRetryUntilArmed()
+            return
+        }
+
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        tapState.withLock {
+            $0.mainIsLate = false
+            $0.latePresses = 0
+            $0.policy.reset()
+            $0.brightnessDedup.reset()
+        }
+
+        self.selfRetained = retained
+        self.eventTap = tap
+        self.runLoopSource = source
+
+        CFRunLoopAddSource(Self.tapRunLoop, source, .commonModes)
+        startHIDBrightnessListener(context: retained.toOpaque())
+        CFRunLoopWakeUp(Self.tapRunLoop)
+        CGEvent.tapEnable(tap: tap, enable: true)
+
+        stopRetrying()
+        startTrustWatchdog()
+        FoveaLog.mediaKey.notice("media key CGEventTap armed")
+    }
+
+    public func stop() {
+        stopTrustWatchdog()
+        stopHIDBrightnessListener()
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            if let source = runLoopSource {
+                CFRunLoopRemoveSource(Self.tapRunLoop, source, .commonModes)
+                CFRunLoopWakeUp(Self.tapRunLoop)
+            }
+            FoveaLog.mediaKey.notice("media key CGEventTap removed")
+        }
+        eventTap = nil
+        runLoopSource = nil
+        tapState.withLock {
+            $0.policy.reset()
+            $0.brightnessDedup.reset()
+        }
+        selfRetained?.release()
+        selfRetained = nil
+    }
+
+    private func startHIDBrightnessListener(context: UnsafeMutableRawPointer) {
+        guard hidManager == nil else { return }
+        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let matching: CFDictionary = [
+            kIOHIDDeviceUsagePageKey as String: Int(MediaKeyParser.hidPageConsumer)
+        ] as CFDictionary
+        IOHIDManagerSetDeviceMatching(manager, matching)
+        IOHIDManagerRegisterInputValueCallback(manager, foveaHIDBrightnessCallback, context)
+        IOHIDManagerScheduleWithRunLoop(manager, Self.tapRunLoop, CFRunLoopMode.commonModes.rawValue)
+
+        let openResult = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        if openResult != kIOReturnSuccess {
+            IOHIDManagerRegisterInputValueCallback(manager, nil, nil)
+            IOHIDManagerUnscheduleFromRunLoop(manager, Self.tapRunLoop, CFRunLoopMode.commonModes.rawValue)
+            FoveaLog.mediaKey.debug("IOHIDManager brightness listener unavailable (code \(openResult, privacy: .public))")
+            return
+        }
+        hidManager = manager
+    }
+
+    private func stopHIDBrightnessListener() {
+        guard let manager = hidManager else { return }
+        hidManager = nil
+        IOHIDManagerRegisterInputValueCallback(manager, nil, nil)
+        IOHIDManagerUnscheduleFromRunLoop(manager, Self.tapRunLoop, CFRunLoopMode.commonModes.rawValue)
+        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+    }
+
+    private func scheduleRetryUntilArmed() {
+        let settings = AppSettings.shared
+        guard settings.interceptBrightnessKeys || settings.interceptVolumeKeys else { return }
+
+        if retryTimer == nil {
+            FoveaLog.mediaKey.notice("media key tap unavailable (Accessibility not granted); retrying every 2s")
+            let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                MainActor.assumeIsolated {
+                    self.attemptRearmIfSettled()
+                }
+            }
+            timer.tolerance = 0.4
+            retryTimer = timer
+        }
+        if activationObserver == nil {
+            activationObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.attemptRearmIfSettled()
+                }
+            }
+        }
+    }
+
+    private func attemptRearmIfSettled() {
+        let settings = AppSettings.shared
+        guard settings.interceptBrightnessKeys || settings.interceptVolumeKeys else {
+            stopRetrying()
+            return
+        }
+        guard ProcessInfo.processInfo.systemUptime - disabledAt >= Self.rearmSettleDelay else { return }
+        guard AXIsProcessTrusted() else { return }
+        start()
+    }
+
+    private func stopRetrying() {
+        retryTimer?.invalidate()
+        retryTimer = nil
+        if let obs = activationObserver {
+            NotificationCenter.default.removeObserver(obs)
+            activationObserver = nil
+        }
+    }
+
+    private func startTrustWatchdog() {
+        guard trustWatchdogTimer == nil else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.trustWatchdogInterval, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            MainActor.assumeIsolated {
+                guard self.eventTap != nil, !AXIsProcessTrusted() else { return }
+                FoveaLog.mediaKey.notice("Accessibility trust revoked; tearing down media key tap")
+                self.disabledAt = ProcessInfo.processInfo.systemUptime
+                self.stop()
+                self.scheduleRetryUntilArmed()
+            }
+        }
+        timer.tolerance = 0.5
+        trustWatchdogTimer = timer
+    }
+
+    private func stopTrustWatchdog() {
+        trustWatchdogTimer?.invalidate()
+        trustWatchdogTimer = nil
+    }
+
+    nonisolated internal func handleHIDValueOnTapThread(_ value: IOHIDValue) {
+        let element = IOHIDValueGetElement(value)
+        let usagePage = IOHIDElementGetUsagePage(element)
+        guard usagePage == MediaKeyParser.hidPageConsumer else { return }
+        let usage = IOHIDElementGetUsage(element)
+        guard usage == MediaKeyParser.hidUsageBrightnessUp
+            || usage == MediaKeyParser.hidUsageBrightnessDown else {
+            return
+        }
+
+        let integerValue = IOHIDValueGetIntegerValue(value)
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        guard let keyEvent = MediaKeyParser.parseHIDConsumerBrightness(
+            usagePage: usagePage,
+            usage: usage,
+            integerValue: integerValue,
+            flags: flags
+        ) else {
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let shouldAccept = tapState.withLock {
+            $0.brightnessDedup.shouldAcceptHIDEvent(code: keyEvent.code, phase: keyEvent.phase, at: now)
+        }
+        guard shouldAccept else { return }
+
+        if keyEvent.phase == .up {
+            let decision = tapState.withLock { $0.policy.decide(event: keyEvent, canCapture: false) }
+            if case .consume(_, let released) = decision, released != nil {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        _ = self.onBrightnessKeyEvent?(keyEvent)
+                    }
+                }
+            }
+            return
+        }
+
+        guard !keyEvent.modifiers.contains(.command),
+              !keyEvent.modifiers.contains(.control),
+              keyEvent.modifiers != .option else {
+            return
+        }
+
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let fine = keyEvent.modifiers.contains([.option, .shift])
+                let canHandle = self.canCaptureOnMain(code: keyEvent.code, fine: fine)
+                guard canHandle else { return }
+                let action: MediaKeyAction = keyEvent.code == .brightnessUp
+                    ? .brightnessUp(fine: fine)
+                    : .brightnessDown(fine: fine)
+                if self.onBrightnessKeyEvent?(keyEvent) != true {
+                    _ = self.routeActionOnMain(action)
+                }
+            }
+        }
+    }
+
+    nonisolated internal func handleEventFromTapThread(
+        type: CGEventType,
+        event: CGEvent
+    ) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            let reason = (type == .tapDisabledByTimeout) ? "timeout" : "user-input"
+            FoveaLog.mediaKey.notice("event tap disabled by system (\(reason, privacy: .public)); re-arming after settle")
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.disabledAt = ProcessInfo.processInfo.systemUptime
+                    self.stop()
+                    self.scheduleRetryUntilArmed()
+                }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        guard let keyEvent = Self.extractEvent(type: type, event: event) else {
+            return Unmanaged.passUnretained(event)
+        }
+
+        let shouldDispatch: Bool
+        if keyEvent.code.isBrightness {
+            shouldDispatch = tapState.withLock {
+                $0.brightnessDedup.recordCGEventAndShouldDispatch(
+                    code: keyEvent.code,
+                    phase: keyEvent.phase,
+                    isRepeat: keyEvent.isRepeat,
+                    at: ProcessInfo.processInfo.systemUptime
+                )
+            }
+        } else {
+            shouldDispatch = true
+        }
+
+        // Key-up never needs to wait for main thread; reply immediately from tracked key state.
+        if keyEvent.phase == .up {
+            let decision = tapState.withLock { $0.policy.decide(event: keyEvent, canCapture: false) }
+            switch decision {
+            case .passThrough:
+                return Unmanaged.passUnretained(event)
+            case .passThroughStrippingOption:
+                var stripped = event.flags
+                stripped.subtract(Self.optionStripMask)
+                event.flags = stripped
+                return Unmanaged.passUnretained(event)
+            case .consume(_, let released):
+                if shouldDispatch, let released, released.isBrightness {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            _ = self.onBrightnessKeyEvent?(keyEvent)
+                        }
+                    }
+                }
+                return nil
+            }
+        }
+
+        if keyEvent.modifiers.contains(.command) || keyEvent.modifiers.contains(.control) {
+            _ = tapState.withLock { $0.policy.decide(event: keyEvent, canCapture: false) }
+            return Unmanaged.passUnretained(event)
+        }
+
+        let canCapture = evaluateCaptureOnMain(for: keyEvent, dispatchActionIfConsumed: shouldDispatch)
+        let decision = tapState.withLock { $0.policy.decide(event: keyEvent, canCapture: canCapture) }
+
+        switch decision {
+        case .passThrough:
+            return Unmanaged.passUnretained(event)
+        case .passThroughStrippingOption:
+            var stripped = event.flags
+            stripped.subtract(Self.optionStripMask)
+            event.flags = stripped
+            return Unmanaged.passUnretained(event)
+        case .consume:
+            return nil
+        }
+    }
+
+    nonisolated private static func extractEvent(type: CGEventType, event: CGEvent) -> MediaKeyEvent? {
+        if type == .keyDown || type == .keyUp {
+            return MediaKeyParser.parseRawKeyEvent(
+                keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+                isDown: type == .keyDown,
+                isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                flags: event.flags
+            )
+        }
+        guard type.rawValue == MediaKeyParser.cgEventTypeSystemDefinedRaw,
+              let nsEvent = NSEvent(cgEvent: event) else {
+            return nil
+        }
+        return MediaKeyParser.parseSystemDefinedEvent(
+            subtype: nsEvent.subtype.rawValue,
+            data1: nsEvent.data1,
+            flags: event.flags
+        )
+    }
+
+    nonisolated private func evaluateCaptureOnMain(
+        for keyEvent: MediaKeyEvent,
+        dispatchActionIfConsumed: Bool
+    ) -> Bool {
+        let isVolume = keyEvent.code.isVolume
+        let isBareOption = (keyEvent.modifiers == .option)
+        let fine = keyEvent.modifiers.contains([.option, .shift])
+
+        let (isLate, lastDecision, allowQueue) = tapState.withLock { state -> (Bool, Bool, Bool) in
+            let last = isVolume ? state.lastTookVolume : state.lastTookBrightness
+            let room = state.mainIsLate && last && !isBareOption && dispatchActionIfConsumed
+                && state.latePresses < Self.maxQueuedLatePresses
+            if room {
+                state.latePresses += 1
+            }
+            return (state.mainIsLate, last, room)
+        }
+
+        if isLate {
+            if allowQueue, let action = Self.action(for: keyEvent, fine: fine) {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        if keyEvent.code.isBrightness, self.onBrightnessKeyEvent?(keyEvent) == true {
+                            return
+                        }
+                        _ = self.routeActionOnMain(action)
+                    }
+                }
+            }
+            return lastDecision
+        }
+
+        let latch = TapDecisionLatch()
+        DispatchQueue.main.async {
+            let startMode = latch.beginOnMain()
+            self.tapState.withLock {
+                $0.mainIsLate = false
+                $0.latePresses = 0
+            }
+            MainActor.assumeIsolated {
+                switch startMode {
+                case .answerSync:
+                    if isBareOption {
+                        latch.finishSync(result: self.canCaptureOnMain(code: keyEvent.code, fine: false))
+                    } else if !dispatchActionIfConsumed {
+                        latch.finishSync(result: self.canCaptureOnMain(code: keyEvent.code, fine: fine))
+                    } else if keyEvent.code == .mute && keyEvent.isRepeat {
+                        latch.finishSync(result: self.canCaptureOnMain(code: .mute, fine: false))
+                    } else if keyEvent.code.isBrightness && self.onBrightnessKeyEvent?(keyEvent) == true {
+                        latch.finishSync(result: true)
+                    } else if let action = Self.action(for: keyEvent, fine: fine) {
+                        latch.finishSync(result: self.routeActionOnMain(action))
+                    } else {
+                        latch.finishSync(result: false)
+                    }
+                case .actDeferred:
+                    guard !isBareOption, dispatchActionIfConsumed else { break }
+                    if keyEvent.code.isBrightness && self.onBrightnessKeyEvent?(keyEvent) == true {
+                        break
+                    }
+                    if let action = Self.action(for: keyEvent, fine: fine) {
+                        _ = self.routeActionOnMain(action)
+                    }
+                case .skip:
+                    break
+                }
+            }
+        }
+
+        var timedOut = false
+        let captured = latch.wait(timeout: Self.mainAnswerTimeout, lateAnswer: lastDecision) {
+            timedOut = true
+            tapState.withLock {
+                $0.mainIsLate = true
+                $0.latePresses = lastDecision ? 1 : 0
+            }
+        }
+
+        if timedOut {
+            FoveaLog.mediaKey.notice(
+                "main thread busy; media key \(captured ? "consumed" : "passed through", privacy: .public)"
+            )
+        } else {
+            tapState.withLock {
+                if isVolume {
+                    $0.lastTookVolume = captured
+                } else {
+                    $0.lastTookBrightness = captured
+                }
+            }
+        }
+        return captured
+    }
+
+    nonisolated private static func action(for event: MediaKeyEvent, fine: Bool) -> MediaKeyAction? {
+        switch event.code {
+        case .brightnessUp: return .brightnessUp(fine: fine)
+        case .brightnessDown: return .brightnessDown(fine: fine)
+        case .volumeUp: return .volumeUp(fine: fine)
+        case .volumeDown: return .volumeDown(fine: fine)
+        case .mute: return event.isRepeat ? nil : .mute
+        }
+    }
+
+    private func canCaptureOnMain(code: MediaKeyCode, fine: Bool) -> Bool {
+        let settings = AppSettings.shared
+        switch code {
+        case .brightnessUp, .brightnessDown:
+            guard settings.interceptBrightnessKeys,
+                  let targetDisplay = displayUnderMouseCursor() else {
+                return false
+            }
+            if targetDisplay.isBuiltin || targetDisplay.isAppleNativeDisplay {
+                let up = (code == .brightnessUp)
+                let needsSubZero = settings.allowSubZeroDimming
+                    && (targetDisplay.softwareDimmingFactor < 0.999 || (!up && targetDisplay.brightness == 0))
+                return needsSubZero
+            }
+            return true
+        case .volumeUp, .volumeDown, .mute:
+            guard settings.interceptVolumeKeys else { return false }
+            return VolumeService.shared.activeDDCVolumeDisplay(in: DisplayManager.shared.displays) != nil
+        }
+    }
+
+    private func routeActionOnMain(_ action: MediaKeyAction) -> Bool {
+        switch action {
+        case .brightnessUp(let fine):
+            return handleBrightnessKey(up: true, fine: fine)
+        case .brightnessDown(let fine):
+            return handleBrightnessKey(up: false, fine: fine)
+        case .volumeUp(let fine):
+            return handleVolumeKey(kind: .up(fine: fine))
+        case .volumeDown(let fine):
+            return handleVolumeKey(kind: .down(fine: fine))
+        case .mute:
+            return handleVolumeKey(kind: .mute)
+        }
+    }
+
+    private func handleBrightnessKey(up: Bool, fine: Bool) -> Bool {
+        let settings = AppSettings.shared
+        guard settings.interceptBrightnessKeys else { return false }
+
+        guard let targetDisplay = displayUnderMouseCursor() else {
+            return false
+        }
+
+        if targetDisplay.isBuiltin || targetDisplay.isAppleNativeDisplay {
+            let needsSubZero = settings.allowSubZeroDimming
+                && (targetDisplay.softwareDimmingFactor < 0.999 || (!up && targetDisplay.brightness == 0))
+            guard needsSubZero else { return false }
+        }
+
+        let osdEvent = BrightnessService.shared.stepBrightness(for: targetDisplay, up: up, fine: fine)
+        if settings.showOSD {
+            DisplayNotifications.postOSD(osdEvent)
+        }
+        return true
+    }
+
+    private enum VolumeKeyKind {
+        case up(fine: Bool)
+        case down(fine: Bool)
+        case mute
+    }
+
+    private func handleVolumeKey(kind: VolumeKeyKind) -> Bool {
+        let settings = AppSettings.shared
+        guard settings.interceptVolumeKeys else { return false }
+
+        guard let targetDisplay = VolumeService.shared.activeDDCVolumeDisplay(
+            in: DisplayManager.shared.displays
+        ) else {
+            return false
+        }
+
+        let osdEvent: OSDEvent
+        switch kind {
+        case .up(let fine):
+            osdEvent = VolumeService.shared.stepVolume(for: targetDisplay, up: true, fine: fine)
+        case .down(let fine):
+            osdEvent = VolumeService.shared.stepVolume(for: targetDisplay, up: false, fine: fine)
+        case .mute:
+            osdEvent = VolumeService.shared.toggleMuteWithOSD(for: targetDisplay)
+        }
+
+        if settings.showOSD {
+            DisplayNotifications.postOSD(osdEvent)
+        }
+        return true
+    }
+
+    public func displayUnderMouseCursor() -> DisplayInfo? {
+        let displays = DisplayManager.shared.displays
+        guard !displays.isEmpty else { return nil }
+
+        let mousePoint = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(mousePoint, $0.frame, false) }),
+           let screenNumber = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+           let matched = displays.first(where: { $0.displayID == screenNumber }) {
+            return matched
+        }
+
+        let cgDisplayID = CGHelpers.displayUnderMouse()
+        return displays.first(where: { $0.displayID == cgDisplayID })
+    }
+}

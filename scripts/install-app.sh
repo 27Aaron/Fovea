@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Temoto"
+APP_NAME="Fovea"
 SRC="${ROOT_DIR}/dist/${APP_NAME}.app"
 DEST="/Applications/${APP_NAME}.app"
 

@@ -1,15 +1,15 @@
 <div align="center">
 
-<h3>Temoto</h3>
+<h3>Fovea</h3>
 
 <p><img src="https://raw.githubusercontent.com/27Aaron/27Aaron/main/assets/dividers/laser.svg" width="520" alt="" /></p>
 
-<p><strong>macOS 菜单栏显示器控制工具</strong></p>
+<p><strong>macOS HiDPI 与实屏光学对齐工具</strong></p>
 
-<p>DDC/CI 硬件控制 · HiDPI 与色彩模式 · 实屏边缘对齐 · 媒体键与全局信号源快捷键</p>
+<p>原生与虚拟 HiDPI · 实屏光学边缘校准 · 色彩模式保护 · DDC/CI 硬件控制</p>
 
 <p>
-  <a href="https://github.com/27Aaron/Temoto/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Temoto/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=F2F2F4&labelColor=1B1B1D&color=8BC799" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Temoto/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /><img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/27Aaron/Temoto/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /></picture></a>
+  <a href="https://github.com/27Aaron/Fovea/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=F2F2F4&labelColor=1B1B1D&color=8BC799" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /><img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /></picture></a>
   <a href="#下载与安装"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/macOS-14.0%2B-F29A94?style=for-the-badge&logo=apple&logoColor=F2F2F4&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/macOS-14.0%2B-CE514F?style=for-the-badge&logo=apple&logoColor=2B2A2C&labelColor=F7F2EE" /><img alt="macOS 14.0+" src="https://img.shields.io/badge/macOS-14.0%2B-CE514F?style=for-the-badge&logo=apple&logoColor=2B2A2C&labelColor=F7F2EE" /></picture></a>
   <a href="#构建与打包"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-F29A94?style=for-the-badge&logo=macos&logoColor=8BC799&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-CE514F?style=for-the-badge&logo=macos&logoColor=3D8051&labelColor=F7F2EE" /><img alt="arch arm64 | x86_64" src="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-CE514F?style=for-the-badge&logo=macos&logoColor=3D8051&labelColor=F7F2EE" /></picture></a>
   <a href="https://www.swift.org"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/lang-Swift-F29A94?style=for-the-badge&logo=swift&logoColor=F2C478&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/lang-Swift-CE514F?style=for-the-badge&logo=swift&logoColor=B8781C&labelColor=F7F2EE" /><img alt="lang Swift" src="https://img.shields.io/badge/lang-Swift-CE514F?style=for-the-badge&logo=swift&logoColor=B8781C&labelColor=F7F2EE" /></picture></a>
@@ -34,15 +34,15 @@
 
 运行环境要求 **macOS 14.0 及以上**，同时提供 Apple Silicon (`arm64`) 与 Intel (`x86_64`) 通用二进制。
 
-1. 前往 [GitHub Releases](https://github.com/27Aaron/Temoto/releases) 下载最新版本的 `Temoto-<version>-macOS.dmg`（或 `.zip`）。
-2. 将 `Temoto.app` 拖入 `/Applications` 文件夹并启动。
+1. 前往 [GitHub Releases](https://github.com/27Aaron/Fovea/releases) 下载最新版本的 `Fovea-<version>-macOS.dmg`（或 `.zip`）。
+2. 将 `Fovea.app` 拖入 `/Applications` 文件夹并启动。
 3. 后续更新可在「偏好设置 → 常规 → 检查更新」中一键完成原地升级。
 
 > [!NOTE]
 > 若发布包采用临时签名（未经 Apple 公证），首次打开时 macOS 可能提示“无法验证开发者”或“已损坏”。可在终端执行以下命令移除隔离属性后重新打开：
 >
 > ```bash
-> xattr -cr /Applications/Temoto.app
+> xattr -cr /Applications/Fovea.app
 > ```
 
 ## 操作指南
@@ -77,16 +77,16 @@
 
 - **辅助功能**：仅在开启键盘亮度键或音量键接管时需要，可在「偏好设置 → 快捷键」查看状态并跳转系统设置授权；菜单栏控制、全局信号源快捷键与屏幕对齐校准均无需辅助功能权限。
 - **管理员密码**：仅在开启或移除原生 HiDPI Override 时通过系统授权窗口写入 `/Library/Displays/Contents/Resources/Overrides/`（采用临时文件原子替换并保留原有键值）；虚拟屏 HiDPI 镜像、亮度、音量、信号源与色彩模式控制均无需管理员权限。
-- **私有框架兼容性**：部分硬件特性（Apple Silicon DDC `IOAVService`、虚拟显示器、`CADisplay` 色彩模式、SkyLight 显示开关）依赖 macOS 私有接口，已在 macOS 14+ 验证；若在未来的 macOS 大版本遇到异常，欢迎附带「导出日志」提交 [Issue](https://github.com/27Aaron/Temoto/issues)。
+- **私有框架兼容性**：部分硬件特性（Apple Silicon DDC `IOAVService`、虚拟显示器、`CADisplay` 色彩模式、SkyLight 显示开关）依赖 macOS 私有接口，已在 macOS 14+ 验证；若在未来的 macOS 大版本遇到异常，欢迎附带「导出日志」提交 [Issue](https://github.com/27Aaron/Fovea/issues)。
 
 ## 构建与打包
 
 从源码编译与运行测试需要完整版 Xcode（macOS 14.0+ SDK）。
 
 ```bash
-./scripts/build-app.sh              # 构建当前架构 Release .app（输出至 dist/Temoto.app）
+./scripts/build-app.sh              # 构建当前架构 Release .app（输出至 dist/Fovea.app）
 ./scripts/build-app.sh --universal  # 构建 arm64 + x86_64 通用二进制 .app
-./scripts/install-app.sh            # 构建并原子替换安装至 /Applications/Temoto.app
+./scripts/install-app.sh            # 构建并原子替换安装至 /Applications/Fovea.app
 ./scripts/build-dmg.sh --universal  # 构建并打包通用二进制 .dmg
 ./scripts/package-release.sh        # 打包通用二进制 .zip + .dmg + SHA256SUMS.txt
 ```
@@ -112,10 +112,10 @@ swift build --arch x86_64           # 交叉编译 Intel 架构
 
 | 路径 | 说明 |
 | --- | --- |
-| [`Sources/CTemotoBridge/`](Sources/CTemotoBridge/) | CoreGraphics、SkyLight 与 ARM64 `IOAVService` C/ObjC 桥接声明 |
-| [`Sources/TemotoCore/`](Sources/TemotoCore/) | 共享数据模型、DDC/CI 与音频控制、HiDPI / 虚拟屏 / 色彩模式 / 对齐引擎与自动更新 |
-| [`Sources/Temoto/`](Sources/Temoto/) | 菜单栏面板、胶囊滑块、悬浮 OSD、实屏对齐叠加层与偏好设置窗口 |
-| [`Tests/TemotoCoreTests/`](Tests/TemotoCoreTests/) | 核心协议、HiDPI、对齐几何、日志更新与架构守卫单元测试 |
+| [`Sources/CFoveaBridge/`](Sources/CFoveaBridge/) | CoreGraphics、SkyLight 与 ARM64 `IOAVService` C/ObjC 桥接声明 |
+| [`Sources/FoveaCore/`](Sources/FoveaCore/) | 共享数据模型、DDC/CI 与音频控制、HiDPI / 虚拟屏 / 色彩模式 / 对齐引擎与自动更新 |
+| [`Sources/Fovea/`](Sources/Fovea/) | 菜单栏面板、胶囊滑块、悬浮 OSD、实屏对齐叠加层与偏好设置窗口 |
+| [`Tests/FoveaCoreTests/`](Tests/FoveaCoreTests/) | 核心协议、HiDPI、对齐几何、日志更新与架构守卫单元测试 |
 | [`scripts/`](scripts/) | 静态校验（`lint.sh`）、图标生成、签名配置、`.app` / `.dmg` / Release 打包脚本 |
 | [`Resources/`](Resources/) | `Info.plist` 与应用图标 `AppIcon.icns` |
 

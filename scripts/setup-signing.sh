@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CERT_NAME="${CERT_NAME:-Temoto Dev}"
+CERT_NAME="${CERT_NAME:-Fovea Dev}"
 LOGIN_KEYCHAIN="${HOME}/Library/Keychains/login.keychain-db"
 
 usage() {
@@ -24,7 +24,7 @@ cmd_local_cert() {
     fi
 
     local tmpdir
-    tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/temoto-cert.XXXXXX")"
+    tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/fovea-cert.XXXXXX")"
     trap 'rm -rf "${tmpdir}"' EXIT
 
     local conf="${tmpdir}/cert.cnf"
@@ -43,7 +43,7 @@ prompt             = no
 
 [ dn ]
 CN = ${CERT_NAME}
-O  = Temoto Local
+O  = Fovea Local
 
 [ codesign_ext ]
 basicConstraints = critical, CA:false
@@ -106,7 +106,7 @@ if candidates:
     echo "==> Selected certificate: ${name} (${sha1})"
 
     local out_dir
-    out_dir="$(mktemp -d "${TMPDIR:-/tmp}/temoto-ci-export.XXXXXX")"
+    out_dir="$(mktemp -d "${TMPDIR:-/tmp}/fovea-ci-export.XXXXXX")"
     local p12_path="${out_dir}/macos-sign.p12"
     local b64_path="${out_dir}/macos-sign.p12.b64"
     local p12_pass

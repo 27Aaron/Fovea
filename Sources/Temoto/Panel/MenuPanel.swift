@@ -29,6 +29,8 @@ final class MenuPanel: NSPanel {
         )
 
         self.contentViewController = contentViewController
+        minSize = NSSize(width: Self.panelWidth, height: 150)
+        maxSize = NSSize(width: Self.panelWidth, height: 1200)
         isFloatingPanel = true
         level = .statusBar
         backgroundColor = .clear
@@ -75,6 +77,7 @@ final class MenuPanel: NSPanel {
 
         if reduceMotion {
             setFrame(targetFrame, display: true)
+            contentViewController?.view.layoutSubtreeIfNeeded()
             alphaValue = 1.0
             makeKeyAndOrderFront(nil)
             makeFirstResponder(nil)
@@ -83,6 +86,7 @@ final class MenuPanel: NSPanel {
             var startFrame = targetFrame
             startFrame.origin.y += 5
             setFrame(startFrame, display: true)
+            contentViewController?.view.layoutSubtreeIfNeeded()
             alphaValue = 0
 
             makeKeyAndOrderFront(nil)

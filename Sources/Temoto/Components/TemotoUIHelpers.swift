@@ -543,7 +543,7 @@ final class TemotoBadgeView: NSView {
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        let hPad: CGFloat = fixedHeight != nil ? 4 : (isPill ? 7 : 5)
+        let hPad: CGFloat = fixedHeight != nil ? 4 : (isPill ? 7 : (isCompact ? 4 : 5))
         let vPad: CGFloat = isCompact ? 2 : 3
         addSubview(label)
         var constraints: [NSLayoutConstraint] = [
@@ -857,6 +857,11 @@ final class TemotoIconButton: NSControl {
 
 @MainActor
 final class TemotoActionPillButton: NSControl {
+    enum Style {
+        case bordered
+        case inline
+    }
+
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
@@ -865,6 +870,7 @@ final class TemotoActionPillButton: NSControl {
     private var isHovered = false
     private var isPressed = false
     private let buttonHeight: CGFloat
+    private let style: Style
 
     var onClick: (() -> Void)?
 
@@ -896,8 +902,14 @@ final class TemotoActionPillButton: NSControl {
         }
     }
 
-    init(title: String = "", symbolName: String? = nil, height: CGFloat = TemotoGestalt.actionButtonHeight) {
-        self.buttonHeight = height
+    init(
+        title: String = "",
+        symbolName: String? = nil,
+        height: CGFloat? = nil,
+        style: Style = .bordered
+    ) {
+        self.style = style
+        self.buttonHeight = height ?? (style == .inline ? 22 : TemotoGestalt.actionButtonHeight)
         super.init(frame: .zero)
         configure(title: title, symbolName: symbolName)
     }
@@ -911,7 +923,8 @@ final class TemotoActionPillButton: NSControl {
         titleLabel.stringValue = title
         setAccessibilityLabel(title)
         if let symbolName {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+            let pointSize: CGFloat = style == .inline ? 10 : 11.5
+            let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
             let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
                 .withSymbolConfiguration(cfg)
             img?.isTemplate = true
@@ -929,9 +942,9 @@ final class TemotoActionPillButton: NSControl {
     private func configure(title: String, symbolName: String?) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = TemotoGestalt.controlRadius
+        layer?.cornerRadius = style == .inline ? 6 : TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = style == .inline ? 0 : 0.5
 
         iconView.imageScaling = .scaleProportionallyDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
@@ -943,29 +956,32 @@ final class TemotoActionPillButton: NSControl {
         spinner.isHidden = true
         spinner.translatesAutoresizingMaskIntoConstraints = false
 
-        titleLabel.font = TemotoTypography.actionButton
+        titleLabel.font = style == .inline
+            ? NSFont.systemFont(ofSize: 11, weight: .medium)
+            : TemotoTypography.actionButton
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
-        stackView.spacing = 5
+        stackView.spacing = style == .inline ? 3.5 : 5
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(spinner)
         stackView.addArrangedSubview(iconView)
         stackView.addArrangedSubview(titleLabel)
 
+        let hInset: CGFloat = style == .inline ? 5 : TemotoSpace.x2
         addSubview(stackView)
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: buttonHeight),
             stackView.centerXAnchor.constraint(equalTo: centerXAnchor),
             stackView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: TemotoSpace.x2),
-            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -TemotoSpace.x2)
+            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: hInset),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -hInset)
         ])
 
-        setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        setContentHuggingPriority(style == .inline ? .required : .defaultHigh, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         setAccessibilityRole(.button)
         configure(title: title, symbolName: symbolName, active: false)
@@ -973,7 +989,9 @@ final class TemotoActionPillButton: NSControl {
 
     override var intrinsicContentSize: NSSize {
         let contentW = ceil(stackView.fittingSize.width)
-        return NSSize(width: max(52, contentW + TemotoSpace.x2 * 2), height: buttonHeight)
+        let pad: CGFloat = style == .inline ? 10 : TemotoSpace.x2 * 2
+        let minW: CGFloat = style == .inline ? 44 : 52
+        return NSSize(width: max(minW, contentW + pad), height: buttonHeight)
     }
 
     func resetInteractionState() {
@@ -1062,33 +1080,68 @@ final class TemotoActionPillButton: NSControl {
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
-            if self.isActive {
-                let bgAlpha: CGFloat = self.isPressed ? 0.32 : (self.isHovered ? 0.26 : (isDark ? 0.22 : 0.15))
-                self.layer?.backgroundColor = self.accentColor.withAlphaComponent(bgAlpha).cgColor
-                self.layer?.borderColor = self.accentColor.withAlphaComponent(isDark ? 0.42 : 0.34).cgColor
-                let fg: NSColor = isDark
-                    ? (self.accentColor.blended(withFraction: 0.30, of: .white) ?? self.accentColor)
-                    : self.accentColor
-                self.titleLabel.textColor = fg
-                self.iconView.contentTintColor = fg
-            } else {
-                let base: NSColor = isDark ? .white : .black
-                let bgAlpha: CGFloat
-                if self.isPressed {
-                    bgAlpha = isDark ? 0.16 : 0.11
-                } else if self.isHovered {
-                    bgAlpha = isDark ? 0.12 : 0.075
+            let base: NSColor = isDark ? .white : .black
+            switch self.style {
+            case .bordered:
+                if self.isActive {
+                    let bgAlpha: CGFloat = self.isPressed ? 0.32 : (self.isHovered ? 0.26 : (isDark ? 0.22 : 0.15))
+                    self.layer?.backgroundColor = self.accentColor.withAlphaComponent(bgAlpha).cgColor
+                    self.layer?.borderColor = self.accentColor.withAlphaComponent(isDark ? 0.42 : 0.34).cgColor
+                    let fg: NSColor = isDark
+                        ? (self.accentColor.blended(withFraction: 0.30, of: .white) ?? self.accentColor)
+                        : self.accentColor
+                    self.titleLabel.textColor = fg
+                    self.iconView.contentTintColor = fg
                 } else {
-                    bgAlpha = isDark ? 0.07 : 0.045
+                    let bgAlpha: CGFloat
+                    if self.isPressed {
+                        bgAlpha = isDark ? 0.16 : 0.11
+                    } else if self.isHovered {
+                        bgAlpha = isDark ? 0.12 : 0.075
+                    } else {
+                        bgAlpha = isDark ? 0.07 : 0.045
+                    }
+                    self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
+                    self.layer?.borderColor = base.withAlphaComponent(
+                        self.isHovered || self.isPressed
+                            ? (isDark ? 0.16 : 0.12)
+                            : (isDark ? 0.09 : 0.075)
+                    ).cgColor
+                    self.titleLabel.textColor = .labelColor
+                    self.iconView.contentTintColor = TemotoColor.subtleIcon
                 }
-                self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
-                self.layer?.borderColor = base.withAlphaComponent(
-                    self.isHovered || self.isPressed
-                        ? (isDark ? 0.16 : 0.12)
-                        : (isDark ? 0.09 : 0.075)
-                ).cgColor
-                self.titleLabel.textColor = .labelColor
-                self.iconView.contentTintColor = TemotoColor.subtleIcon
+            case .inline:
+                self.layer?.borderColor = nil
+                if self.isActive {
+                    let bgAlpha: CGFloat
+                    if self.isPressed {
+                        bgAlpha = isDark ? 0.30 : 0.20
+                    } else if self.isHovered {
+                        bgAlpha = isDark ? 0.24 : 0.16
+                    } else {
+                        bgAlpha = isDark ? 0.16 : 0.11
+                    }
+                    self.layer?.backgroundColor = self.accentColor.withAlphaComponent(bgAlpha).cgColor
+                    let fg: NSColor = isDark
+                        ? (self.accentColor.blended(withFraction: 0.34, of: .white) ?? self.accentColor)
+                        : self.accentColor
+                    self.titleLabel.textColor = fg
+                    self.iconView.contentTintColor = fg
+                } else {
+                    if self.isPressed {
+                        self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.15 : 0.105).cgColor
+                    } else if self.isHovered {
+                        self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.095 : 0.065).cgColor
+                    } else {
+                        self.layer?.backgroundColor = NSColor.clear.cgColor
+                    }
+                    self.titleLabel.textColor = (self.isHovered || self.isPressed)
+                        ? .labelColor
+                        : base.withAlphaComponent(isDark ? 0.86 : 0.78)
+                    self.iconView.contentTintColor = (self.isHovered || self.isPressed)
+                        ? .labelColor
+                        : TemotoColor.subtleIcon
+                }
             }
         }
     }

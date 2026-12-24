@@ -71,7 +71,6 @@ final class DisplayCardView: NSView {
     private let detailsClipView = FlippedStackContainerView()
     private var detailsHeightConstraint: NSLayoutConstraint!
     private let detailsContentView = NSStackView()
-    private let configGroup = NSStackView()
     private let settingsGroupCard = TemotoInsetGroupView()
     private let settingsGroupStack = NSStackView()
 
@@ -79,7 +78,7 @@ final class DisplayCardView: NSView {
     private let inputPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: false, style: .inline)
     private var displayedInputSources: [DDCInputSource] = []
 
-    private let inputResolutionDivider = NSView()
+    private let dividerAfterInput = NSView()
     private let resolutionRowView = NSView()
     private let resolutionPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
     private let refreshDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
@@ -95,10 +94,13 @@ final class DisplayCardView: NSView {
     private var resolutionGroups: [ResolutionGroup] = []
     private var currentRefreshModes: [DisplayMode] = []
 
-    private let hidpiActionRow = NSStackView()
-    private let nativeHiDPIButton = TemotoActionPillButton(title: "开启原生 HiDPI", symbolName: "sparkles")
-    private let virtualHiDPIButton = TemotoActionPillButton(title: "虚拟 HiDPI 镜像", symbolName: "rectangle.on.rectangle")
+    private let dividerAfterResolution = NSView()
+    private let hidpiRowView = NSView()
+    private let nativeHiDPIButton = TemotoActionPillButton(title: "开启原生", symbolName: nil, style: .inline)
+    private let hidpiDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
+    private let virtualHiDPIButton = TemotoActionPillButton(title: "虚拟镜像", symbolName: nil, style: .inline)
 
+    private let dividerAfterHiDPI = NSView()
     private lazy var colorModeSection = ColorModeSectionView(settings: settings)
 
     private let statusBannerContainer = NSView()
@@ -561,20 +563,26 @@ final class DisplayCardView: NSView {
             detailsContentView.topAnchor.constraint(equalTo: detailsClipView.topAnchor)
         ])
 
-        buildConfigGroup(in: detailsContentView)
-        buildColorModeSection(in: detailsContentView)
+        buildSettingsGroup(in: detailsContentView)
 
         mainStack.addArrangedSubview(detailsClipView)
         detailsClipView.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
         mainStack.setCustomSpacing(0, after: detailsClipView)
     }
 
-    private func buildConfigGroup(in container: NSStackView) {
-        configGroup.orientation = .vertical
-        configGroup.alignment = .leading
-        configGroup.spacing = TemotoSpace.x2
-        configGroup.translatesAutoresizingMaskIntoConstraints = false
+    private func configureInsetDivider(_ container: NSView) {
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let line = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
+        container.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: TemotoSpace.x2),
+            line.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -TemotoSpace.x2),
+            line.topAnchor.constraint(equalTo: container.topAnchor),
+            line.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
+    }
 
+    private func buildSettingsGroup(in container: NSStackView) {
         settingsGroupStack.orientation = .vertical
         settingsGroupStack.alignment = .leading
         settingsGroupStack.spacing = 0
@@ -610,15 +618,7 @@ final class DisplayCardView: NSView {
             inputPopUp.centerYAnchor.constraint(equalTo: inputRowView.centerYAnchor)
         ])
 
-        inputResolutionDivider.translatesAutoresizingMaskIntoConstraints = false
-        let innerLine = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
-        inputResolutionDivider.addSubview(innerLine)
-        NSLayoutConstraint.activate([
-            innerLine.leadingAnchor.constraint(equalTo: inputResolutionDivider.leadingAnchor, constant: TemotoSpace.x2),
-            innerLine.trailingAnchor.constraint(equalTo: inputResolutionDivider.trailingAnchor, constant: -TemotoSpace.x2),
-            innerLine.topAnchor.constraint(equalTo: inputResolutionDivider.topAnchor),
-            innerLine.bottomAnchor.constraint(equalTo: inputResolutionDivider.bottomAnchor)
-        ])
+        configureInsetDivider(dividerAfterInput)
 
         let resIcon = makeSettingRowIcon("aspectratio", pointSize: 12)
         let resLabel = makeSettingRowTitle("分辨率")
@@ -654,12 +654,10 @@ final class DisplayCardView: NSView {
             pickersStack.centerYAnchor.constraint(equalTo: resolutionRowView.centerYAnchor)
         ])
 
-        settingsGroupStack.addArrangedSubview(inputRowView)
-        settingsGroupStack.addArrangedSubview(inputResolutionDivider)
-        settingsGroupStack.addArrangedSubview(resolutionRowView)
-        inputRowView.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
-        inputResolutionDivider.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
-        resolutionRowView.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
+        configureInsetDivider(dividerAfterResolution)
+
+        let hidpiIcon = makeSettingRowIcon("sparkles", pointSize: 12)
+        let hidpiLabel = makeSettingRowTitle("HiDPI")
 
         nativeHiDPIButton.toolTip = "写入系统 Display Override 配置启用原生 HiDPI 平滑缩放（需要管理员密码）"
         nativeHiDPIButton.onClick = { [weak self] in
@@ -671,24 +669,48 @@ final class DisplayCardView: NSView {
             self?.handleVirtualHiDPIClicked()
         }
 
-        hidpiActionRow.orientation = .horizontal
-        hidpiActionRow.alignment = .centerY
-        hidpiActionRow.distribution = .fillEqually
-        hidpiActionRow.spacing = TemotoGestalt.siblingGap
-        hidpiActionRow.translatesAutoresizingMaskIntoConstraints = false
-        hidpiActionRow.addArrangedSubview(nativeHiDPIButton)
-        hidpiActionRow.addArrangedSubview(virtualHiDPIButton)
+        let hidpiControlsStack = NSStackView(views: [nativeHiDPIButton, hidpiDivider, virtualHiDPIButton])
+        hidpiControlsStack.orientation = .horizontal
+        hidpiControlsStack.alignment = .centerY
+        hidpiControlsStack.spacing = 3
+        hidpiControlsStack.translatesAutoresizingMaskIntoConstraints = false
 
-        configGroup.addArrangedSubview(settingsGroupCard)
-        configGroup.addArrangedSubview(hidpiActionRow)
-        settingsGroupCard.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
-        hidpiActionRow.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
+        hidpiRowView.translatesAutoresizingMaskIntoConstraints = false
+        hidpiRowView.addSubview(hidpiIcon)
+        hidpiRowView.addSubview(hidpiLabel)
+        hidpiRowView.addSubview(hidpiControlsStack)
+        NSLayoutConstraint.activate([
+            hidpiRowView.heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            hidpiIcon.leadingAnchor.constraint(equalTo: hidpiRowView.leadingAnchor, constant: TemotoSpace.x2),
+            hidpiIcon.centerYAnchor.constraint(equalTo: hidpiRowView.centerYAnchor),
+            hidpiLabel.leadingAnchor.constraint(equalTo: hidpiIcon.trailingAnchor, constant: TemotoGestalt.siblingGap),
+            hidpiLabel.centerYAnchor.constraint(equalTo: hidpiRowView.centerYAnchor),
+            hidpiControlsStack.leadingAnchor.constraint(greaterThanOrEqualTo: hidpiLabel.trailingAnchor, constant: TemotoGestalt.siblingGap),
+            hidpiControlsStack.trailingAnchor.constraint(equalTo: hidpiRowView.trailingAnchor, constant: -TemotoSpace.x1),
+            hidpiControlsStack.centerYAnchor.constraint(equalTo: hidpiRowView.centerYAnchor)
+        ])
 
-        container.addArrangedSubview(configGroup)
-        configGroup.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+        configureInsetDivider(dividerAfterHiDPI)
+        configureColorModeSection()
+
+        for item in [
+            inputRowView,
+            dividerAfterInput,
+            resolutionRowView,
+            dividerAfterResolution,
+            hidpiRowView,
+            dividerAfterHiDPI,
+            colorModeSection
+        ] {
+            settingsGroupStack.addArrangedSubview(item)
+            item.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
+        }
+
+        container.addArrangedSubview(settingsGroupCard)
+        settingsGroupCard.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
     }
 
-    private func buildColorModeSection(in container: NSStackView) {
+    private func configureColorModeSection() {
         colorModeSection.isHidden = true
 
         colorModeSection.onSelectColorMode = { [weak self] mode in
@@ -748,9 +770,6 @@ final class DisplayCardView: NSView {
                 })
             }
         }
-
-        container.addArrangedSubview(colorModeSection)
-        colorModeSection.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
     }
 
     private func buildStatusBanner() {
@@ -886,24 +905,24 @@ final class DisplayCardView: NSView {
             syncResolutionPopUps(from: info)
         }
 
-        inputResolutionDivider.isHidden = !(shouldShowInputs && hasModes)
-        settingsGroupCard.isHidden = !(shouldShowInputs || hasModes)
-
         let showHiDPIStrip = !info.isBuiltin && !info.isVirtual
-        hidpiActionRow.isHidden = !showHiDPIStrip
+        hidpiRowView.isHidden = !showHiDPIStrip
         if showHiDPIStrip {
             syncHiDPIActionButtons(from: info)
         }
 
-        let hasConfigGroup = shouldShowInputs || hasModes || showHiDPIStrip
         let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
-        hasCollapsibleDetails = hasConfigGroup || hasColorSection
-
-        configGroup.isHidden = !hasConfigGroup
         colorModeSection.isHidden = !hasColorSection
         if hasColorSection {
             colorModeSection.update(from: info)
         }
+
+        dividerAfterInput.isHidden = !(shouldShowInputs && (hasModes || showHiDPIStrip || hasColorSection))
+        dividerAfterResolution.isHidden = !(hasModes && (showHiDPIStrip || hasColorSection))
+        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && hasColorSection)
+
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showHiDPIStrip || hasColorSection
+        settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
             top: TemotoGestalt.groupGap,
@@ -950,11 +969,11 @@ final class DisplayCardView: NSView {
         var mask = 0
         if isExpanded { mask |= 1 << 0 }
         if !volumeRowStack.isHidden { mask |= 1 << 1 }
-        if !configGroup.isHidden { mask |= 1 << 2 }
+        if !settingsGroupCard.isHidden { mask |= 1 << 2 }
         if !inputRowView.isHidden { mask |= 1 << 3 }
         if !resolutionRowView.isHidden { mask |= 1 << 4 }
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
-        if !hidpiActionRow.isHidden { mask |= 1 << 6 }
+        if !hidpiRowView.isHidden { mask |= 1 << 6 }
         if !colorModeSection.isHidden { mask |= 1 << 7 }
         if colorModeSection.isExpanded { mask |= 1 << 8 }
         if !statusBannerContainer.isHidden { mask |= 1 << 9 }
@@ -1209,40 +1228,42 @@ final class DisplayCardView: NSView {
     private func syncHiDPIActionButtons(from info: DisplayInfo) {
         if info.isHiDPIOverrideEnabled {
             nativeHiDPIButton.configure(
-                title: "原生 HiDPI 已开",
-                symbolName: "checkmark.seal.fill",
+                title: "原生已开",
+                symbolName: "checkmark.circle.fill",
                 active: true,
                 accent: .controlAccentColor
             )
+            nativeHiDPIButton.toolTip = "已开启原生 HiDPI，点击可关闭或重建配置"
         } else {
             nativeHiDPIButton.configure(
-                title: "开启原生 HiDPI",
-                symbolName: "sparkles",
+                title: "开启原生",
+                symbolName: nil,
                 active: false,
                 accent: .controlAccentColor
             )
+            nativeHiDPIButton.toolTip = "写入系统 Display Override 配置启用原生 HiDPI 平滑缩放（需要管理员密码）"
         }
 
         if info.isVirtualHiDPIMirrorActive {
-            let activeLabel: String
-            if let mode = info.currentMode {
-                activeLabel = "虚拟镜像 \(mode.width)×\(mode.height)"
-            } else {
-                activeLabel = "虚拟镜像已开启"
-            }
             virtualHiDPIButton.configure(
-                title: activeLabel,
-                symbolName: "sparkles.rectangle.stack.fill",
+                title: "镜像已开",
+                symbolName: "checkmark.circle.fill",
                 active: true,
                 accent: .systemIndigo
             )
+            if let mode = info.currentMode {
+                virtualHiDPIButton.toolTip = "虚拟 HiDPI 镜像运行中（\(mode.width)×\(mode.height)），点击可切换或关闭"
+            } else {
+                virtualHiDPIButton.toolTip = "虚拟 HiDPI 镜像运行中，点击可切换或关闭"
+            }
         } else {
             virtualHiDPIButton.configure(
-                title: "虚拟 HiDPI 镜像",
-                symbolName: "rectangle.on.rectangle",
+                title: "虚拟镜像",
+                symbolName: nil,
                 active: false,
                 accent: .systemIndigo
             )
+            virtualHiDPIButton.toolTip = "创建虚拟 HiDPI 屏并镜像至此外接显示器，免重启即刻生效"
         }
     }
 

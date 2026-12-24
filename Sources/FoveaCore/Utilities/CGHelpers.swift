@@ -144,7 +144,7 @@ public enum CGHelpers {
                 kIOServicePlane,
                 "Transport" as CFString,
                 kCFAllocatorDefault,
-                IOOptionBits(kIORegistryIterateParents)
+                IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
             ) as? [String: Any]
         }()
 

@@ -719,12 +719,13 @@ public final class DDCService: @unchecked Sendable {
     }
 
     private func lookupParentProductAttributes(for entry: io_service_t) -> [String: Any]? {
+        let searchOptions = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
         if let displayAttrs = IORegistryEntrySearchCFProperty(
             entry,
             kIOServicePlane,
             "DisplayAttributes" as CFString,
             kCFAllocatorDefault,
-            IOOptionBits(kIORegistryIterateParents)
+            searchOptions
         ) as? [String: Any],
            let productAttrs = displayAttrs["ProductAttributes"] as? [String: Any] {
             return productAttrs
@@ -734,7 +735,7 @@ public final class DDCService: @unchecked Sendable {
             kIOServicePlane,
             "ProductAttributes" as CFString,
             kCFAllocatorDefault,
-            IOOptionBits(kIORegistryIterateParents)
+            searchOptions
         ) as? [String: Any]
     }
 

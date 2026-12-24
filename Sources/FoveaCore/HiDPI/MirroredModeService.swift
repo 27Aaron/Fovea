@@ -7,9 +7,14 @@ import CFoveaBridge
 public final class MirroredModeService {
     public static let shared = MirroredModeService()
 
+    private static let maxDeclaredLogicalStops = 14
+
     private struct ActiveMirrorSession {
+        let token: UUID
         let virtualDisplay: CGVirtualDisplay
         var declaredLogicalStops: Set<LogicalResolution>
+        let maxPixelsWide: UInt32
+        let maxPixelsHigh: UInt32
         let refreshRate: Double
         let preMirrorPhysicalFrame: DisplayFrame?
     }
@@ -171,54 +176,71 @@ public final class MirroredModeService {
         let wanted = LogicalResolution(width: width, height: height)
 
         if var session = active[physicalID] {
-            let vdID = session.virtualDisplay.displayID
-            let preResizeFrames = DisplayArrangementMath.captureActiveFrames()
-            let replacingID: CGDirectDisplayID = preResizeFrames.contains(where: { $0.id == vdID })
-                ? vdID
-                : physicalID
-
-            if !session.declaredLogicalStops.contains(wanted) {
-                var updatedStops = session.declaredLogicalStops
-                updatedStops.insert(wanted)
-                let modeSpecs = Self.buildPairedVirtualModes(
-                    stops: Array(updatedStops),
-                    refreshRate: session.refreshRate
+            if UInt32(width * 2) > session.maxPixelsWide || UInt32(height * 2) > session.maxPixelsHigh {
+                FoveaLog.virtualDisplay.info(
+                    "Recreating virtual mirror for physical \(physicalID, privacy: .public): requested \(width, privacy: .public)x\(height, privacy: .public) exceeds maxPixels"
                 )
-                let updated = await VirtualDisplayService.shared.applySettings(
-                    to: session.virtualDisplay,
-                    hiDPI: true,
-                    modes: modeSpecs
-                )
-                if updated {
-                    session.declaredLogicalStops = updatedStops
-                    active[physicalID] = session
-                }
-            }
-
-            guard await setLooksLike(width: width, height: height, on: vdID) else {
-                FoveaLog.virtualDisplay.error("Failed to switch existing virtual \(vdID, privacy: .public) to \(width, privacy: .public)x\(height, privacy: .public)")
-                return false
-            }
-
-            let origins = DisplayArrangementMath.computeOriginsForReplacement(
-                replacing: replacingID,
-                with: vdID,
-                newSize: (width: Int32(width), height: Int32(height)),
-                currentFrames: preResizeFrames
-            )
-
-            if CGDisplayMirrorsDisplay(physicalID) != vdID {
-                guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID, origins: origins) else {
-                    FoveaLog.virtualDisplay.error("Failed to re-arm mirror virtual \(vdID, privacy: .public) -> physical \(physicalID, privacy: .public)")
+                guard await restoreLocked(physicalID: physicalID) else {
                     return false
                 }
-            } else if !origins.isEmpty {
-                _ = await MirrorService.shared.applyOrigins(origins)
-            }
+            } else {
+                let vdID = session.virtualDisplay.displayID
+                let preResizeFrames = DisplayArrangementMath.captureActiveFrames()
+                let replacingID: CGDirectDisplayID = preResizeFrames.contains(where: { $0.id == vdID })
+                    ? vdID
+                    : physicalID
 
-            await verifyAndReapplyOriginsIfNeeded(origins)
-            finishApply(display: display, width: width, height: height, refreshRate: session.refreshRate)
-            return true
+                if !session.declaredLogicalStops.contains(wanted) {
+                    var updatedStops = session.declaredLogicalStops
+                    updatedStops.insert(wanted)
+                    if updatedStops.count > Self.maxDeclaredLogicalStops {
+                        var trimmed = updatedStops
+                            .filter { $0 != wanted }
+                            .sorted { ($0.width * $0.height) > ($1.width * $1.height) }
+                        trimmed = Array(trimmed.prefix(Self.maxDeclaredLogicalStops - 1))
+                        trimmed.insert(wanted, at: 0)
+                        updatedStops = Set(trimmed)
+                    }
+                    let modeSpecs = Self.buildPairedVirtualModes(
+                        stops: Array(updatedStops),
+                        refreshRate: session.refreshRate
+                    )
+                    let updated = await VirtualDisplayService.shared.applySettings(
+                        to: session.virtualDisplay,
+                        hiDPI: true,
+                        modes: modeSpecs
+                    )
+                    if updated {
+                        session.declaredLogicalStops = updatedStops
+                        active[physicalID] = session
+                    }
+                }
+
+                guard await setLooksLike(width: width, height: height, on: vdID) else {
+                    FoveaLog.virtualDisplay.error("Failed to switch existing virtual \(vdID, privacy: .public) to \(width, privacy: .public)x\(height, privacy: .public)")
+                    return false
+                }
+
+                let origins = DisplayArrangementMath.computeOriginsForReplacement(
+                    replacing: replacingID,
+                    with: vdID,
+                    newSize: (width: Int32(width), height: Int32(height)),
+                    currentFrames: preResizeFrames
+                )
+
+                if CGDisplayMirrorsDisplay(physicalID) != vdID {
+                    guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID, origins: origins) else {
+                        FoveaLog.virtualDisplay.error("Failed to re-arm mirror virtual \(vdID, privacy: .public) -> physical \(physicalID, privacy: .public)")
+                        return false
+                    }
+                } else if !origins.isEmpty {
+                    _ = await MirrorService.shared.applyOrigins(origins)
+                }
+
+                await verifyAndReapplyOriginsIfNeeded(origins)
+                finishApply(display: display, width: width, height: height, refreshRate: session.refreshRate)
+                return true
+            }
         }
 
         let preMirrorFrames = DisplayArrangementMath.captureActiveFrames()
@@ -238,7 +260,7 @@ public final class MirroredModeService {
 
         guard await setLooksLike(width: width, height: height, on: vdID) else {
             FoveaLog.virtualDisplay.error("setLooksLike \(width, privacy: .public)x\(height, privacy: .public) failed on fresh virtual \(vdID, privacy: .public)")
-            await restore(physicalID: physicalID)
+            await restoreLocked(physicalID: physicalID)
             return false
         }
 
@@ -251,7 +273,7 @@ public final class MirroredModeService {
 
         guard await MirrorService.shared.enableMirror(source: vdID, target: physicalID, origins: origins) else {
             FoveaLog.virtualDisplay.error("enableMirror failed (virtual \(vdID, privacy: .public) -> physical \(physicalID, privacy: .public))")
-            await restore(physicalID: physicalID)
+            await restoreLocked(physicalID: physicalID)
             return false
         }
 
@@ -276,8 +298,24 @@ public final class MirroredModeService {
     /// Unmirrors before releasing `CGVirtualDisplay`; destroying an active mirror master leaves CoreGraphics undefined.
     @discardableResult
     public func restore(physicalID: CGDirectDisplayID) async -> Bool {
-        guard let session = active[physicalID] else { return true }
-        let vdID = session.virtualDisplay.displayID
+        guard !inFlightPhysicalIDs.contains(physicalID) else {
+            FoveaLog.virtualDisplay.notice("Virtual mirror transition already in flight for physical \(physicalID, privacy: .public)")
+            return false
+        }
+        inFlightPhysicalIDs.insert(physicalID)
+        defer { inFlightPhysicalIDs.remove(physicalID) }
+        return await restoreLocked(physicalID: physicalID)
+    }
+
+    @discardableResult
+    private func restoreLocked(physicalID: CGDirectDisplayID) async -> Bool {
+        // Extract only value fields so no strong local reference retains `CGVirtualDisplay` past removal.
+        guard let snapshot: (vdID: CGDirectDisplayID, preMirrorPhysicalFrame: DisplayFrame?) = active[physicalID].map({
+            ($0.virtualDisplay.displayID, $0.preMirrorPhysicalFrame)
+        }) else {
+            return true
+        }
+        let vdID = snapshot.vdID
 
         FoveaLog.virtualDisplay.info("Restoring physical \(physicalID, privacy: .public): unmirroring and destroying virtual \(vdID, privacy: .public)")
 
@@ -285,7 +323,7 @@ public final class MirroredModeService {
         let isStillMirrored = CGDisplayMirrorsDisplay(physicalID) == vdID
         if isStillMirrored {
             let estimatedSize: (width: Int32, height: Int32)? = {
-                if let pre = session.preMirrorPhysicalFrame, pre.width > 0, pre.height > 0 {
+                if let pre = snapshot.preMirrorPhysicalFrame, pre.width > 0, pre.height > 0 {
                     return (pre.width, pre.height)
                 }
                 if let mode = CGDisplayCopyDisplayMode(physicalID), mode.width > 0, mode.height > 0 {
@@ -308,6 +346,7 @@ public final class MirroredModeService {
             }
         }
 
+        // Drops the sole strong reference to `CGVirtualDisplay` before awaiting WindowServer offline teardown.
         active.removeValue(forKey: physicalID)
         activePhysicalIDs.remove(physicalID)
         await waitForDisplayOffline(vdID)
@@ -346,7 +385,12 @@ public final class MirroredModeService {
 
     public func reconcile(online: Set<CGDirectDisplayID>) {
         for (physicalID, session) in active
-        where !online.contains(physicalID) || !online.contains(session.virtualDisplay.displayID) {
+        where !inFlightPhysicalIDs.contains(physicalID)
+            && (!online.contains(physicalID) || !online.contains(session.virtualDisplay.displayID)) {
+            if online.contains(physicalID),
+               CGDisplayMirrorsDisplay(physicalID) == session.virtualDisplay.displayID {
+                _ = MirrorService.shared.disableMirrorSync(displayID: physicalID)
+            }
             active.removeValue(forKey: physicalID)
             activePhysicalIDs.remove(physicalID)
         }
@@ -358,9 +402,7 @@ public final class MirroredModeService {
         where Self.isMirrorVirtual(id) && !trackedVirtualIDs.contains(id) {
             for target in MirrorService.shared.mirrorTargets(of: id) {
                 FoveaLog.virtualDisplay.notice("Recovering stranded mirror target \(target, privacy: .public) from stray virtual \(id, privacy: .public)")
-                Task {
-                    await MirrorService.shared.disableMirror(displayID: target)
-                }
+                _ = MirrorService.shared.disableMirrorSync(displayID: target)
             }
         }
     }
@@ -410,9 +452,14 @@ public final class MirroredModeService {
         if !logicalStops.contains(mustInclude) {
             logicalStops.insert(mustInclude, at: 0)
         }
+        if logicalStops.count > Self.maxDeclaredLogicalStops {
+            logicalStops = Array(logicalStops.prefix(Self.maxDeclaredLogicalStops))
+        }
 
         let maxStopW = max(nativeW, logicalStops.map(\.width).max() ?? mustInclude.width)
         let maxStopH = max(nativeH, logicalStops.map(\.height).max() ?? mustInclude.height)
+        let maxPixelsWide = UInt32(maxStopW * 2)
+        let maxPixelsHigh = UInt32(maxStopH * 2)
 
         let physicalMM = CGDisplayScreenSize(display.displayID)
         let sizeMM = (physicalMM.width > 0 && physicalMM.height > 0)
@@ -428,8 +475,8 @@ public final class MirroredModeService {
         let pairedModes = Self.buildPairedVirtualModes(stops: logicalStops, refreshRate: rate)
         let spec = VirtualDisplaySpec(
             name: "\(display.name) (Fovea HiDPI)",
-            maxPixelsWide: UInt32(maxStopW * 2),
-            maxPixelsHigh: UInt32(maxStopH * 2),
+            maxPixelsWide: maxPixelsWide,
+            maxPixelsHigh: maxPixelsHigh,
             sizeInMillimeters: sizeMM,
             productID: productID,
             serialNumber: VirtualDisplayService.mirrorSerialMarker,
@@ -438,12 +485,21 @@ public final class MirroredModeService {
         )
 
         let physicalID = display.displayID
+        let sessionToken = UUID()
         guard let vd = await VirtualDisplayService.shared.createVirtualDisplay(
             spec: spec,
             onTerminate: { [weak self] in
                 Task { @MainActor in
-                    self?.active.removeValue(forKey: physicalID)
-                    self?.activePhysicalIDs.remove(physicalID)
+                    guard let self,
+                          let current = self.active[physicalID],
+                          current.token == sessionToken else {
+                        return
+                    }
+                    if CGDisplayMirrorsDisplay(physicalID) == current.virtualDisplay.displayID {
+                        _ = MirrorService.shared.disableMirrorSync(displayID: physicalID)
+                    }
+                    self.active.removeValue(forKey: physicalID)
+                    self.activePhysicalIDs.remove(physicalID)
                 }
             }
         ) else {
@@ -451,8 +507,11 @@ public final class MirroredModeService {
         }
 
         return ActiveMirrorSession(
+            token: sessionToken,
             virtualDisplay: vd,
             declaredLogicalStops: Set(logicalStops),
+            maxPixelsWide: maxPixelsWide,
+            maxPixelsHigh: maxPixelsHigh,
             refreshRate: rate,
             preMirrorPhysicalFrame: preMirrorPhysicalFrame
         )
@@ -463,22 +522,34 @@ public final class MirroredModeService {
         persistence: CGConfigureOption = .forSession
     ) async {
         guard !origins.isEmpty else { return }
-        let allAligned: () -> Bool = {
-            origins.allSatisfy { entry in
+        let liveOrigins: () -> [(id: CGDirectDisplayID, x: Int32, y: Int32)] = {
+            origins.filter { entry in
+                let bounds = CGDisplayBounds(entry.id)
+                return bounds.size.width > 0 && bounds.size.height > 0
+            }
+        }
+        let allAligned: ([(id: CGDirectDisplayID, x: Int32, y: Int32)]) -> Bool = { entries in
+            entries.allSatisfy { entry in
                 let bounds = CGDisplayBounds(entry.id)
                 let dx = abs(Int32(bounds.origin.x.rounded()) - entry.x)
                 let dy = abs(Int32(bounds.origin.y.rounded()) - entry.y)
                 return dx <= 2 && dy <= 2
             }
         }
-        if !allAligned() {
+        let initialLive = liveOrigins()
+        guard !initialLive.isEmpty else { return }
+        if !allAligned(initialLive) {
             try? await Task.sleep(nanoseconds: 150_000_000)
-            _ = await MirrorService.shared.applyOrigins(origins, persistence: persistence)
+            let retryLive = liveOrigins()
+            if !retryLive.isEmpty {
+                _ = await MirrorService.shared.applyOrigins(retryLive, persistence: persistence)
+            }
             return
         }
         try? await Task.sleep(nanoseconds: 150_000_000)
-        if !allAligned() {
-            _ = await MirrorService.shared.applyOrigins(origins, persistence: persistence)
+        let settledLive = liveOrigins()
+        if !settledLive.isEmpty, !allAligned(settledLive) {
+            _ = await MirrorService.shared.applyOrigins(settledLive, persistence: persistence)
         }
     }
 

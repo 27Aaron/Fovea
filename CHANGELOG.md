@@ -2,20 +2,30 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-24
+
 ### ✨ Added
-- Menu bar control panel built with pure Swift and AppKit (zero third-party dependencies, `arm64` + `x86_64`).
-- Hardware brightness control via DisplayServices (built-in / Apple displays) and DDC/CI (`IOAVService` on Apple Silicon, I2C on Intel) with Gamma fallback, sub-zero night dimming, and 3-second hold-to-soft-blank for external displays.
+- Menu bar display control panel built with pure Swift and AppKit (zero third-party dependencies, `arm64` + `x86_64`).
+- Hardware brightness control via DisplayServices and DDC/CI (`IOAVService` on Apple Silicon, I2C on Intel) with Gamma fallback, sub-zero night dimming, and 3-second hold-to-soft-blank.
 - External display DDC/CI hardware volume, one-click mute with CoreAudio output routing, VCP `0x60` input source switching, custom port configuration, and zero-Accessibility global input hotkeys.
-- Resolution & refresh-rate management (including VRR), atomic native HiDPI override installation with soft-reconnect, and reboot-free virtual HiDPI mirroring that preserves multi-display layout.
+- Resolution and refresh-rate management (including VRR), atomic native HiDPI override installation with soft-reconnect, and reboot-free virtual HiDPI mirroring that preserves multi-display layouts.
 - External display color mode switching (bit depth, RGB/YCbCr, full/limited range, SDR/HDR10) with multi-pass protected restore and Apple Silicon GPU dithering toggle.
-- Zero-Accessibility optical screen-edge alignment overlay with centimeter rulers, dual-bright seam laser guide, drag/arrow nudging, undo/redo, inline physical diagonal calibration, and saved multi-screen layout auto-restore.
+- Zero-Accessibility optical screen-edge alignment overlay with centimeter rulers, dual-bright seam laser guide, drag/arrow nudging, undo/redo, physical diagonal calibration, and multi-screen layout auto-restore.
 - Per-display soft power toggle with anti-blackout guard, headless auto-recovery, and screen identifier overlay.
-- Rolling sanitized diagnostic file logger (`~/Library/Logs/Fovea/`), one-click log export, and in-app GitHub Releases updater with SHA-256 and code-signing identity checks.
+- Rolling sanitized diagnostic file logger (`~/Library/Logs/Fovea/`), one-click log export, and in-app GitHub Releases updater with SHA-256 and code-signing checks.
 - GitHub Actions CI, tag-driven universal Release workflow, and structured issue templates.
 
-### 🐛 Fixed
-- Fixed privileged in-place updater script shell syntax and enforced fail-closed SHA-256 verification when a checksum manifest is published.
-- Mirrored all core `FoveaLog` diagnostics to the rolling file logger so exported logs include full DDC, display, HiDPI, and color-mode traces.
-- Guarded `DisplayManager.prepareForTermination()` against duplicate execution on exit and relaxed Accessibility trust polling to reduce idle wakeups.
+### 🛡️ Security
+- Enforced fail-closed SHA-256 manifest, HTTPS redirect, code-signing identity, and atomic bundle verification in the in-app updater.
+- Hardened privileged HiDPI override scripts against shell/plist injection and temporary file tampering, and required signing secrets by default in the release workflow.
 
-[Unreleased]: https://github.com/27Aaron/Fovea/commits/main
+### 🐛 Fixed
+- Fixed Intel DDC/CI framebuffer lookup, channel matching across monitors, wake-up recovery, and volume mute/input switching verification.
+- Fixed brightness slider sync, Gamma soft-blanking release, serialized soft power transitions, and Fovea virtual display classification.
+- Fixed HiDPI override plist merging, soft-reconnect restore races, virtual mirror teardown, and Apple Silicon dithering location matching.
+- Fixed screen alignment multi-display geometry, hotplug handling, keyboard shortcuts, undo/redo, and drag cancellation.
+- Fixed media key event tap recovery, panel dismissal on focus loss, keyboard focus/VoiceOver accessibility, and menu bar popup coordinates.
+- Mirrored core diagnostics to the rolling file logger, guarded quit cleanup against duplicate execution, and reduced idle Accessibility polling wakeups.
+
+[Unreleased]: https://github.com/27Aaron/Fovea/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/27Aaron/Fovea/releases/tag/v0.1.0

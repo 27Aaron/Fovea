@@ -644,7 +644,7 @@ final class DisplayCardView: NSView {
         refreshPopUp.onSelectTag = { [weak self] idx in
             self?.handleRefreshRatePicked(tag: idx)
         }
-        refreshPopUp.setContentCompressionResistancePriority(.required, for: .horizontal)
+        refreshPopUp.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
         let pickersStack = NSStackView(views: [resolutionPopUp, refreshDivider, refreshPopUp])
         pickersStack.orientation = .horizontal

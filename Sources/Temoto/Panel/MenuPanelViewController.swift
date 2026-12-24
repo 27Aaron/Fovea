@@ -338,7 +338,8 @@ final class MenuPanelViewController: NSViewController {
             visualEffectView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             visualEffectView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             visualEffectView.topAnchor.constraint(equalTo: root.topAnchor),
-            visualEffectView.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+            visualEffectView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            visualEffectView.widthAnchor.constraint(equalToConstant: MenuPanel.panelWidth)
         ])
     }
 

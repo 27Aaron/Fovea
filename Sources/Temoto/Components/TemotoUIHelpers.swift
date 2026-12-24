@@ -1316,7 +1316,7 @@ final class TemotoPopUpButton: NSControl {
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .defaultHigh, for: .horizontal)
         titleLabel.setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
 
         let chevronPointSize: CGFloat = style == .inline ? 8.5 : 9.5
@@ -1360,8 +1360,18 @@ final class TemotoPopUpButton: NSControl {
         }
 
         setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
-        setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .required, for: .horizontal)
+        setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .defaultHigh, for: .horizontal)
         updateAppearance()
+    }
+
+    override func setContentCompressionResistancePriority(
+        _ priority: NSLayoutConstraint.Priority,
+        for orientation: NSLayoutConstraint.Orientation
+    ) {
+        super.setContentCompressionResistancePriority(priority, for: orientation)
+        if orientation == .horizontal {
+            titleLabel.setContentCompressionResistancePriority(priority, for: orientation)
+        }
     }
 
     func resetInteractionState() {

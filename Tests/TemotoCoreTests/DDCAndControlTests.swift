@@ -379,6 +379,91 @@ final class DDCAndControlTests: XCTestCase {
         }
     }
 
+    func testGammaServicePreservesAndRestoresBaselineICCLUT() {
+        final class FakeGammaHardware: GammaHardware, @unchecked Sendable {
+            private let lock = NSLock()
+            var liveTables: [CGDirectDisplayID: GammaTable] = [:]
+            var captureCount = 0
+            var applyHistory: [(CGDirectDisplayID, GammaTable)] = []
+            var failNextApply = false
+            var restoreColorSyncCount = 0
+
+            func captureTable(for displayID: CGDirectDisplayID) -> GammaTable? {
+                lock.withLock {
+                    captureCount += 1
+                    return liveTables[displayID]
+                }
+            }
+
+            func applyTable(_ table: GammaTable, to displayID: CGDirectDisplayID) -> Bool {
+                lock.withLock {
+                    if failNextApply {
+                        failNextApply = false
+                        return false
+                    }
+                    liveTables[displayID] = table
+                    applyHistory.append((displayID, table))
+                    return true
+                }
+            }
+
+            func restoreColorSyncSettings() {
+                lock.withLock {
+                    restoreColorSyncCount += 1
+                }
+            }
+        }
+
+        let hw = FakeGammaHardware()
+        let warmICC = GammaTable(
+            red: [0.0, 0.50, 1.0],
+            green: [0.0, 0.45, 0.90],
+            blue: [0.0, 0.40, 0.80]
+        )
+        let displayID: CGDirectDisplayID = 77
+        hw.liveTables[displayID] = warmICC
+
+        let service = GammaService(hardware: hw, observeSystemNotifications: false)
+
+        service.applyDimming(factor: 0.5, for: displayID)
+        service.applyDimming(factor: 0.25, for: displayID)
+        service.flushSync()
+
+        XCTAssertEqual(hw.captureCount, 1, "Baseline ICC LUT must be captured once before dimming")
+        let quartered = hw.liveTables[displayID]
+        XCTAssertEqual(quartered?.red[2] ?? -1, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(quartered?.green[2] ?? -1, 0.225, accuracy: 0.0001)
+        XCTAssertEqual(quartered?.blue[2] ?? -1, 0.20, accuracy: 0.0001)
+
+        // Simulate macOS installing a new ICC profile, then reapplying dimming.
+        let coolerICC = GammaTable(
+            red: [0.0, 0.42, 0.84],
+            green: [0.0, 0.48, 0.96],
+            blue: [0.0, 0.50, 1.0]
+        )
+        hw.liveTables[displayID] = coolerICC
+        service.reapplyAllActive()
+        service.flushSync()
+
+        let reapplied = hw.liveTables[displayID]
+        XCTAssertEqual(reapplied?.red[2] ?? -1, 0.21, accuracy: 0.0001)
+        XCTAssertEqual(reapplied?.blue[2] ?? -1, 0.25, accuracy: 0.0001)
+
+        // Restoring to 1.0 writes back the updated ICC baseline instead of a flat identity ramp.
+        service.applyDimming(factor: 1.0, for: displayID)
+        service.flushSync()
+        XCTAssertEqual(hw.liveTables[displayID], coolerICC)
+
+        // Software blanking followed by restoreAllDisplaysSync falls back to ColorSync on failure.
+        service.applySoftwareBlanking(for: displayID)
+        service.flushSync()
+        XCTAssertEqual(hw.liveTables[displayID]?.red, [0.0, 0.0, 0.0])
+
+        hw.failNextApply = true
+        service.restoreAllDisplaysSync()
+        XCTAssertEqual(hw.restoreColorSyncCount, 1)
+    }
+
     func testDDCOperationGenerationAndQueuePoolHold() {
         var gen = DDCOperationGeneration()
         let t1 = gen.nextRequest(for: 1)

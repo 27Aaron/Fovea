@@ -3,6 +3,119 @@ import AppKit
 import CoreGraphics
 @preconcurrency import ColorSync
 
+public struct GammaTable: Equatable, Sendable {
+    public let red: [CGGammaValue]
+    public let green: [CGGammaValue]
+    public let blue: [CGGammaValue]
+
+    public init(red: [CGGammaValue], green: [CGGammaValue], blue: [CGGammaValue]) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+    }
+
+    public var sampleCount: UInt32 {
+        UInt32(min(red.count, min(green.count, blue.count)))
+    }
+
+    public var isValid: Bool {
+        sampleCount >= 2 && red.count == green.count && green.count == blue.count
+    }
+
+    /// Scales each RGB channel against this baseline table without compounding rounding loss.
+    public func scaled(by factor: Double, allowZero: Bool = false) -> GammaTable {
+        if allowZero && factor <= 0.0001 {
+            let count = Int(sampleCount)
+            let zeros = [CGGammaValue](repeating: 0.0, count: count)
+            return GammaTable(red: zeros, green: zeros, blue: zeros)
+        }
+        let clamped = GammaService.clampFactor(factor)
+        if abs(clamped - 1.0) < 0.0005 {
+            return self
+        }
+        let gain = Float(clamped)
+        return GammaTable(
+            red: red.map { min(1.0, max(0.0, $0 * gain)) },
+            green: green.map { min(1.0, max(0.0, $0 * gain)) },
+            blue: blue.map { min(1.0, max(0.0, $0 * gain)) }
+        )
+    }
+
+    public static func identity(size: Int = GammaService.defaultTableSize) -> GammaTable {
+        let count = max(2, size)
+        let denom = Float(count - 1)
+        let ramp = (0..<count).map { CGGammaValue(Float($0) / denom) }
+        return GammaTable(red: ramp, green: ramp, blue: ramp)
+    }
+}
+
+public protocol GammaHardware: AnyObject, Sendable {
+    func captureTable(for displayID: CGDirectDisplayID) -> GammaTable?
+    @discardableResult
+    func applyTable(_ table: GammaTable, to displayID: CGDirectDisplayID) -> Bool
+    func restoreColorSyncSettings()
+}
+
+public final class CoreGraphicsGammaHardware: GammaHardware {
+    public static let shared = CoreGraphicsGammaHardware()
+
+    private init() {}
+
+    public func captureTable(for displayID: CGDirectDisplayID) -> GammaTable? {
+        let rawCapacity = CGDisplayGammaTableCapacity(displayID)
+        let capacity = rawCapacity > 0 ? rawCapacity : UInt32(GammaService.defaultTableSize)
+        var red = [CGGammaValue](repeating: 0, count: Int(capacity))
+        var green = [CGGammaValue](repeating: 0, count: Int(capacity))
+        var blue = [CGGammaValue](repeating: 0, count: Int(capacity))
+        var sampleCount: UInt32 = 0
+
+        let status = red.withUnsafeMutableBufferPointer { rPtr in
+            green.withUnsafeMutableBufferPointer { gPtr in
+                blue.withUnsafeMutableBufferPointer { bPtr in
+                    CGGetDisplayTransferByTable(
+                        displayID,
+                        capacity,
+                        rPtr.baseAddress,
+                        gPtr.baseAddress,
+                        bPtr.baseAddress,
+                        &sampleCount
+                    )
+                }
+            }
+        }
+        guard status == .success, sampleCount >= 2 else { return nil }
+        let count = Int(sampleCount)
+        return GammaTable(
+            red: Array(red.prefix(count)),
+            green: Array(green.prefix(count)),
+            blue: Array(blue.prefix(count))
+        )
+    }
+
+    @discardableResult
+    public func applyTable(_ table: GammaTable, to displayID: CGDirectDisplayID) -> Bool {
+        guard table.isValid else { return false }
+        let status = table.red.withUnsafeBufferPointer { rPtr in
+            table.green.withUnsafeBufferPointer { gPtr in
+                table.blue.withUnsafeBufferPointer { bPtr in
+                    CGSetDisplayTransferByTable(
+                        displayID,
+                        table.sampleCount,
+                        rPtr.baseAddress,
+                        gPtr.baseAddress,
+                        bPtr.baseAddress
+                    )
+                }
+            }
+        }
+        return status == .success
+    }
+
+    public func restoreColorSyncSettings() {
+        CGDisplayRestoreColorSyncSettings()
+    }
+}
+
 public final class GammaService: @unchecked Sendable {
     public static let shared = GammaService()
 
@@ -10,13 +123,22 @@ public final class GammaService: @unchecked Sendable {
     public static let maxDimmingFactor: Double = 1.0
     public static let defaultTableSize: Int = 256
 
+    private let hardware: GammaHardware
     private let lock = NSLock()
     private var activeFactors: [CGDirectDisplayID: Double] = [:]
+    private var baselineTables: [CGDirectDisplayID: GammaTable] = [:]
+    private var lastAppliedTables: [CGDirectDisplayID: GammaTable] = [:]
     private let queue = DispatchQueue(label: "com.temoto.app.gamma", qos: .userInitiated)
     private var observersInstalled = false
 
-    private init() {
-        installSystemObservers()
+    public init(
+        hardware: GammaHardware = CoreGraphicsGammaHardware.shared,
+        observeSystemNotifications: Bool = true
+    ) {
+        self.hardware = hardware
+        if observeSystemNotifications {
+            installSystemObservers()
+        }
     }
 
     public static func clampFactor(_ factor: Double) -> Double {
@@ -53,15 +175,29 @@ public final class GammaService: @unchecked Sendable {
 
     public func applyDimming(factor: Double, for displayID: CGDirectDisplayID) {
         let clamped = Self.clampFactor(factor)
+        let shouldRestore = abs(clamped - 1.0) < 0.001
+
         lock.withLock {
-            if abs(clamped - 1.0) < 0.001 {
+            if shouldRestore {
                 activeFactors.removeValue(forKey: displayID)
             } else {
                 activeFactors[displayID] = clamped
             }
         }
-        queue.async {
-            Self.writeTableSync(factor: clamped, for: displayID)
+
+        queue.async { [self] in
+            if shouldRestore {
+                self.restoreDisplayOnQueue(displayID)
+            } else {
+                self.applyDimmingOnQueue(factor: clamped, for: displayID)
+            }
+        }
+    }
+
+    /// Applies an all-zero gamma table while preserving the unmodified ICC baseline LUT for later restoration.
+    public func applySoftwareBlanking(for displayID: CGDirectDisplayID) {
+        queue.async { [self] in
+            self.applyBlankingOnQueue(for: displayID)
         }
     }
 
@@ -92,46 +228,124 @@ public final class GammaService: @unchecked Sendable {
         _ = lock.withLock {
             activeFactors.removeValue(forKey: displayID)
         }
-        queue.async {
-            Self.writeTableSync(factor: 1.0, for: displayID)
+        queue.async { [self] in
+            self.restoreDisplayOnQueue(displayID)
         }
     }
 
     /// Drops in-memory state for a disconnected ID while keeping persisted UUID settings.
     public func invalidate(for displayID: CGDirectDisplayID) {
-        _ = lock.withLock {
+        lock.withLock {
             activeFactors.removeValue(forKey: displayID)
+            baselineTables.removeValue(forKey: displayID)
+            lastAppliedTables.removeValue(forKey: displayID)
         }
     }
 
+    /// Re-captures fresh ICC baselines when macOS updates color profiles, then reapplies active dimming.
     public func reapplyAllActive() {
-        let snapshot = lock.withLock { activeFactors }
-        guard !snapshot.isEmpty else { return }
-        queue.async {
+        queue.async { [self] in
+            let snapshot = self.lock.withLock { self.activeFactors }
+            guard !snapshot.isEmpty else { return }
             for (displayID, factor) in snapshot {
-                Self.writeTableSync(factor: factor, for: displayID)
+                if let live = self.hardware.captureTable(for: displayID), live.isValid {
+                    let lastApplied = self.lock.withLock { self.lastAppliedTables[displayID] }
+                    if lastApplied == nil || !Self.tablesApproximatelyEqual(live, lastApplied!) {
+                        self.lock.withLock {
+                            self.baselineTables[displayID] = live
+                        }
+                    }
+                }
+                self.applyDimmingOnQueue(factor: factor, for: displayID)
             }
         }
     }
 
-    /// Synchronously resets every online display to an identity gamma table (safe in `applicationWillTerminate`).
+    /// Waits for queued gamma work to complete (primarily for deterministic testing).
+    public func flushSync() {
+        queue.sync {}
+    }
+
+    /// Synchronously restores every dimmed display to its captured ICC baseline LUT (safe in `applicationWillTerminate`).
     public func restoreAllDisplaysSync() {
-        let trackedIDs = lock.withLock { () -> Set<CGDirectDisplayID> in
-            let keys = Set(activeFactors.keys)
-            activeFactors.removeAll()
-            return keys
-        }
-        let allIDs = trackedIDs.union(CGHelpers.onlineDisplays())
-        for displayID in allIDs {
-            Self.writeTableSync(factor: 1.0, for: displayID)
+        queue.sync {
+            let baselines: [CGDirectDisplayID: GammaTable] = self.lock.withLock {
+                let copy = self.baselineTables
+                self.activeFactors.removeAll()
+                self.baselineTables.removeAll()
+                self.lastAppliedTables.removeAll()
+                return copy
+            }
+            guard !baselines.isEmpty else { return }
+            var anyFailed = false
+            for (displayID, table) in baselines {
+                if !self.hardware.applyTable(table, to: displayID) {
+                    anyFailed = true
+                }
+            }
+            if anyFailed {
+                self.hardware.restoreColorSyncSettings()
+            }
         }
     }
 
-    private static func writeTableSync(factor: Double, for displayID: CGDirectDisplayID) {
-        var table = buildDimmingTable(factor: factor)
-        var green = table
-        var blue = table
-        _ = CGSetDisplayTransferByTable(displayID, UInt32(table.count), &table, &green, &blue)
+    private func ensureBaselineOnQueue(for displayID: CGDirectDisplayID) -> GammaTable {
+        if let cached = lock.withLock({ baselineTables[displayID] }) {
+            return cached
+        }
+        let captured = hardware.captureTable(for: displayID)
+        let baseline = (captured?.isValid == true ? captured! : GammaTable.identity())
+        return lock.withLock {
+            if let existing = baselineTables[displayID] {
+                return existing
+            }
+            baselineTables[displayID] = baseline
+            return baseline
+        }
+    }
+
+    private func applyDimmingOnQueue(factor: Double, for displayID: CGDirectDisplayID) {
+        let baseline = ensureBaselineOnQueue(for: displayID)
+        let scaled = baseline.scaled(by: factor)
+        if hardware.applyTable(scaled, to: displayID) {
+            lock.withLock {
+                lastAppliedTables[displayID] = scaled
+            }
+        }
+    }
+
+    private func applyBlankingOnQueue(for displayID: CGDirectDisplayID) {
+        let baseline = ensureBaselineOnQueue(for: displayID)
+        let blanked = baseline.scaled(by: 0.0, allowZero: true)
+        if hardware.applyTable(blanked, to: displayID) {
+            lock.withLock {
+                lastAppliedTables[displayID] = blanked
+            }
+        }
+    }
+
+    private func restoreDisplayOnQueue(_ displayID: CGDirectDisplayID) {
+        let saved: GammaTable? = lock.withLock {
+            lastAppliedTables.removeValue(forKey: displayID)
+            return baselineTables.removeValue(forKey: displayID)
+        }
+        guard let saved else { return }
+        if !hardware.applyTable(saved, to: displayID) {
+            hardware.restoreColorSyncSettings()
+        }
+    }
+
+    private static func tablesApproximatelyEqual(_ lhs: GammaTable, _ rhs: GammaTable) -> Bool {
+        guard lhs.sampleCount == rhs.sampleCount else { return false }
+        let tolerance: Float = 0.002
+        for i in 0..<Int(lhs.sampleCount) {
+            if abs(lhs.red[i] - rhs.red[i]) > tolerance
+                || abs(lhs.green[i] - rhs.green[i]) > tolerance
+                || abs(lhs.blue[i] - rhs.blue[i]) > tolerance {
+                return false
+            }
+        }
+        return true
     }
 
     private func installSystemObservers() {

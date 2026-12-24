@@ -319,7 +319,7 @@ final class DisplayCardView: NSView {
     func showTransientMessage(_ message: String, isError: Bool = false) {
         statusHideWorkItem?.cancel()
         statusBannerLabel.stringValue = message
-        statusBannerLabel.textColor = isError ? .systemRed : .secondaryLabelColor
+        statusBannerLabel.textColor = isError ? TemotoColor.statusWarning : .secondaryLabelColor
         let wasHidden = statusBannerContainer.isHidden
         statusBannerContainer.isHidden = false
         if wasHidden {
@@ -332,7 +332,7 @@ final class DisplayCardView: NSView {
             self.onLayoutHeightMayHaveChanged?()
         }
         statusHideWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 6.0 : 4.2), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 5.0 : 3.8), execute: work)
     }
 
     private func buildUI() {
@@ -942,33 +942,47 @@ final class DisplayCardView: NSView {
 
     private func syncInputSources(from info: DisplayInfo) {
         var sources = info.supportedInputSources.isEmpty ? DDCInputSource.standardSources : info.supportedInputSources
-        if let current = info.currentInputSource, !sources.contains(where: { $0.code == current.code }) {
+        if let current = info.currentInputSource,
+           !current.isStatusOnly,
+           !sources.contains(where: { $0.code == current.code }) {
             sources.insert(current, at: 0)
         }
         displayedInputSources = sources
 
         let menu = NSMenu()
+        let current = info.currentInputSource
+        let matchedIndex = current.flatMap { active in
+            active.isStatusOnly ? nil : sources.firstIndex(where: { $0.code == active.code })
+        }
 
-        if info.currentInputSource == nil {
+        if current == nil {
             let placeholder = NSMenuItem(title: "选择信号源…", action: nil, keyEquivalent: "")
             placeholder.isEnabled = false
             placeholder.tag = -1
             menu.addItem(placeholder)
+        } else if let current, matchedIndex == nil {
+            let transportText = current.category.displayName ?? current.name
+            let header = NSMenuItem(title: "当前连接：\(transportText)", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            header.tag = -1
+            menu.addItem(header)
+            menu.addItem(.separator())
         }
 
         for (index, source) in sources.enumerated() {
             let item = NSMenuItem(title: source.name, action: nil, keyEquivalent: "")
             item.tag = index
-            if info.currentInputSource?.code == source.code {
+            if matchedIndex == index {
                 item.state = .on
             }
             menu.addItem(item)
         }
 
         inputPopUp.setMenu(menu)
-        if let current = info.currentInputSource,
-           let selectedIndex = sources.firstIndex(where: { $0.code == current.code }) {
-            inputPopUp.selectItem(withTag: selectedIndex)
+        if let matchedIndex {
+            inputPopUp.selectItem(withTag: matchedIndex)
+        } else if let current {
+            inputPopUp.setCurrentStatusTitle(current.name)
         } else {
             inputPopUp.selectItem(withTag: -1)
         }
@@ -1188,8 +1202,10 @@ final class DisplayCardView: NSView {
     private func handleInputSourcePicked(tag idx: Int) {
         guard idx >= 0, idx < displayedInputSources.count else { return }
         let source = displayedInputSources[idx]
+        // Keep the displayed selection truthful until hardware readback confirms the switch.
+        syncInputSources(from: display)
         actions.onSelectInputSource(display, source)
-        showTransientMessage("已发送切换信号源指令：\(source.name)")
+        showTransientMessage("已发送切源指令：\(source.name)，等待显示器确认…")
     }
 
     private func handleResolutionPicked(tag idx: Int) {

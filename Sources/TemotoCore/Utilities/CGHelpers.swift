@@ -119,6 +119,47 @@ public enum CGHelpers {
         displayInfoDictionary(for: displayID)?[kIODisplayLocationKey] as? String
     }
 
+    /// Reads the physical connector transport (`HDMI`, `DP`, etc.) reported by IORegistry for an external display.
+    public static func downstreamTransportCategory(for displayID: CGDirectDisplayID) -> DDCInputSource.Category? {
+        guard let location = ioDisplayLocation(for: displayID), !location.isEmpty else {
+            return nil
+        }
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, location)
+        guard entry != IO_OBJECT_NULL else {
+            return nil
+        }
+        defer { IOObjectRelease(entry) }
+
+        let transportDict: [String: Any]? = {
+            if let direct = IORegistryEntryCreateCFProperty(
+                entry,
+                "Transport" as CFString,
+                kCFAllocatorDefault,
+                0
+            )?.takeRetainedValue() as? [String: Any] {
+                return direct
+            }
+            return IORegistryEntrySearchCFProperty(
+                entry,
+                kIOServicePlane,
+                "Transport" as CFString,
+                kCFAllocatorDefault,
+                IOOptionBits(kIORegistryIterateParents)
+            ) as? [String: Any]
+        }()
+
+        guard let transportDict else { return nil }
+        if let downstream = transportDict["Downstream"] as? String,
+           let category = DDCInputSource.category(fromTransportName: downstream) {
+            return category
+        }
+        if let upstream = transportDict["Upstream"] as? String,
+           let category = DDCInputSource.category(fromTransportName: upstream) {
+            return category
+        }
+        return nil
+    }
+
     public static func displayName(for displayID: CGDirectDisplayID) -> String {
         var rawName: String?
         if let info = displayInfoDictionary(for: displayID),

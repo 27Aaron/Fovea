@@ -241,6 +241,13 @@ public final class DisplayManager {
                 let customPorts = settings.customInputPorts(for: uuid)
                 let hiddenCodes = settings.hiddenInputSourceCodes(for: uuid)
                 let savedInputCode = settings.savedDDCInputSource(for: uuid)
+                let transportCategory = (isBuiltin || isVirtual)
+                    ? nil
+                    : CGHelpers.downstreamTransportCategory(for: displayID)
+                let hdmiPortIndex = (isBuiltin || isVirtual)
+                    ? nil
+                    : DDCService.shared.cachedEDID(for: displayID)
+                        .flatMap { DDCInputSource.parseEDIDHDMIPortIndex(from: $0) }
                 let resolvedInputs = DDCInputSource.resolveSelectableInputs(
                     vendorID: vendorID,
                     capabilityCodes: cachedCodes,
@@ -249,8 +256,13 @@ public final class DisplayManager {
                     hiddenCodes: hiddenCodes
                 )
                 let savedInput = savedInputCode.map { code in
-                    resolvedInputs.first(where: { $0.code == code })
-                        ?? DDCInputSource.from(code: code, vendorID: vendorID)
+                    DDCInputSource.resolveCurrentInput(
+                        rawCode: code,
+                        selectableInputs: resolvedInputs,
+                        vendorID: vendorID,
+                        transportCategory: transportCategory,
+                        hdmiPortIndex: hdmiPortIndex
+                    )
                 }
 
                 info = DisplayInfo(

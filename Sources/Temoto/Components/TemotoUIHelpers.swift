@@ -959,6 +959,19 @@ final class TemotoPopUpButton: NSControl {
         }
     }
 
+    /// Displays an active non-selectable status label (e.g. physical transport detected when DDC readback is non-standard).
+    func setCurrentStatusTitle(_ title: String) {
+        currentSelectedTag = -1
+        for item in popUpMenu.items where !item.isSeparatorItem {
+            item.state = .off
+        }
+        isPlaceholderSelection = false
+        titleLabel.stringValue = title
+        setAccessibilityValue(title)
+        updateAppearance()
+        invalidateIntrinsicContentSize()
+    }
+
     override var acceptsFirstResponder: Bool { true }
 
     override var intrinsicContentSize: NSSize {

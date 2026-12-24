@@ -8,8 +8,20 @@ public final class InputSourceService {
 
     private var refreshTasks: [String: Task<Void, Never>] = [:]
     private var capabilitiesTasks: [String: Task<Void, Never>] = [:]
+    private var verificationTasks: [String: Task<Void, Never>] = [:]
+    private var verificationTokens: [String: UUID] = [:]
+    private var lastReadRawCodes: [String: UInt16] = [:]
     private var capabilitiesUnansweredAt: [CGDirectDisplayID: Date] = [:]
     private let capabilitiesRetryCooldown: TimeInterval = 600.0
+    private let verificationStepDelaysNs: [UInt64] = [
+        2_500_000_000,
+        3_500_000_000,
+        4_000_000_000
+    ]
+
+    public var onSwitchVerificationFinished: (
+        (DisplayInfo, DDCInputSource, DDCInputSource.SwitchVerificationOutcome, Bool) -> Void
+    )?
 
     private init() {}
 
@@ -42,11 +54,20 @@ public final class InputSourceService {
     /// Recomputes `display.supportedInputSources` after custom port or hidden preset edits.
     public func rebuildSelectableInputs(for display: DisplayInfo) {
         let updated = selectableInputs(for: display)
+        let transportCategory = CGHelpers.downstreamTransportCategory(for: display.displayID)
+        let hdmiPortIndex = DDCService.shared.cachedEDID(for: display.displayID)
+            .flatMap { DDCInputSource.parseEDIDHDMIPortIndex(from: $0) }
+        let rawCode = lastReadRawCodes[display.displayUUID] ?? display.currentInputSource?.code
         display.performBatchUpdate { d in
             d.supportedInputSources = updated
-            if let current = d.currentInputSource,
-               let relabeled = updated.first(where: { $0.code == current.code }) {
-                d.currentInputSource = relabeled
+            if let rawCode, rawCode != 0 {
+                d.currentInputSource = DDCInputSource.resolveCurrentInput(
+                    rawCode: rawCode,
+                    selectableInputs: updated,
+                    vendorID: d.vendorID,
+                    transportCategory: transportCategory,
+                    hdmiPortIndex: hdmiPortIndex
+                )
             }
         }
     }
@@ -67,24 +88,35 @@ public final class InputSourceService {
 
         let task = Task { @MainActor [weak self] in
             defer { self?.refreshTasks[uuid] = nil }
+            let transportCategory = CGHelpers.downstreamTransportCategory(for: displayID)
+            let edid = await DDCService.shared.readEDID(displayID: displayID)
+            let hdmiPortIndex = edid.flatMap { DDCInputSource.parseEDIDHDMIPortIndex(from: $0) }
             if let reply = await DDCService.shared.read(
                 displayID: displayID,
                 command: DDCService.inputSourceVCP,
                 bypassCache: true
             ) {
                 let code = DDCInputSource.currentCode(fromReply: reply.current)
+                self?.lastReadRawCodes[uuid] = code
                 AppSettings.shared.setSavedDDCInputSource(code, for: uuid)
 
                 let updatedList = self?.selectableInputs(for: display) ?? display.supportedInputSources
-                let source = updatedList.first(where: { $0.code == code })
-                    ?? DDCInputSource.from(code: code, vendorID: display.vendorID)
+                let source = DDCInputSource.resolveCurrentInput(
+                    rawCode: code,
+                    selectableInputs: updatedList,
+                    vendorID: display.vendorID,
+                    transportCategory: transportCategory,
+                    hdmiPortIndex: hdmiPortIndex
+                )
 
                 display.performBatchUpdate { d in
                     d.ddcSupported = true
                     d.currentInputSource = source
-                    d.supportedInputSources = updatedList.contains(where: { $0.code == source.code })
-                        ? updatedList
-                        : (updatedList + [source])
+                    if !source.isStatusOnly && !updatedList.contains(where: { $0.code == source.code }) {
+                        d.supportedInputSources = updatedList + [source]
+                    } else {
+                        d.supportedInputSources = updatedList
+                    }
                 }
                 TemotoLog.input.debug(
                     "\(display.name, privacy: .public): current input source \(source.name, privacy: .public) (0x\(String(format: "%02X", code), privacy: .public))"
@@ -92,8 +124,13 @@ public final class InputSourceService {
             } else if display.currentInputSource == nil,
                       let savedCode = AppSettings.shared.savedDDCInputSource(for: uuid) {
                 let list = self?.selectableInputs(for: display) ?? display.supportedInputSources
-                let fallback = list.first(where: { $0.code == savedCode })
-                    ?? DDCInputSource.from(code: savedCode, vendorID: display.vendorID)
+                let fallback = DDCInputSource.resolveCurrentInput(
+                    rawCode: savedCode,
+                    selectableInputs: list,
+                    vendorID: display.vendorID,
+                    transportCategory: transportCategory,
+                    hdmiPortIndex: hdmiPortIndex
+                )
                 display.currentInputSource = fallback
             }
         }
@@ -133,10 +170,9 @@ public final class InputSourceService {
 
             let codes = parsed.map(\.code)
             AppSettings.shared.setCachedInputSources(codes, for: uuid)
-            let merged = self?.selectableInputs(for: display) ?? parsed
-            display.supportedInputSources = merged
+            self?.rebuildSelectableInputs(for: display)
             TemotoLog.input.notice(
-                "\(display.name, privacy: .public): discovered \(merged.count, privacy: .public) inputs from capabilities"
+                "\(display.name, privacy: .public): discovered \(display.supportedInputSources.count, privacy: .public) inputs from capabilities"
             )
         }
         capabilitiesTasks[uuid] = task
@@ -144,10 +180,21 @@ public final class InputSourceService {
     }
 
     @discardableResult
-    public func setInputSource(_ source: DDCInputSource, for display: DisplayInfo) async -> Bool {
+    public func setInputSource(
+        _ source: DDCInputSource,
+        for display: DisplayInfo,
+        initiatedByDisplayUUID: String? = nil
+    ) async -> Bool {
         guard isAvailable(for: display) else { return false }
         let displayID = display.displayID
         let uuid = display.displayUUID
+        let isInitiatingDisplay = (initiatedByDisplayUUID == nil) || (initiatedByDisplayUUID == uuid)
+
+        verificationTasks[uuid]?.cancel()
+        verificationTasks[uuid] = nil
+        verificationTokens[uuid] = nil
+
+        let previousRawCode = lastReadRawCodes[uuid] ?? display.currentInputSource?.code
 
         let ok = await DDCService.shared.write(
             displayID: displayID,
@@ -155,15 +202,14 @@ public final class InputSourceService {
             value: source.code
         )
         if ok {
-            AppSettings.shared.setSavedDDCInputSource(source.code, for: uuid)
-            display.performBatchUpdate { d in
-                d.currentInputSource = source
-                if !d.supportedInputSources.contains(where: { $0.code == source.code }) {
-                    d.supportedInputSources.append(source)
-                }
-            }
             TemotoLog.input.notice(
-                "\(display.name, privacy: .public): switched input to \(source.name, privacy: .public) (0x\(String(format: "%02X", source.code), privacy: .public))"
+                "\(display.name, privacy: .public): sent input switch \(source.name, privacy: .public) (0x\(String(format: "%02X", source.code), privacy: .public))"
+            )
+            scheduleSwitchVerification(
+                for: display,
+                requested: source,
+                previousRawCode: previousRawCode,
+                isInitiatingDisplay: isInitiatingDisplay
             )
         } else {
             TemotoLog.input.error(
@@ -171,6 +217,104 @@ public final class InputSourceService {
             )
         }
         return ok
+    }
+
+    private func scheduleSwitchVerification(
+        for display: DisplayInfo,
+        requested: DDCInputSource,
+        previousRawCode: UInt16?,
+        isInitiatingDisplay: Bool
+    ) {
+        let uuid = display.displayUUID
+        let displayID = display.displayID
+        let delays = verificationStepDelaysNs
+        let token = UUID()
+
+        verificationTasks[uuid]?.cancel()
+        verificationTokens[uuid] = token
+        verificationTasks[uuid] = Task { @MainActor [weak self] in
+            defer {
+                if self?.verificationTokens[uuid] == token {
+                    self?.verificationTasks[uuid] = nil
+                    self?.verificationTokens[uuid] = nil
+                }
+            }
+
+            for delayNs in delays {
+                do {
+                    try await Task.sleep(nanoseconds: delayNs)
+                } catch {
+                    return
+                }
+                guard let self, !Task.isCancelled else { return }
+
+                // If the display dropped off macOS, the monitor genuinely switched away to another input.
+                if !CGHelpers.isOnline(displayID) {
+                    AppSettings.shared.setSavedDDCInputSource(requested.code, for: uuid)
+                    self.lastReadRawCodes[uuid] = requested.code
+                    display.currentInputSource = requested
+                    self.onSwitchVerificationFinished?(display, requested, .confirmed(requested), isInitiatingDisplay)
+                    return
+                }
+
+                let reply = await DDCService.shared.read(
+                    displayID: displayID,
+                    command: DDCService.inputSourceVCP,
+                    bypassCache: true
+                )
+                guard !Task.isCancelled else { return }
+
+                let observedCode = reply.map { DDCInputSource.currentCode(fromReply: $0.current) }
+                let transportCategory = CGHelpers.downstreamTransportCategory(for: displayID)
+                let edid = await DDCService.shared.readEDID(displayID: displayID)
+                let hdmiPortIndex = edid.flatMap { DDCInputSource.parseEDIDHDMIPortIndex(from: $0) }
+                let selectable = self.selectableInputs(for: display)
+                let outcome = DDCInputSource.evaluateSwitchVerification(
+                    requested: requested,
+                    previousRawCode: previousRawCode,
+                    observedRawCode: observedCode,
+                    selectableInputs: selectable,
+                    vendorID: display.vendorID,
+                    transportCategory: transportCategory,
+                    hdmiPortIndex: hdmiPortIndex
+                )
+
+                switch outcome {
+                case .pending:
+                    continue
+                case .confirmed(let actual):
+                    if let observedCode {
+                        self.lastReadRawCodes[uuid] = observedCode
+                        AppSettings.shared.setSavedDDCInputSource(observedCode, for: uuid)
+                    } else {
+                        AppSettings.shared.setSavedDDCInputSource(actual.code, for: uuid)
+                    }
+                    display.performBatchUpdate { d in
+                        d.currentInputSource = actual
+                        d.supportedInputSources = selectable
+                    }
+                    TemotoLog.input.notice(
+                        "\(display.name, privacy: .public): confirmed input switch -> \(actual.name, privacy: .public)"
+                    )
+                    self.onSwitchVerificationFinished?(display, requested, .confirmed(actual), isInitiatingDisplay)
+                    return
+                case .reverted(let actual, let reason):
+                    if let observedCode {
+                        self.lastReadRawCodes[uuid] = observedCode
+                        AppSettings.shared.setSavedDDCInputSource(observedCode, for: uuid)
+                    }
+                    display.performBatchUpdate { d in
+                        d.currentInputSource = actual
+                        d.supportedInputSources = selectable
+                    }
+                    TemotoLog.input.notice(
+                        "\(display.name, privacy: .public): input switch reverted/unchanged -> \(actual.name, privacy: .public)"
+                    )
+                    self.onSwitchVerificationFinished?(display, requested, .reverted(actual: actual, reason: reason), isInitiatingDisplay)
+                    return
+                }
+            }
+        }
     }
 
     @discardableResult
@@ -223,7 +367,11 @@ public final class InputSourceService {
                     ?? DDCInputSource.from(code: source.code, vendorID: target.vendorID)
             }
 
-            if await setInputSource(resolvedSource, for: target) {
+            if await setInputSource(
+                resolvedSource,
+                for: target,
+                initiatedByDisplayUUID: display.displayUUID
+            ) {
                 succeeded.append(target)
             } else {
                 failed.append(target)

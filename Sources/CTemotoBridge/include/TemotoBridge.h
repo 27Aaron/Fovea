@@ -59,6 +59,8 @@ extern IOReturn IOAVServiceWriteI2C(IOAVServiceRef _Nonnull service,
                                     uint32_t dataAddress,
                                     void * _Nonnull inputBuffer,
                                     uint32_t inputBufferSize);
+extern IOReturn IOAVServiceCopyEDID(IOAVServiceRef _Nonnull service,
+                                    CFDataRef _Nullable * _Nonnull xedid);
 #endif
 
 NS_ASSUME_NONNULL_BEGIN

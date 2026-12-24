@@ -154,6 +154,7 @@ public final class DDCService: @unchecked Sendable {
 
     private let cacheLock = NSLock()
     private var vcpCache: [CGDirectDisplayID: [UInt8: CacheEntry]] = [:]
+    private var edidCache: [CGDirectDisplayID: Data] = [:]
 
     private let readStateLock = NSLock()
     private var readFailStreak: [CGDirectDisplayID: [UInt8: Int]] = [:]
@@ -396,9 +397,48 @@ public final class DDCService: @unchecked Sendable {
         #endif
     }
 
+    /// Returns previously cached EDID bytes without touching IOKit.
+    public func cachedEDID(for displayID: CGDirectDisplayID) -> Data? {
+        cacheLock.withLock { edidCache[displayID] }
+    }
+
+    /// Reads the monitor's raw EDID bytes (`IOAVServiceCopyEDID` on arm64, `IODisplayEDID` on Intel).
+    public func readEDID(displayID: CGDirectDisplayID) async -> Data? {
+        if let cached = cacheLock.withLock({ edidCache[displayID] }) {
+            return cached
+        }
+        #if arch(arm64)
+        let data: Data? = await withCheckedContinuation { continuation in
+            operationQueues.queue(for: displayID).async { [self] in
+                guard let avService = self.findAVService(for: displayID) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                var cfData: Unmanaged<CFData>?
+                let status = IOAVServiceCopyEDID(avService, &cfData)
+                guard status == kIOReturnSuccess, let retained = cfData?.takeRetainedValue() else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let bytes = retained as Data
+                continuation.resume(returning: bytes.isEmpty ? nil : bytes)
+            }
+        }
+        #else
+        let data = CGHelpers.displayInfoDictionary(for: displayID)?["IODisplayEDID"] as? Data
+        #endif
+        if let data, !data.isEmpty {
+            cacheLock.withLock {
+                edidCache[displayID] = data
+            }
+        }
+        return data
+    }
+
     public func clearCache(for displayID: CGDirectDisplayID) {
-        _ = cacheLock.withLock {
+        cacheLock.withLock {
             vcpCache.removeValue(forKey: displayID)
+            edidCache.removeValue(forKey: displayID)
         }
         readStateLock.withLock {
             readFailStreak.removeValue(forKey: displayID)
@@ -425,6 +465,7 @@ public final class DDCService: @unchecked Sendable {
         TemotoLog.ddc.notice("display reconfiguration: flushing DDC channel pairings and failure state")
         cacheLock.withLock {
             vcpCache.removeAll()
+            edidCache.removeAll()
         }
         readStateLock.withLock {
             readFailStreak.removeAll()
@@ -446,6 +487,7 @@ public final class DDCService: @unchecked Sendable {
         TemotoLog.ddc.notice("display wake: clearing DDC failure streaks, caches, and quarantines")
         cacheLock.withLock {
             vcpCache.removeAll()
+            edidCache.removeAll()
         }
         readStateLock.withLock {
             readFailStreak.removeAll()

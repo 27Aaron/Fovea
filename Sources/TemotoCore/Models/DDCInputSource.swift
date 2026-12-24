@@ -149,18 +149,43 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         case dvi
         case vga
         case other
+
+        public var displayName: String? {
+            switch self {
+            case .displayPort: return "DisplayPort"
+            case .hdmi: return "HDMI"
+            case .usbC: return "USB-C"
+            case .dvi: return "DVI"
+            case .vga: return "VGA"
+            case .other: return nil
+            }
+        }
+    }
+
+    public enum RevertReason: Equatable, Sendable {
+        case noSignalOrFallback
+        case unchanged
+    }
+
+    public enum SwitchVerificationOutcome: Equatable, Sendable {
+        case confirmed(DDCInputSource)
+        case reverted(actual: DDCInputSource, reason: RevertReason)
+        case pending
     }
 
     public let code: UInt16
     public let name: String
     public let category: Category
+    /// True when the label represents a detected active transport rather than a writable VCP 0x60 preset.
+    public let isStatusOnly: Bool
 
     public var id: UInt16 { code }
 
-    public init(code: UInt16, name: String, category: Category = .other) {
+    public init(code: UInt16, name: String, category: Category = .other, isStatusOnly: Bool = false) {
         self.code = code
         self.name = name
         self.category = category
+        self.isStatusOnly = isStatusOnly
     }
 
     public static let vga1 = DDCInputSource(code: 0x01, name: "VGA 1", category: .vga)
@@ -256,7 +281,12 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         }
 
         if let currentCode, currentCode != 0, !seen.contains(currentCode) {
-            appendCode(currentCode)
+            let isKnownCategory = DDCVendorPreset.category(for: currentCode) != .other
+            let isCustom = customByCode[currentCode] != nil
+            // Do not pollute capability-backed menus with non-standard scaler readback codes (e.g. MStar 0x06/0x08).
+            if capabilityCodes.isEmpty || isKnownCategory || isCustom {
+                appendCode(currentCode)
+            }
         }
 
         for port in customPorts where !seen.contains(port.code) {
@@ -264,6 +294,165 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         }
 
         return ordered
+    }
+
+    /// Maps an IORegistry `Transport` downstream/upstream label (`"HDMI"`, `"DP"`, etc.) to an input category.
+    public static func category(fromTransportName raw: String) -> Category? {
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return nil }
+        if normalized.contains("hdmi") {
+            return .hdmi
+        }
+        if normalized == "dp" || normalized == "edp" || normalized.contains("displayport") {
+            return .displayPort
+        }
+        if normalized.contains("usb-c") || normalized.contains("usbc")
+            || normalized.contains("type-c") || normalized.contains("typec")
+            || normalized.contains("thunderbolt") {
+            return .usbC
+        }
+        if normalized.contains("dvi") {
+            return .dvi
+        }
+        if normalized.contains("vga") {
+            return .vga
+        }
+        return nil
+    }
+
+    /// Extracts the 1-based HDMI port index (`1...4`) from the CEA-861 HDMI VSDB (`OUI 00-0C-03`)
+    /// CEC Physical Address in a monitor's EDID, or `nil` for DisplayPort/non-HDMI EDIDs.
+    public static func parseEDIDHDMIPortIndex(from edid: Data) -> Int? {
+        let bytes = [UInt8](edid)
+        guard bytes.count >= 256 else { return nil }
+        let blockCount = bytes.count / 128
+
+        for blockIndex in 1..<blockCount {
+            let base = blockIndex * 128
+            guard bytes[base] == 0x02, bytes[base + 1] >= 0x03 else { continue }
+            let dtdOffset = Int(bytes[base + 2])
+            guard dtdOffset >= 4, dtdOffset <= 127 else { continue }
+
+            var offset = base + 4
+            let limit = base + dtdOffset
+            while offset < limit {
+                let header = bytes[offset]
+                let tag = (header >> 5) & 0x07
+                let length = Int(header & 0x1F)
+                let payloadStart = offset + 1
+                let payloadEnd = payloadStart + length
+                guard payloadEnd <= limit else { break }
+
+                if tag == 3,
+                   length >= 5,
+                   bytes[payloadStart] == 0x03,
+                   bytes[payloadStart + 1] == 0x0C,
+                   bytes[payloadStart + 2] == 0x00 {
+                    let topPort = Int((bytes[payloadStart + 3] >> 4) & 0x0F)
+                    if (1...4).contains(topPort) {
+                        return topPort
+                    }
+                }
+                offset = payloadEnd
+            }
+        }
+        return nil
+    }
+
+    /// Resolves a raw VCP `0x60` readback into a displayable input source, using macOS transport info
+    /// and EDID HDMI physical address when monitor firmware returns non-MCCS internal values (e.g. MStar `0x06`/`0x08`).
+    public static func resolveCurrentInput(
+        rawCode: UInt16,
+        selectableInputs: [DDCInputSource],
+        vendorID: UInt32 = 0,
+        transportCategory: Category? = nil,
+        hdmiPortIndex: Int? = nil
+    ) -> DDCInputSource {
+        if let exact = selectableInputs.first(where: { $0.code == rawCode }) {
+            return exact
+        }
+        if DDCVendorPreset.category(for: rawCode) != .other {
+            return from(code: rawCode, vendorID: vendorID)
+        }
+        if let transportCategory, transportCategory != .other {
+            let sameCategory = selectableInputs.filter { $0.category == transportCategory }
+            if transportCategory == .hdmi, let hdmiPortIndex, (1...4).contains(hdmiPortIndex) {
+                let standardCode = UInt16(0x10 + hdmiPortIndex)
+                if let exactHDMI = selectableInputs.first(where: { $0.code == standardCode }) {
+                    return exactHDMI
+                }
+                if hdmiPortIndex <= sameCategory.count {
+                    return sameCategory[hdmiPortIndex - 1]
+                }
+            }
+            if sameCategory.count == 1 {
+                return sameCategory[0]
+            }
+            if let transportName = transportCategory.displayName {
+                return DDCInputSource(
+                    code: rawCode,
+                    name: "\(transportName)（当前）",
+                    category: transportCategory,
+                    isStatusOnly: true
+                )
+            }
+        }
+        return DDCInputSource(
+            code: rawCode,
+            name: DDCVendorPreset.defaultLabel(for: rawCode, vendorID: vendorID),
+            category: .other,
+            isStatusOnly: !selectableInputs.isEmpty
+        )
+    }
+
+    /// Evaluates a post-switch VCP `0x60` readback to distinguish confirmed switches from monitor fallbacks.
+    public static func evaluateSwitchVerification(
+        requested: DDCInputSource,
+        previousRawCode: UInt16?,
+        observedRawCode: UInt16?,
+        selectableInputs: [DDCInputSource],
+        vendorID: UInt32 = 0,
+        transportCategory: Category? = nil,
+        hdmiPortIndex: Int? = nil
+    ) -> SwitchVerificationOutcome {
+        guard let observedRawCode, observedRawCode != 0 else {
+            return .pending
+        }
+
+        let resolved = resolveCurrentInput(
+            rawCode: observedRawCode,
+            selectableInputs: selectableInputs,
+            vendorID: vendorID,
+            transportCategory: transportCategory,
+            hdmiPortIndex: hdmiPortIndex
+        )
+
+        if observedRawCode == requested.code {
+            return .confirmed(resolved)
+        }
+
+        let categoryMismatch = requested.category != .other
+            && resolved.category != .other
+            && requested.category != resolved.category
+        let knownPortMismatch = !resolved.isStatusOnly && requested.code != resolved.code
+
+        if let previousRawCode {
+            if observedRawCode == previousRawCode {
+                return .reverted(
+                    actual: resolved,
+                    reason: (categoryMismatch || knownPortMismatch) ? .noSignalOrFallback : .unchanged
+                )
+            }
+            if categoryMismatch || knownPortMismatch {
+                return .reverted(actual: resolved, reason: .noSignalOrFallback)
+            }
+            return .confirmed(resolved)
+        }
+
+        return .reverted(
+            actual: resolved,
+            reason: (categoryMismatch || knownPortMismatch) ? .noSignalOrFallback : .unchanged
+        )
     }
 
     /// Extracts the low byte; some monitors set vendor flags in the high byte of VCP `0x60` replies.

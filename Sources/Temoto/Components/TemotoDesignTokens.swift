@@ -69,6 +69,13 @@ enum TemotoColor {
             ? NSColor.white.withAlphaComponent(0.66)
             : NSColor.black.withAlphaComponent(0.55)
     }
+
+    static let statusWarning = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor(srgbRed: 0.96, green: 0.76, blue: 0.42, alpha: 0.92)
+            : NSColor(srgbRed: 0.66, green: 0.40, blue: 0.04, alpha: 0.95)
+    }
 }
 
 enum TemotoMotion {

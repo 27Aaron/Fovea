@@ -17,7 +17,7 @@
 
 ### 🛡️ Security
 - Enforced fail-closed SHA-256 manifest, HTTPS redirect, code-signing identity, and atomic bundle verification in the in-app updater.
-- Hardened privileged HiDPI override scripts against shell/plist injection and temporary file tampering, and required signing secrets by default in the release workflow.
+- Hardened privileged HiDPI override scripts against shell/plist injection and temporary file tampering.
 
 ### 🐛 Fixed
 - Fixed Intel DDC/CI framebuffer lookup, channel matching across monitors, wake-up recovery, and volume mute/input switching verification.

@@ -10,11 +10,6 @@ on:
         description: "Release tag (e.g. v0.1.0)"
         required: true
         type: string
-      allow_adhoc:
-        description: "Allow ad-hoc signing when certificate secrets are absent"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -53,13 +48,12 @@ jobs:
       - name: Run full lint, unit tests, and dual-arch verification
         run: ./scripts/lint.sh --full
 
-      - name: Import code-signing certificate
+      - name: Configure code signing
         id: signing
         env:
           MACOS_SIGN_P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
           MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          ALLOW_ADHOC: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_adhoc && 'true' || 'false' }}
         run: |
           if [[ -n "${MACOS_SIGN_P12_BASE64}" && -n "${MACOS_SIGN_P12_PASSWORD}" && -n "${MACOS_SIGN_IDENTITY}" ]]; then
             KEYCHAIN_PASS="$(openssl rand -hex 24)"
@@ -80,12 +74,12 @@ jobs:
             echo "CODESIGN_KEYCHAIN=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
             echo "CODESIGN_IDENTITY=${MACOS_SIGN_IDENTITY}" >> "$GITHUB_ENV"
             echo "Signing configured with secret identity."
-          elif [[ "${ALLOW_ADHOC}" == "true" ]]; then
-            echo "CODESIGN_IDENTITY=-" >> "$GITHUB_ENV"
-            echo "No signing secrets configured; proceeding with explicit ad-hoc override."
-          else
-            echo "error: signing secrets (MACOS_SIGN_P12_BASE64, MACOS_SIGN_P12_PASSWORD, MACOS_SIGN_IDENTITY) are required." >&2
+          elif [[ -n "${MACOS_SIGN_P12_BASE64}" || -n "${MACOS_SIGN_P12_PASSWORD}" || -n "${MACOS_SIGN_IDENTITY}" ]]; then
+            echo "error: partial signing secrets detected; set all of MACOS_SIGN_P12_BASE64, MACOS_SIGN_P12_PASSWORD, and MACOS_SIGN_IDENTITY or leave all unset for ad-hoc signing." >&2
             exit 1
+          else
+            echo "CODESIGN_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "No signing secrets configured; using ad-hoc signing (-)."
           fi
 
       - name: Package universal ZIP, DMG, and SHA256SUMS.txt

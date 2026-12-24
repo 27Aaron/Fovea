@@ -396,13 +396,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupInputSwitchVerificationFeedback() {
-        InputSourceService.shared.onSwitchVerificationFinished = { [weak self] display, requested, outcome, isInitiatingDisplay in
+        InputSourceService.shared.onSwitchVerificationFinished = { [weak self] display, requested, outcome in
             guard let self,
                   let card = self.panelViewController?.cardView(forDisplayUUID: display.displayUUID) else {
                 return
             }
             card.syncUI(from: display)
-            guard isInitiatingDisplay else { return }
             switch outcome {
             case .confirmed(let actual):
                 card.showTransientMessage("已切换信号源至 \(actual.name)")
@@ -422,21 +421,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleSelectInputSource(display: DisplayInfo, source: DDCInputSource) {
         let uuid = display.displayUUID
         Task { @MainActor [weak self] in
-            let result = await InputSourceService.shared.setInputSourceSynchronized(
-                source,
-                initiatedOn: display,
-                among: DisplayManager.shared.displays
-            )
-            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
-            if result.succeeded.isEmpty {
-                card?.showTransientMessage("切换信号源失败，请确认显示器支持 DDC/CI", isError: true)
-            } else if result.succeeded.count > 1 && result.failed.isEmpty {
-                card?.showTransientMessage("已向 \(result.succeeded.count) 台屏幕发送切源指令：\(source.name)")
-            } else if !result.failed.isEmpty {
-                card?.showTransientMessage(
-                    "已向 \(result.succeeded.count) 台屏幕发送切源指令，\(result.failed.count) 台未响应",
-                    isError: true
-                )
+            let ok = await InputSourceService.shared.setInputSource(source, for: display)
+            if !ok {
+                self?.panelViewController?.cardView(forDisplayUUID: uuid)?
+                    .showTransientMessage("切换信号源失败，请确认显示器支持 DDC/CI", isError: true)
             }
         }
     }

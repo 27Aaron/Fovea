@@ -14,7 +14,6 @@ public final class AppSettings {
         static let holdBrightnessDownToBlank = "temoto.holdBrightnessDownToBlank"
         static let launchAtLogin = "temoto.launchAtLogin"
         static let showOSD = "temoto.showOSD"
-        static let syncInputSwitchAcrossDisplays = "temoto.syncInputSwitchAcrossDisplays"
         static let inputHotkeyBindings = "temoto.inputHotkeys.bindings.v1"
         static let inputHotkeyTarget = "temoto.inputHotkeys.target.v1"
 
@@ -92,15 +91,6 @@ public final class AppSettings {
         set {
             guard newValue != showOSD else { return }
             defaults.set(newValue, forKey: Keys.showOSD)
-            postChanged()
-        }
-    }
-
-    public var syncInputSwitchAcrossDisplays: Bool {
-        get { defaults.object(forKey: Keys.syncInputSwitchAcrossDisplays) as? Bool ?? false }
-        set {
-            guard newValue != syncInputSwitchAcrossDisplays else { return }
-            defaults.set(newValue, forKey: Keys.syncInputSwitchAcrossDisplays)
             postChanged()
         }
     }

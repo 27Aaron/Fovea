@@ -319,22 +319,6 @@ public enum InputHotkeyRouting {
             return [eligible[0].displayID]
         }
     }
-
-    /// Resolves which displays switch inputs when picking a source in the menu panel.
-    public static func resolvePanelTargets(
-        syncEnabled: Bool,
-        candidates: [DisplayCandidate],
-        initiatedDisplayID: CGDirectDisplayID
-    ) -> [CGDirectDisplayID] {
-        let eligible = candidates.filter(\.isInputEligible)
-        if syncEnabled && eligible.count >= 2 {
-            return eligible.map(\.displayID)
-        }
-        guard let exact = eligible.first(where: { $0.displayID == initiatedDisplayID }) else {
-            return []
-        }
-        return [exact.displayID]
-    }
 }
 
 public enum DisplaySpatialTagging {

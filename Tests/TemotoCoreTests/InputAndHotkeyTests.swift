@@ -63,7 +63,7 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(binding?.displayString, "⌃⌥1")
     }
 
-    func testInputHotkeyAndPanelSyncRouting() {
+    func testInputHotkeyRouting() {
         let candidates = [
             InputHotkeyRouting.DisplayCandidate(displayID: 1, uuid: "BUILTIN", isInputEligible: false),
             InputHotkeyRouting.DisplayCandidate(displayID: 2, uuid: "EXT-L", isInputEligible: true),
@@ -86,16 +86,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(
             InputHotkeyRouting.resolveHotkeyTargets(target: .display(uuid: "EXT-R"), candidates: candidates, cursorDisplayID: 2),
             [3]
-        )
-
-        // Panel sync off targets initiated display; sync on with >= 2 eligible displays targets all.
-        XCTAssertEqual(
-            InputHotkeyRouting.resolvePanelTargets(syncEnabled: false, candidates: candidates, initiatedDisplayID: 3),
-            [3]
-        )
-        XCTAssertEqual(
-            InputHotkeyRouting.resolvePanelTargets(syncEnabled: true, candidates: candidates, initiatedDisplayID: 3),
-            [2, 3]
         )
     }
 

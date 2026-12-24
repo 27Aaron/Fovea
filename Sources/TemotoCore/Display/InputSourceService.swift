@@ -20,7 +20,7 @@ public final class InputSourceService {
     ]
 
     public var onSwitchVerificationFinished: (
-        (DisplayInfo, DDCInputSource, DDCInputSource.SwitchVerificationOutcome, Bool) -> Void
+        (DisplayInfo, DDCInputSource, DDCInputSource.SwitchVerificationOutcome) -> Void
     )?
 
     private init() {}
@@ -182,13 +182,11 @@ public final class InputSourceService {
     @discardableResult
     public func setInputSource(
         _ source: DDCInputSource,
-        for display: DisplayInfo,
-        initiatedByDisplayUUID: String? = nil
+        for display: DisplayInfo
     ) async -> Bool {
         guard isAvailable(for: display) else { return false }
         let displayID = display.displayID
         let uuid = display.displayUUID
-        let isInitiatingDisplay = (initiatedByDisplayUUID == nil) || (initiatedByDisplayUUID == uuid)
 
         verificationTasks[uuid]?.cancel()
         verificationTasks[uuid] = nil
@@ -208,8 +206,7 @@ public final class InputSourceService {
             scheduleSwitchVerification(
                 for: display,
                 requested: source,
-                previousRawCode: previousRawCode,
-                isInitiatingDisplay: isInitiatingDisplay
+                previousRawCode: previousRawCode
             )
         } else {
             TemotoLog.input.error(
@@ -222,8 +219,7 @@ public final class InputSourceService {
     private func scheduleSwitchVerification(
         for display: DisplayInfo,
         requested: DDCInputSource,
-        previousRawCode: UInt16?,
-        isInitiatingDisplay: Bool
+        previousRawCode: UInt16?
     ) {
         let uuid = display.displayUUID
         let displayID = display.displayID
@@ -253,7 +249,7 @@ public final class InputSourceService {
                     AppSettings.shared.setSavedDDCInputSource(requested.code, for: uuid)
                     self.lastReadRawCodes[uuid] = requested.code
                     display.currentInputSource = requested
-                    self.onSwitchVerificationFinished?(display, requested, .confirmed(requested), isInitiatingDisplay)
+                    self.onSwitchVerificationFinished?(display, requested, .confirmed(requested))
                     return
                 }
 
@@ -296,7 +292,7 @@ public final class InputSourceService {
                     TemotoLog.input.notice(
                         "\(display.name, privacy: .public): confirmed input switch -> \(actual.name, privacy: .public)"
                     )
-                    self.onSwitchVerificationFinished?(display, requested, .confirmed(actual), isInitiatingDisplay)
+                    self.onSwitchVerificationFinished?(display, requested, .confirmed(actual))
                     return
                 case .reverted(let actual, let reason):
                     if let observedCode {
@@ -310,7 +306,7 @@ public final class InputSourceService {
                     TemotoLog.input.notice(
                         "\(display.name, privacy: .public): input switch reverted/unchanged -> \(actual.name, privacy: .public)"
                     )
-                    self.onSwitchVerificationFinished?(display, requested, .reverted(actual: actual, reason: reason), isInitiatingDisplay)
+                    self.onSwitchVerificationFinished?(display, requested, .reverted(actual: actual, reason: reason))
                     return
                 }
             }
@@ -323,61 +319,6 @@ public final class InputSourceService {
         let source = list.first(where: { $0.code == code })
             ?? DDCInputSource.from(code: code, vendorID: display.vendorID)
         return await setInputSource(source, for: display)
-    }
-
-    /// Switches one display or all eligible external displays simultaneously when multi-display sync is enabled.
-    public func setInputSourceSynchronized(
-        _ source: DDCInputSource,
-        initiatedOn display: DisplayInfo,
-        among displays: [DisplayInfo]
-    ) async -> (succeeded: [DisplayInfo], failed: [DisplayInfo]) {
-        let candidates = displays.map {
-            InputHotkeyRouting.DisplayCandidate(
-                displayID: $0.displayID,
-                uuid: $0.displayUUID,
-                isInputEligible: isAvailable(for: $0)
-            )
-        }
-        let targetIDs = InputHotkeyRouting.resolvePanelTargets(
-            syncEnabled: AppSettings.shared.syncInputSwitchAcrossDisplays,
-            candidates: candidates,
-            initiatedDisplayID: display.displayID
-        )
-        let targetDisplays = targetIDs.compactMap { id in displays.first(where: { $0.displayID == id }) }
-        guard !targetDisplays.isEmpty else {
-            return ([], [display])
-        }
-
-        var succeeded: [DisplayInfo] = []
-        var failed: [DisplayInfo] = []
-        for target in targetDisplays {
-            let resolvedSource: DDCInputSource
-            if target.displayID == display.displayID {
-                resolvedSource = source
-            } else if source.category == .usbC {
-                let targetInputs = selectableInputs(for: target)
-                resolvedSource = targetInputs.first(where: { $0.category == .usbC })
-                    ?? DDCInputSource.from(
-                        code: DDCVendorPreset.preferredUSBCCode(for: target.vendorID),
-                        vendorID: target.vendorID
-                    )
-            } else {
-                let targetInputs = selectableInputs(for: target)
-                resolvedSource = targetInputs.first(where: { $0.code == source.code })
-                    ?? DDCInputSource.from(code: source.code, vendorID: target.vendorID)
-            }
-
-            if await setInputSource(
-                resolvedSource,
-                for: target,
-                initiatedByDisplayUUID: display.displayUUID
-            ) {
-                succeeded.append(target)
-            } else {
-                failed.append(target)
-            }
-        }
-        return (succeeded, failed)
     }
 
     /// Executes a Carbon global input-switch hotkey and displays OSD feedback on the target screen.

@@ -80,7 +80,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
     private var holdBlankSwitch: NSSwitch?
-    private var syncInputSwitch: NSSwitch?
     private var hotkeyTargetPopUp: TemotoPopUpButton?
     private var hotkeyTargetOptions: [InputHotkeyTarget] = []
     private var hotkeyRecorderButtons: [InputHotkeyAction: TemotoActionPillButton] = [:]
@@ -280,7 +279,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
-        syncInputSwitch = nil
         hotkeyTargetPopUp = nil
         hotkeyTargetOptions = []
         hotkeyRecorderButtons = [:]
@@ -737,20 +735,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         targetRow.alignment = .centerY
         targetRow.spacing = TemotoSpace.x3
 
-        let (syncRow, syncSwitch) = makeSettingRow(
-            iconName: "link",
-            iconTint: .systemTeal,
-            title: "控制面板多屏同步切源",
-            subtitle: "在主面板切换任意外接屏信号源时，联动切换所有外接显示器",
-            isOn: settings.syncInputSwitchAcrossDisplays,
-            action: #selector(handleSyncInputSwitchToggled(_:))
-        )
-        syncInputSwitch = syncSwitch
-
         stack.addArrangedSubview(headRow)
         stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(targetRow)
-        stack.addArrangedSubview(syncRow)
         stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
 
         hotkeyRecorderButtons.removeAll()
@@ -1367,7 +1354,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
-        syncInputSwitch?.state = settings.syncInputSwitchAcrossDisplays ? .on : .off
         refreshInputHotkeysUI()
         refreshAccessibilityUI()
         if activeTab == .displays {
@@ -1508,10 +1494,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             return
         }
         rebuildDisplaysSelectionUI(animated: false)
-    }
-
-    @objc private func handleSyncInputSwitchToggled(_ sender: NSSwitch) {
-        settings.syncInputSwitchAcrossDisplays = (sender.state == .on)
     }
 
     private func refreshInputHotkeysUI() {

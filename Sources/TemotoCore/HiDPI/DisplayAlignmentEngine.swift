@@ -221,6 +221,28 @@ public struct AlignmentPreviewResult: Equatable, Sendable {
     }
 }
 
+public struct SavedDisplayOrigin: Codable, Equatable, Sendable {
+    public let x: Int32
+    public let y: Int32
+
+    public init(x: Int32, y: Int32) {
+        self.x = x
+        self.y = y
+    }
+}
+
+public struct SavedAlignmentProfile: Codable, Equatable, Sendable {
+    public let topologyKey: String
+    public let origins: [String: SavedDisplayOrigin]
+    public let savedAt: Date
+
+    public init(topologyKey: String, origins: [String: SavedDisplayOrigin], savedAt: Date = Date()) {
+        self.topologyKey = topologyKey
+        self.origins = origins
+        self.savedAt = savedAt
+    }
+}
+
 public enum DisplayAlignmentMath {
     public static func detectSeams(
         in displays: [AlignedDisplaySnapshot],
@@ -640,6 +662,77 @@ public enum DisplayAlignmentMath {
         }
         return ticks
     }
+
+    /// Produces a deterministic key identifying a multi-display physical topology (`count >= 2` unique UUIDs).
+    public static func topologyKey(forUUIDs uuids: [String]) -> String? {
+        let cleaned = uuids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let unique = Set(cleaned)
+        guard unique.count >= 2, unique.count == cleaned.count else { return nil }
+        return unique.sorted().joined(separator: "|")
+    }
+
+    /// Captures a persistable alignment profile from calibrated display snapshots.
+    public static func makeProfile(
+        from displays: [AlignedDisplaySnapshot],
+        savedAt: Date = Date()
+    ) -> SavedAlignmentProfile? {
+        guard let key = topologyKey(forUUIDs: displays.map(\.uuid)) else { return nil }
+        var origins: [String: SavedDisplayOrigin] = [:]
+        origins.reserveCapacity(displays.count)
+        for display in displays {
+            origins[display.uuid] = SavedDisplayOrigin(x: display.frame.originX, y: display.frame.originY)
+        }
+        return SavedAlignmentProfile(topologyKey: key, origins: origins, savedAt: savedAt)
+    }
+
+    /// Applies a saved profile to live displays while keeping the current `(0, 0)` main display anchored.
+    /// Returns `nil` if the topology does not match or all origins already match within `tolerance`.
+    public static func applySavedProfile(
+        _ profile: SavedAlignmentProfile,
+        to displays: [AlignedDisplaySnapshot],
+        tolerance: Int32 = 1
+    ) -> [AlignedDisplaySnapshot]? {
+        guard let key = topologyKey(forUUIDs: displays.map(\.uuid)),
+              key == profile.topologyKey else {
+            return nil
+        }
+
+        // Preserve relative offsets even if the user changed which display is primary in macOS Settings.
+        let mainDisplay = displays.first(where: \.isMain)
+        let shiftX: Int32
+        let shiftY: Int32
+        if let mainUUID = mainDisplay?.uuid, let savedMain = profile.origins[mainUUID] {
+            shiftX = -savedMain.x
+            shiftY = -savedMain.y
+        } else {
+            shiftX = 0
+            shiftY = 0
+        }
+
+        var updated: [AlignedDisplaySnapshot] = []
+        updated.reserveCapacity(displays.count)
+        var anyDiffers = false
+
+        for display in displays {
+            guard let saved = profile.origins[display.uuid] else { return nil }
+            let targetX = saved.x + shiftX
+            let targetY = saved.y + shiftY
+            if abs(display.frame.originX - targetX) > tolerance || abs(display.frame.originY - targetY) > tolerance {
+                anyDiffers = true
+            }
+            var copy = display
+            copy.frame = DisplayFrame(
+                id: display.frame.id,
+                originX: targetX,
+                originY: targetY,
+                width: display.frame.width,
+                height: display.frame.height
+            )
+            updated.append(copy)
+        }
+
+        return anyDiffers ? updated : nil
+    }
 }
 
 /// Protects saved display topology and virtual mirrors during brief post-wake partial enumeration windows.
@@ -790,6 +883,52 @@ public enum DisplayAlignmentEngine {
             return true
         }
         return commitOrigins(origins, persistence: persistence)
+    }
+
+    @MainActor
+    @discardableResult
+    public static func saveProfile(
+        for displays: [AlignedDisplaySnapshot],
+        settings: AppSettings? = nil
+    ) -> SavedAlignmentProfile? {
+        let store = settings ?? .shared
+        guard let profile = DisplayAlignmentMath.makeProfile(from: displays) else { return nil }
+        store.saveAlignmentProfile(profile)
+        return profile
+    }
+
+    @MainActor
+    public static func savedProfile(
+        for displays: [AlignedDisplaySnapshot],
+        settings: AppSettings? = nil
+    ) -> SavedAlignmentProfile? {
+        let store = settings ?? .shared
+        guard let key = DisplayAlignmentMath.topologyKey(forUUIDs: displays.map(\.uuid)) else {
+            return nil
+        }
+        return store.savedAlignmentProfile(forTopologyKey: key)
+    }
+
+    @MainActor
+    @discardableResult
+    public static func restoreSavedProfileIfNeeded(
+        settings: AppSettings? = nil
+    ) async -> Bool {
+        let store = settings ?? .shared
+        guard store.autoRestoreAlignmentLayout else { return false }
+        let live = captureActiveDisplays()
+        guard let profile = savedProfile(for: live, settings: store),
+              let restored = DisplayAlignmentMath.applySavedProfile(profile, to: live) else {
+            return false
+        }
+        let ok = await applyArrangement(restored, persistence: .permanently)
+        if ok {
+            TemotoFileLogger.shared.info(
+                "Auto-restored calibrated alignment layout for topology \(profile.topologyKey)",
+                category: .display
+            )
+        }
+        return ok
     }
 
     private static func orderedOrigins(

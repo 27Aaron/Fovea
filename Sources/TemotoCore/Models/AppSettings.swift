@@ -14,6 +14,8 @@ public final class AppSettings {
         static let holdBrightnessDownToBlank = "temoto.holdBrightnessDownToBlank"
         static let launchAtLogin = "temoto.launchAtLogin"
         static let showOSD = "temoto.showOSD"
+        static let autoRestoreAlignmentLayout = "temoto.autoRestoreAlignmentLayout"
+        static let savedAlignmentProfiles = "temoto.savedAlignmentProfiles.v1"
         static let inputHotkeyBindings = "temoto.inputHotkeys.bindings.v1"
         static let inputHotkeyTarget = "temoto.inputHotkeys.target.v1"
 
@@ -73,6 +75,15 @@ public final class AppSettings {
         set {
             guard newValue != holdBrightnessDownToBlank else { return }
             defaults.set(newValue, forKey: Keys.holdBrightnessDownToBlank)
+            postChanged()
+        }
+    }
+
+    public var autoRestoreAlignmentLayout: Bool {
+        get { defaults.object(forKey: Keys.autoRestoreAlignmentLayout) as? Bool ?? true }
+        set {
+            guard newValue != autoRestoreAlignmentLayout else { return }
+            defaults.set(newValue, forKey: Keys.autoRestoreAlignmentLayout)
             postChanged()
         }
     }
@@ -370,6 +381,37 @@ public final class AppSettings {
 
     public func setDisplayCardCollapsed(_ collapsed: Bool, for uuid: String) {
         updateStringSet(forKey: Keys.collapsedDisplayCardUUIDs, uuid: uuid, included: collapsed)
+    }
+
+    public func savedAlignmentProfile(forTopologyKey key: String) -> SavedAlignmentProfile? {
+        allSavedAlignmentProfiles()[key]
+    }
+
+    public func saveAlignmentProfile(_ profile: SavedAlignmentProfile) {
+        var profiles = allSavedAlignmentProfiles()
+        profiles[profile.topologyKey] = profile
+        persistAlignmentProfiles(profiles)
+    }
+
+    public func removeAlignmentProfile(forTopologyKey key: String) {
+        var profiles = allSavedAlignmentProfiles()
+        guard profiles.removeValue(forKey: key) != nil else { return }
+        persistAlignmentProfiles(profiles)
+    }
+
+    private func allSavedAlignmentProfiles() -> [String: SavedAlignmentProfile] {
+        guard let data = defaults.data(forKey: Keys.savedAlignmentProfiles),
+              let decoded = try? JSONDecoder().decode([String: SavedAlignmentProfile].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    private func persistAlignmentProfiles(_ profiles: [String: SavedAlignmentProfile]) {
+        if let data = try? JSONEncoder().encode(profiles) {
+            defaults.set(data, forKey: Keys.savedAlignmentProfiles)
+            postChanged()
+        }
     }
 
     private func stringSet(forKey key: String) -> Set<String> {

@@ -140,5 +140,82 @@ final class PolishAndSoftBlankTests: XCTestCase {
         XCTAssertEqual(settings.manualDiagonalInches(for: "DISP-1"), 31.5)
         settings.setManualDiagonalInches(nil, for: "DISP-1")
         XCTAssertNil(settings.manualDiagonalInches(for: "DISP-1"))
+
+        XCTAssertTrue(settings.autoRestoreAlignmentLayout)
+        settings.autoRestoreAlignmentLayout = false
+        XCTAssertFalse(settings.autoRestoreAlignmentLayout)
+    }
+
+    @MainActor
+    func testSavedAlignmentProfilePersistenceAndRelativeMainRestoration() {
+        let suiteName = "com.temoto.tests.alignProfile.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults, notificationCenter: NotificationCenter())
+
+        let calibrated: [AlignedDisplaySnapshot] = [
+            .init(
+                displayID: 1, uuid: "UUID-B", name: "Built-in",
+                frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 1728, height: 1117),
+                physicalSizeMM: CGSize(width: 345, height: 223)
+            ),
+            .init(
+                displayID: 2, uuid: "UUID-A", name: "Mi Monitor",
+                frame: DisplayFrame(id: 2, originX: -1409, originY: -1440, width: 3440, height: 1440),
+                physicalSizeMM: CGSize(width: 800, height: 335)
+            ),
+            .init(
+                displayID: 3, uuid: "UUID-C", name: "27G7S-PRO",
+                frame: DisplayFrame(id: 3, originX: 2031, originY: -1440, width: 1920, height: 1080),
+                physicalSizeMM: CGSize(width: 597, height: 336)
+            )
+        ]
+
+        guard let profile = DisplayAlignmentMath.makeProfile(from: calibrated) else {
+            return XCTFail("Expected valid profile")
+        }
+        XCTAssertEqual(profile.topologyKey, "UUID-A|UUID-B|UUID-C")
+        settings.saveAlignmentProfile(profile)
+        XCTAssertEqual(settings.savedAlignmentProfile(forTopologyKey: profile.topologyKey), profile)
+
+        // Exact match returns nil (no redundant apply).
+        XCTAssertNil(DisplayAlignmentMath.applySavedProfile(profile, to: calibrated))
+
+        // Drifted external origins restore cleanly.
+        var drifted = calibrated
+        drifted[1].frame = DisplayFrame(id: 2, originX: -1200, originY: -1440, width: 3440, height: 1440)
+        guard let restored = DisplayAlignmentMath.applySavedProfile(profile, to: drifted) else {
+            return XCTFail("Expected drifted layout to produce restored snapshots")
+        }
+        XCTAssertEqual(restored[1].frame.originX, -1409)
+        XCTAssertEqual(restored[1].frame.originY, -1440)
+
+        // Switching which display is primary preserves relative offsets around the new (0, 0) main display.
+        let switchedPrimary: [AlignedDisplaySnapshot] = [
+            .init(
+                displayID: 2, uuid: "UUID-A", name: "Mi Monitor",
+                frame: DisplayFrame(id: 2, originX: 0, originY: 0, width: 3440, height: 1440),
+                physicalSizeMM: CGSize(width: 800, height: 335)
+            ),
+            .init(
+                displayID: 1, uuid: "UUID-B", name: "Built-in",
+                frame: DisplayFrame(id: 1, originX: 500, originY: 1440, width: 1728, height: 1117),
+                physicalSizeMM: CGSize(width: 345, height: 223)
+            ),
+            .init(
+                displayID: 3, uuid: "UUID-C", name: "27G7S-PRO",
+                frame: DisplayFrame(id: 3, originX: 3440, originY: 200, width: 1920, height: 1080),
+                physicalSizeMM: CGSize(width: 597, height: 336)
+            )
+        ]
+        guard let shifted = DisplayAlignmentMath.applySavedProfile(profile, to: switchedPrimary) else {
+            return XCTFail("Expected relative restoration around new primary")
+        }
+        XCTAssertEqual(shifted[0].frame.originX, 0)
+        XCTAssertEqual(shifted[0].frame.originY, 0)
+        XCTAssertEqual(shifted[1].frame.originX, 1409)
+        XCTAssertEqual(shifted[1].frame.originY, 1440)
+        XCTAssertEqual(shifted[2].frame.originX, 3440)
+        XCTAssertEqual(shifted[2].frame.originY, 0)
     }
 }

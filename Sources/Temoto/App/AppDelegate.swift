@@ -11,7 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowController: SettingsWindowController?
 
     private var notificationTokens: [NSObjectProtocol] = []
+    private var workspaceWakeToken: NSObjectProtocol?
     private var capabilitiesProbeInFlight: Set<String> = []
+    private var lastAutoRestoredTopologyKey: String?
+    private var alignmentAutoRestoreTask: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TemotoLog.ui.notice("Temoto starting up (Pure AppKit)")
@@ -42,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TemotoFileLogger.shared.flush()
 
         ScreenAlignmentController.shared.cancelIfActive()
+        alignmentAutoRestoreTask?.cancel()
+        alignmentAutoRestoreTask = nil
         DisplayIdentifierOverlayController.shared.tearDown()
         MediaKeyService.shared.stop()
         GlobalHotkeyService.shared.stop()
@@ -51,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.removeObserver(token)
         }
         notificationTokens.removeAll()
+        if let wakeToken = workspaceWakeToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeToken)
+            workspaceWakeToken = nil
+        }
 
         osdController?.tearDown()
         menuPanel?.tearDown()
@@ -347,6 +356,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
+                self?.scheduleAlignmentProfileAutoRestoreIfNeeded()
+            }
+        }
+
+        workspaceWakeToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Allow saved calibrated layout recovery once displays finish re-enumerating after wake.
+                self?.lastAutoRestoredTopologyKey = nil
             }
         }
 
@@ -361,6 +382,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         notificationTokens = [displaysToken, settingsToken]
+    }
+
+    private func scheduleAlignmentProfileAutoRestoreIfNeeded() {
+        guard !ScreenAlignmentController.shared.isActive,
+              !DisplayManager.shared.isWakeTopologyFrozen else {
+            return
+        }
+        let physicalUUIDs = DisplayManager.shared.displays.filter { !$0.isVirtual }.map(\.displayUUID)
+        guard let currentKey = DisplayAlignmentMath.topologyKey(forUUIDs: physicalUUIDs) else {
+            lastAutoRestoredTopologyKey = nil
+            alignmentAutoRestoreTask?.cancel()
+            alignmentAutoRestoreTask = nil
+            return
+        }
+        guard currentKey != lastAutoRestoredTopologyKey else { return }
+        guard AppSettings.shared.autoRestoreAlignmentLayout,
+              AppSettings.shared.savedAlignmentProfile(forTopologyKey: currentKey) != nil else {
+            lastAutoRestoredTopologyKey = currentKey
+            return
+        }
+
+        alignmentAutoRestoreTask?.cancel()
+        alignmentAutoRestoreTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard let self,
+                  !Task.isCancelled,
+                  !ScreenAlignmentController.shared.isActive,
+                  !DisplayManager.shared.isWakeTopologyFrozen else {
+                return
+            }
+            self.lastAutoRestoredTopologyKey = currentKey
+            if await DisplayAlignmentEngine.restoreSavedProfileIfNeeded() {
+                DisplayManager.shared.refreshDisplays()
+            }
+        }
     }
 
     private func handleBrightnessChange(

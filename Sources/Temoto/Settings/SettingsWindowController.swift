@@ -75,6 +75,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var launchStatusLabel: NSTextField?
     private var showOSDSwitch: NSSwitch?
     private var subZeroDimmingSwitch: NSSwitch?
+    private var autoRestoreAlignmentSwitch: NSSwitch?
 
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
@@ -274,6 +275,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         launchStatusLabel = nil
         showOSDSwitch = nil
         subZeroDimmingSwitch = nil
+        autoRestoreAlignmentSwitch = nil
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
@@ -362,12 +364,24 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         subZeroDimmingSwitch = subZeroSwitch
 
+        let (autoAlignRow, autoAlignSwitch) = makeSettingRow(
+            iconName: "align.vertical.center",
+            iconTint: .systemTeal,
+            title: "自动恢复已校准的屏幕排列",
+            subtitle: "休眠唤醒或重连同一套多屏组合时，自动恢复上次校准的精确坐标",
+            isOn: settings.autoRestoreAlignmentLayout,
+            action: #selector(handleAutoRestoreAlignmentToggled(_:))
+        )
+        autoRestoreAlignmentSwitch = autoAlignSwitch
+
         stack.addArrangedSubview(launchRow)
         stack.addArrangedSubview(launchHint)
         stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(osdRow)
         stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(subZeroRow)
+        stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(autoAlignRow)
 
         for arranged in stack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -1399,6 +1413,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         showOSDSwitch?.state = settings.showOSD ? .on : .off
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
+        autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
@@ -1468,6 +1483,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleSubZeroDimmingToggled(_ sender: NSSwitch) {
         settings.allowSubZeroDimming = (sender.state == .on)
+    }
+
+    @objc private func handleAutoRestoreAlignmentToggled(_ sender: NSSwitch) {
+        settings.autoRestoreAlignmentLayout = (sender.state == .on)
     }
 
     @objc private func handleOpenSystemDisplaysSettings() {

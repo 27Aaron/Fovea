@@ -10,6 +10,11 @@ on:
         description: "Release tag (e.g. v0.1.0)"
         required: true
         type: string
+      allow_adhoc:
+        description: "Allow ad-hoc signing when certificate secrets are absent"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -28,8 +33,14 @@ jobs:
 
       - name: Resolve and validate release version
         id: version
+        env:
+          RAW_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          TAG_NAME="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          TAG_NAME="${RAW_TAG}"
+          if [[ ! "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: invalid release tag format (${TAG_NAME}); expected vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
           TAG_VERSION="${TAG_NAME#v}"
           PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
           if [[ "${TAG_VERSION}" != "${PLIST_VERSION}" ]]; then
@@ -42,12 +53,13 @@ jobs:
       - name: Run full lint, unit tests, and dual-arch verification
         run: ./scripts/lint.sh --full
 
-      - name: Import code-signing certificate (optional)
+      - name: Import code-signing certificate
         id: signing
         env:
           MACOS_SIGN_P12_BASE64: ${{ secrets.MACOS_SIGN_P12_BASE64 }}
           MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          ALLOW_ADHOC: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_adhoc && 'true' || 'false' }}
         run: |
           if [[ -n "${MACOS_SIGN_P12_BASE64}" && -n "${MACOS_SIGN_P12_PASSWORD}" && -n "${MACOS_SIGN_IDENTITY}" ]]; then
             KEYCHAIN_PASS="$(openssl rand -hex 24)"
@@ -68,9 +80,12 @@ jobs:
             echo "CODESIGN_KEYCHAIN=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
             echo "CODESIGN_IDENTITY=${MACOS_SIGN_IDENTITY}" >> "$GITHUB_ENV"
             echo "Signing configured with secret identity."
-          else
+          elif [[ "${ALLOW_ADHOC}" == "true" ]]; then
             echo "CODESIGN_IDENTITY=-" >> "$GITHUB_ENV"
-            echo "No signing secrets configured; falling back to ad-hoc signature."
+            echo "No signing secrets configured; proceeding with explicit ad-hoc override."
+          else
+            echo "error: signing secrets (MACOS_SIGN_P12_BASE64, MACOS_SIGN_P12_PASSWORD, MACOS_SIGN_IDENTITY) are required." >&2
+            exit 1
           fi
 
       - name: Package universal ZIP, DMG, and SHA256SUMS.txt
@@ -87,9 +102,9 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VER: ${{ steps.version.outputs.version }}
         run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          VER="${{ steps.version.outputs.version }}"
           ASSETS=(
             "dist/Fovea-${VER}-macOS.zip"
             "dist/Fovea-${VER}-macOS.dmg"

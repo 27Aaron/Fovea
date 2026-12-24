@@ -5,13 +5,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        感谢反馈！提交前请尽量通过 **偏好设置 → 显示器高级 → 复制诊断 / 导出日志** 附带诊断信息，能极大加快排查。
+        提交前请尽量通过 **偏好设置 → 显示器高级 → 复制诊断 / 导出日志** 附带诊断信息，便于定位问题。
 
   - type: textarea
     id: description
     attributes:
       label: 问题描述
-      description: 清晰描述遇到的异常现象与预期行为
+      description: 说明实际表现和预期行为
       placeholder: 例如：外接显示器休眠唤醒后 DDC 亮度无法调节，或色彩模式未自动恢复
     validations:
       required: true
@@ -40,7 +40,7 @@ body:
     id: diagnostics
     attributes:
       label: 诊断信息 / 日志
-      description: 点击「偏好设置 → 显示器高级 → 复制诊断」粘贴到下方，或直接拖入导出的 .log 文件（不含个人隐私）
+      description: 点击「偏好设置 → 显示器高级 → 复制诊断」粘贴到下方，或直接拖入导出的 .log 文件（自动脱敏凭据字段，上传前请自行确认路径与设备信息）
       render: text
     validations:
       required: false

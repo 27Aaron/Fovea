@@ -4,9 +4,9 @@
 
 <p><img src="https://raw.githubusercontent.com/27Aaron/27Aaron/main/assets/dividers/laser.svg" width="520" alt="" /></p>
 
-<p><strong>macOS HiDPI 与实屏光学对齐工具</strong></p>
+<p><strong>macOS 菜单栏显示器管理工具</strong></p>
 
-<p>原生与虚拟 HiDPI · 实屏光学边缘校准 · 色彩模式保护 · DDC/CI 硬件控制</p>
+<p>亮度与音量 · 输入源切换 · 原生与虚拟 HiDPI · 色彩模式 · 实屏边缘对齐 · 副屏开关</p>
 
 <p>
   <a href="https://github.com/27Aaron/Fovea/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=F2F2F4&labelColor=1B1B1D&color=8BC799" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /><img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /></picture></a>
@@ -22,13 +22,13 @@
 
 ## 核心特性
 
-- **亮度、夜间调光与软熄屏**：支持内置与 Apple 显示器原生调光、外接屏 DDC/CI 硬件亮度及 Gamma 软件回退；支持低于 0% 夜间调光与外接屏长按亮度减 3 秒软熄屏。
-- **硬件音量、输入源与全局快捷键**：支持外接屏 DDC/CI 硬件音量与一键静音；支持切换 HDMI / DisplayPort / USB-C 输入源、自定义端口码，以及免辅助功能权限的全局信号源切换快捷键。
-- **HiDPI 与分辨率管理**：列出可用及隐藏缩放分辨率与刷新率（含 VRR）；支持原生 HiDPI Override（支持软重连）及虚拟屏免重启 HiDPI 镜像，并保持原有排布。
-- **色彩模式与 GPU 抖色**：按当前时序切换位深、RGB / YCbCr、全/有限范围与 SDR / HDR10；开启保护后重连或切分辨率自动恢复；Apple Silicon 支持硬件 GPU 抖色开关。
-- **实屏光学边缘对齐**：免辅助功能权限，提供接缝厘米标尺、跨屏激光引导线、拖拽与方向键微调、撤销/重做、物理对角线校准与多屏排列自动记忆恢复。
-- **屏幕电源管理与防全黑保护**：支持按屏幕开关物理副屏，防止关闭最后一块物理屏并支持无头防黑自动恢复；提供全屏编号识别浮层。
-- **菜单栏控制与原地更新**：纯 Swift + AppKit、零第三方依赖，常驻菜单栏；支持媒体键接管、悬浮 OSD、开机自启、脱敏日志导出与应用内检查更新。
+- **亮度、夜间调光与软熄屏**：内置屏与 Apple 显示器走系统原生调光，外接屏通过 DDC/CI 调节硬件亮度（不支持时回退 Gamma）；低于 0% 时继续软件调暗，外接屏在 1% 下长按亮度减 3 秒进入软熄屏。
+- **硬件音量与输入源切换**：通过 DDC/CI 调节外接屏音量并静音；切换 HDMI / DisplayPort / USB-C 输入源，可自定义 VCP `0x60` 端口码并绑定全局切换快捷键。
+- **HiDPI 与分辨率**：列出系统可用及隐藏缩放分辨率与刷新率（含 VRR）；提供写入系统 Override（可软重连）与虚拟屏免重启镜像两种 HiDPI 方案，切换时保持原有排布。
+- **色彩模式与 GPU 抖色**：按当前时序切换位深、RGB / YCbCr、全/有限范围及 SDR / HDR10，开启保护后在重连或切分辨率时自动恢复；Apple Silicon 可开关硬件 GPU 抖色。
+- **实屏光学边缘对齐**：在屏幕接缝两侧绘制厘米标尺与跨屏激光引导线，可拖拽或用方向键微调、撤销/重做、校准物理对角线，并按多屏组合自动恢复已保存排列。
+- **副屏电源与识别**：按屏幕开关物理副屏，拦截关闭最后一块物理屏并在无头状态下自动恢复；右键菜单可呼出全屏编号识别浮层。
+- **菜单栏与诊断更新**：纯 Swift + AppKit、零第三方依赖，常驻菜单栏；含媒体键接管、悬浮 OSD、开机自启、日志导出与应用内检查更新。
 
 ## 下载与安装
 
@@ -36,7 +36,7 @@
 
 1. 前往 [GitHub Releases](https://github.com/27Aaron/Fovea/releases) 下载最新版本的 `Fovea-<version>-macOS.dmg`（或 `.zip`）。
 2. 将 `Fovea.app` 拖入 `/Applications` 文件夹并启动。
-3. 后续更新可在「偏好设置 → 常规 → 检查更新」中一键完成原地升级。
+3. 后续更新可在「偏好设置 → 常规 → 检查更新」中下载校验并覆盖安装。
 
 > [!NOTE]
 > 发布包采用临时签名（未经 Apple 公证），首次打开如提示“无法验证开发者”或“已损坏”，在终端移除隔离属性后重新打开即可：
@@ -53,12 +53,12 @@
 | --- | --- | --- |
 | 打开面板 | 左键点击菜单栏图标 | 默认展开当前屏幕卡片；悬停或点击卡片切换展开项 |
 | 快捷菜单 | 右键或 <kbd>Control</kbd> + 点击菜单栏图标 | 识别所有屏幕、屏幕对齐校准、刷新显示器 <kbd>⌘R</kbd>、偏好设置 <kbd>⌘,</kbd>、退出 <kbd>⌘Q</kbd> |
-| 一键静音 | 点击音量滑块左侧喇叭图标 | 记忆静音前音量，再次点击恢复 |
+| 静音切换 | 点击音量滑块左侧喇叭图标 | 记忆静音前音量，再次点击恢复 |
 | 调节亮度 | <kbd>F1</kbd> / <kbd>F2</kbd>（外接键盘 <kbd>F14</kbd> / <kbd>F15</kbd>） | 调节鼠标所在屏幕亮度并显示 OSD；按住 <kbd>⌥</kbd> 临时透传系统 |
 | 外接屏软熄屏 | 亮度降至 `1%` 后松手，再长按亮度减 `3s` | 仅在关闭“低于 0% 夜间调光”时生效；轻按亮度键立即恢复 |
 | 调节音量与静音 | <kbd>F10</kbd> / <kbd>F11</kbd> / <kbd>F12</kbd> | 默认输出为支持 DDC 的外接显示器时直接控制硬件音量 |
 | 精细步进 | <kbd>⌥</kbd> + <kbd>⇧</kbd> + 亮度或音量键 | 以更小步长微调当前屏幕亮度或音量 |
-| 全局信号源切换 | 「偏好设置 → 快捷键」自定义组合键 | **无需辅助功能权限**，可作用于光标所在屏、全部外接屏或指定屏幕 |
+| 全局信号源切换 | 「偏好设置 → 快捷键」自定义组合键 | 可作用于光标所在屏、全部外接屏或指定屏幕 |
 
 ### 屏幕对齐校准
 
@@ -71,7 +71,7 @@
 | 保存或取消 | <kbd>Return</kbd> / <kbd>Esc</kbd> | <kbd>Return</kbd> 永久写入并记忆当前多屏配置；<kbd>Esc</kbd> 放弃修改并还原原始排列 |
 
 > [!TIP]
-> 在「偏好设置 → 显示器高级」中可按显示器单独关闭 DDC、禁用或强制开启只写模式 DDC 音量、管理 VCP `0x60` 端口列表及校准物理对角线尺寸；底部支持一键「复制诊断」或「导出日志」用于问题排查。
+> 在「偏好设置 → 显示器高级」中可按显示器单独关闭 DDC、禁用或强制开启只写模式 DDC 音量、管理 VCP `0x60` 端口列表及校准物理对角线尺寸；底部可直接「复制诊断」或「导出日志」用于排查。
 
 ## 权限与兼容性
 

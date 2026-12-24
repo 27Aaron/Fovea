@@ -785,7 +785,11 @@ public enum AppUpdater {
         let combinedOutput: String
     }
 
-    fileprivate static func runProcess(_ executablePath: String, arguments: [String]) -> ProcessOutput {
+    fileprivate static func runProcess(
+        _ executablePath: String,
+        arguments: [String],
+        timeout: TimeInterval = 60
+    ) -> ProcessOutput {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: executablePath)
         proc.arguments = arguments
@@ -799,8 +803,37 @@ public enum AppUpdater {
         } catch {
             return ProcessOutput(exitCode: -1, combinedOutput: error.localizedDescription)
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
+
+        let readGroup = DispatchGroup()
+        let outputLock = NSLock()
+        var outputData = Data()
+        readGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            outputLock.withLock { outputData = data }
+            readGroup.leave()
+        }
+
+        let exitSem = DispatchSemaphore(value: 0)
+        proc.terminationHandler = { _ in exitSem.signal() }
+        if !proc.isRunning {
+            exitSem.signal()
+        }
+
+        let clampedTimeout = timeout.isFinite ? max(0.5, timeout) : 60
+        let timedOut = exitSem.wait(timeout: .now() + clampedTimeout) == .timedOut
+        if timedOut {
+            proc.terminate()
+            _ = exitSem.wait(timeout: .now() + 2.0)
+            if proc.isRunning {
+                kill(proc.processIdentifier, SIGKILL)
+            }
+            _ = readGroup.wait(timeout: .now() + 1.0)
+            return ProcessOutput(exitCode: -1, combinedOutput: "子进程执行超时（\(Int(clampedTimeout))s）")
+        }
+
+        _ = readGroup.wait(timeout: .now() + 2.0)
+        let data = outputLock.withLock { outputData }
         let text = String(data: data, encoding: .utf8) ?? ""
         return ProcessOutput(exitCode: proc.terminationStatus, combinedOutput: text)
     }
@@ -831,34 +864,47 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
         to destinationURL: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            stateLock.lock()
-            self.isCancelled = false
-            self.destinationURL = destinationURL
-            self.progressHandler = onProgress
-            self.completion = { result in
-                switch result {
-                case .success(let savedURL):
-                    continuation.resume(returning: savedURL)
-                case .failure(let error):
-                    continuation.resume(throwing: error)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                stateLock.lock()
+                if isCancelled || Task.isCancelled {
+                    stateLock.unlock()
+                    continuation.resume(throwing: AppUpdateError.cancelled)
+                    return
                 }
+                if completion != nil {
+                    stateLock.unlock()
+                    continuation.resume(throwing: AppUpdateError.downloadFailed("已有正在进行的更新下载任务"))
+                    return
+                }
+                self.destinationURL = destinationURL
+                self.progressHandler = onProgress
+                self.completion = { result in
+                    switch result {
+                    case .success(let savedURL):
+                        continuation.resume(returning: savedURL)
+                    case .failure(let error):
+                        continuation.resume(throwing: error)
+                    }
+                }
+
+                let config = URLSessionConfiguration.ephemeral
+                config.timeoutIntervalForRequest = 30
+                config.timeoutIntervalForResource = 300
+                let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+                self.session = session
+
+                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+                request.setValue("Fovea-macOS/\(UpdateChecker.currentAppVersion)", forHTTPHeaderField: "User-Agent")
+
+                let task = session.downloadTask(with: request)
+                self.downloadTask = task
+                stateLock.unlock()
+
+                task.resume()
             }
-
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = 30
-            config.timeoutIntervalForResource = 300
-            let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-            self.session = session
-
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-            request.setValue("Fovea-macOS/\(UpdateChecker.currentAppVersion)", forHTTPHeaderField: "User-Agent")
-
-            let task = session.downloadTask(with: request)
-            self.downloadTask = task
-            stateLock.unlock()
-
-            task.resume()
+        } onCancel: {
+            self.cancel()
         }
     }
 
@@ -867,9 +913,29 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
         isCancelled = true
         let task = downloadTask
         let activeSession = session
+        let cb = completion
+        completion = nil
+        progressHandler = nil
+        downloadTask = nil
+        session = nil
         stateLock.unlock()
         task?.cancel()
         activeSession?.invalidateAndCancel()
+        cb?(.failure(AppUpdateError.cancelled))
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let nextURL = request.url, nextURL.scheme?.lowercased() == "https" else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 
     public func urlSession(
@@ -1019,57 +1085,81 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
                 throw AppUpdateError.checksumVerificationFailed(error.localizedDescription)
             }
             let statusCode = (resp as? HTTPURLResponse)?.statusCode
-            try AppUpdater.verifyChecksumManifest(
-                data: data,
-                httpStatusCode: statusCode,
-                archiveURL: archiveURL
-            )
+            try Task.checkCancellation()
 
-            let extractDir = workDir.appendingPathComponent("extracted", isDirectory: true)
-            try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
-            let unzip = AppUpdater.runProcess("/usr/bin/ditto", arguments: ["-x", "-k", archiveURL.path, extractDir.path])
-            guard unzip.exitCode == 0 else {
-                throw AppUpdateError.extractionFailed(unzip.combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Run blocking SHA-256 hashing, archive extraction, and codesign subprocesses off the cooperative pool.
+            let prepared: PreparedAppUpdate = try await Self.runOffCooperativePool {
+                let fm = FileManager.default
+                try AppUpdater.verifyChecksumManifest(
+                    data: data,
+                    httpStatusCode: statusCode,
+                    archiveURL: archiveURL
+                )
+
+                let extractDir = workDir.appendingPathComponent("extracted", isDirectory: true)
+                try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+                let unzip = AppUpdater.runProcess("/usr/bin/ditto", arguments: ["-x", "-k", archiveURL.path, extractDir.path])
+                guard unzip.exitCode == 0 else {
+                    throw AppUpdateError.extractionFailed(unzip.combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+
+                let extractedItems = (try? fm.contentsOfDirectory(
+                    at: extractDir,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+                )) ?? []
+                guard let extractedApp = extractedItems.first(where: { item in
+                    guard item.pathExtension.lowercased() == "app" else { return false }
+                    let vals = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    return vals?.isDirectory == true && vals?.isSymbolicLink != true
+                }) else {
+                    throw AppUpdateError.invalidAppBundle("压缩包内未找到有效的 .app 应用包")
+                }
+
+                try AppUpdater.verifyAppBundle(at: extractedApp)
+
+                let currentSign = AppUpdater.inspectCodeSignIdentity(at: targetAppURL)
+                let incomingSign = AppUpdater.inspectCodeSignIdentity(at: extractedApp)
+                let assessment = AppUpdater.assessSignatureTransition(current: currentSign, incoming: incomingSign)
+                if case .rejected(let reason) = assessment {
+                    throw AppUpdateError.signatureVerificationFailed(reason)
+                }
+
+                let stagedURL = workDir.appendingPathComponent("Fovea.app", isDirectory: true)
+                if fm.fileExists(atPath: stagedURL.path) {
+                    try fm.removeItem(at: stagedURL)
+                }
+                try fm.moveItem(at: extractedApp, to: stagedURL)
+
+                return PreparedAppUpdate(
+                    version: safeVersion,
+                    stagedAppURL: stagedURL,
+                    targetAppURL: targetAppURL,
+                    workDirURL: workDir,
+                    requiresAdminPrivileges: requiresAdmin,
+                    signatureAssessment: assessment
+                )
             }
-
-            let extractedItems = (try? fm.contentsOfDirectory(
-                at: extractDir,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
-            )) ?? []
-            guard let extractedApp = extractedItems.first(where: { item in
-                guard item.pathExtension.lowercased() == "app" else { return false }
-                let vals = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                return vals?.isDirectory == true && vals?.isSymbolicLink != true
-            }) else {
-                throw AppUpdateError.invalidAppBundle("压缩包内未找到有效的 .app 应用包")
-            }
-
-            try AppUpdater.verifyAppBundle(at: extractedApp)
-
-            let currentSign = AppUpdater.inspectCodeSignIdentity(at: targetAppURL)
-            let incomingSign = AppUpdater.inspectCodeSignIdentity(at: extractedApp)
-            let assessment = AppUpdater.assessSignatureTransition(current: currentSign, incoming: incomingSign)
-            if case .rejected(let reason) = assessment {
-                throw AppUpdateError.signatureVerificationFailed(reason)
-            }
-
-            let stagedURL = workDir.appendingPathComponent("Fovea.app", isDirectory: true)
-            if fm.fileExists(atPath: stagedURL.path) {
-                try fm.removeItem(at: stagedURL)
-            }
-            try fm.moveItem(at: extractedApp, to: stagedURL)
-
-            return PreparedAppUpdate(
-                version: safeVersion,
-                stagedAppURL: stagedURL,
-                targetAppURL: targetAppURL,
-                workDirURL: workDir,
-                requiresAdminPrivileges: requiresAdmin,
-                signatureAssessment: assessment
-            )
+            return prepared
+        } catch is CancellationError {
+            try? fm.removeItem(at: workDir)
+            throw AppUpdateError.cancelled
         } catch {
             try? fm.removeItem(at: workDir)
             throw error
+        }
+    }
+
+    private static func runOffCooperativePool<T: Sendable>(
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    continuation.resume(returning: try work())
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ public final class DisplayManager {
     public var onWillTerminate: (@MainActor () -> Void)?
 
     private var isStarted = false
+    private var hasPreparedForTermination = false
     private var knownOnlineIDs: Set<CGDirectDisplayID> = []
     private var wakeFreezeGate = WakeTopologyFreezeGate()
     private var reconfigDebounceTask: Task<Void, Never>?
@@ -73,6 +74,7 @@ public final class DisplayManager {
     public func start() {
         guard !isStarted else { return }
         isStarted = true
+        hasPreparedForTermination = false
 
         // Sync online UUIDs individually so persisted offline DDC-disabled entries stay intact.
         for id in CGHelpers.onlineDisplays() {
@@ -160,6 +162,8 @@ public final class DisplayManager {
 
     /// Stops media keys, global hotkeys, restores soft-disabled displays, tears down virtual displays, and synchronously restores gamma tables.
     public func prepareForTermination() {
+        guard !hasPreparedForTermination else { return }
+        hasPreparedForTermination = true
         MediaKeyService.shared.stop()
         GlobalHotkeyService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()

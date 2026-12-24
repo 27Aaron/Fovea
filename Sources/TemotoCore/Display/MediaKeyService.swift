@@ -440,6 +440,7 @@ public final class MediaKeyService: @unchecked Sendable {
     private var settingsObserver: NSObjectProtocol?
 
     private static let rearmSettleDelay: TimeInterval = 3.0
+    private static let trustWatchdogInterval: TimeInterval = 2.5
     private nonisolated static let mainAnswerTimeout: TimeInterval = 0.2
     private nonisolated static let maxQueuedLatePresses = 4
     // Strips device-independent Option plus left/right physical Option bits so macOS skips System Settings.
@@ -629,7 +630,7 @@ public final class MediaKeyService: @unchecked Sendable {
 
         if retryTimer == nil {
             TemotoLog.mediaKey.notice("media key tap unavailable (Accessibility not granted); retrying every 2s")
-            retryTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
+            let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] timer in
                 guard let self else {
                     timer.invalidate()
                     return
@@ -638,6 +639,8 @@ public final class MediaKeyService: @unchecked Sendable {
                     self.attemptRearmIfSettled()
                 }
             }
+            timer.tolerance = 0.4
+            retryTimer = timer
         }
         if activationObserver == nil {
             activationObserver = NotificationCenter.default.addObserver(
@@ -674,7 +677,7 @@ public final class MediaKeyService: @unchecked Sendable {
 
     private func startTrustWatchdog() {
         guard trustWatchdogTimer == nil else { return }
-        trustWatchdogTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.trustWatchdogInterval, repeats: true) { [weak self] timer in
             guard let self else {
                 timer.invalidate()
                 return
@@ -687,6 +690,8 @@ public final class MediaKeyService: @unchecked Sendable {
                 self.scheduleRetryUntilArmed()
             }
         }
+        timer.tolerance = 0.5
+        trustWatchdogTimer = timer
     }
 
     private func stopTrustWatchdog() {

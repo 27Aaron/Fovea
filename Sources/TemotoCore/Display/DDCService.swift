@@ -608,54 +608,48 @@ public final class DDCService: @unchecked Sendable {
         let externalIDs = CGHelpers.onlineDisplays().filter { !CGHelpers.isBuiltin($0) }
         guard !externalIDs.isEmpty else { return ([:], []) }
 
-        let root = IORegistryGetRootEntry(kIOMainPortDefault)
-        defer { IOObjectRelease(root) }
-
         var iterator: io_iterator_t = 0
-        guard IORegistryEntryCreateIterator(
-            root,
-            kIOServicePlane,
-            IOOptionBits(kIORegistryIterateRecursively),
-            &iterator
-        ) == KERN_SUCCESS else {
+        guard let matching = IOServiceMatching("DCPAVServiceProxy"),
+              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
             return ([:], [])
         }
         defer { IOObjectRelease(iterator) }
 
         var ordered: [IOAVService] = []
         var identities: [DDCServiceMatcher.Identity?] = []
-        var lastIdentity: DDCServiceMatcher.Identity?
 
         while case let entry = IOIteratorNext(iterator), entry != IO_OBJECT_NULL {
             defer { IOObjectRelease(entry) }
 
-            if let displayAttrs = IORegistryEntryCreateCFProperty(
+            let location = IORegistryEntryCreateCFProperty(
                 entry,
-                "DisplayAttributes" as CFString,
+                "Location" as CFString,
                 kCFAllocatorDefault,
                 0
-            )?.takeRetainedValue() as? [String: Any],
-               let productAttrs = displayAttrs["ProductAttributes"] as? [String: Any],
-               let parsedIdentity = DDCServiceMatcher.extractIdentity(
-                   from: productAttrs,
-                   location: ioRegistryPath(for: entry)
-               ) {
-                lastIdentity = parsedIdentity
+            )?.takeRetainedValue() as? String
+            let normalizedLoc = location?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if normalizedLoc == "embedded" {
+                continue
             }
 
-            if ioClassName(for: entry) == "DCPAVServiceProxy" {
-                let location = IORegistryEntryCreateCFProperty(
-                    entry,
-                    "Location" as CFString,
-                    kCFAllocatorDefault,
-                    0
-                )?.takeRetainedValue() as? String
-                if (location == nil || location == "External"),
-                   let avService = IOAVServiceCreateWithService(kCFAllocatorDefault, entry)?.takeRetainedValue() {
-                    ordered.append(avService)
-                    identities.append(lastIdentity)
-                }
+            guard let avService = IOAVServiceCreateWithService(kCFAllocatorDefault, entry)?.takeRetainedValue() else {
+                continue
             }
+
+            let proxyPath = ioRegistryPath(for: entry)
+            let productAttrs = lookupParentProductAttributes(for: entry)
+            let identity: DDCServiceMatcher.Identity?
+            if let productAttrs,
+               let parsed = DDCServiceMatcher.extractIdentity(from: productAttrs, location: proxyPath) {
+                identity = parsed
+            } else if let proxyPath, !proxyPath.isEmpty {
+                identity = DDCServiceMatcher.Identity(vendor: 0, product: 0, serial: 0, location: proxyPath)
+            } else {
+                identity = nil
+            }
+
+            ordered.append(avService)
+            identities.append(identity)
         }
 
         let displays: [(id: CGDirectDisplayID, identity: DDCServiceMatcher.Identity)] = externalIDs.map { id in
@@ -677,6 +671,26 @@ public final class DDCService: @unchecked Sendable {
         return (serviceMap, ordered)
     }
 
+    private func lookupParentProductAttributes(for entry: io_service_t) -> [String: Any]? {
+        if let displayAttrs = IORegistryEntrySearchCFProperty(
+            entry,
+            kIOServicePlane,
+            "DisplayAttributes" as CFString,
+            kCFAllocatorDefault,
+            IOOptionBits(kIORegistryIterateParents)
+        ) as? [String: Any],
+           let productAttrs = displayAttrs["ProductAttributes"] as? [String: Any] {
+            return productAttrs
+        }
+        return IORegistryEntrySearchCFProperty(
+            entry,
+            kIOServicePlane,
+            "ProductAttributes" as CFString,
+            kCFAllocatorDefault,
+            IOOptionBits(kIORegistryIterateParents)
+        ) as? [String: Any]
+    }
+
     private func logPairingOutcome(
         displays: [(id: CGDirectDisplayID, identity: DDCServiceMatcher.Identity)],
         identities: [DDCServiceMatcher.Identity?],
@@ -687,10 +701,20 @@ public final class DDCService: @unchecked Sendable {
         for display in displays {
             let vp = String(format: "0x%04X:0x%04X", display.identity.vendor, display.identity.product)
             if let index = matchResult.byDisplayID[display.id] {
-                let byIdentity = identities[index].map {
-                    $0.vendor == display.identity.vendor && $0.product == display.identity.product
+                let svc = identities[index]
+                let byUnit: Bool = {
+                    guard let sLoc = svc?.location, let dLoc = display.identity.location else { return false }
+                    if let su = DDCServiceMatcher.displayUnitToken(from: sLoc),
+                       let du = DDCServiceMatcher.displayUnitToken(from: dLoc) {
+                        return su == du
+                    }
+                    return sLoc == dLoc
+                }()
+                let byIdentity = svc.map {
+                    $0.vendor != 0 && $0.vendor == display.identity.vendor && $0.product == display.identity.product
                 } ?? false
-                lines.append((false, "pairing display \(display.id) (\(vp)) -> channel \(index)/\(orderedCount) via \(byIdentity ? "identity" : "order")"))
+                let reason = byUnit ? "unit/path" : (byIdentity ? "identity" : "order")
+                lines.append((false, "pairing display \(display.id) (\(vp)) -> channel \(index)/\(orderedCount) via \(reason)"))
             } else {
                 lines.append((true, "pairing display \(display.id) (\(vp)) -> no DDC channel (\(orderedCount) proxies found)"))
             }
@@ -715,15 +739,6 @@ public final class DDCService: @unchecked Sendable {
     private func ioRegistryPath(for entry: io_service_t) -> String? {
         var buffer = [CChar](repeating: 0, count: 1024)
         guard IORegistryEntryGetPath(entry, kIOServicePlane, &buffer) == KERN_SUCCESS else {
-            return nil
-        }
-        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-        return String(bytes: bytes, encoding: .utf8)
-    }
-
-    private func ioClassName(for entry: io_service_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: 128)
-        guard IOObjectGetClass(entry, &buffer) == KERN_SUCCESS else {
             return nil
         }
         let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }

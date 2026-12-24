@@ -145,6 +145,46 @@ final class DDCAndControlTests: XCTestCase {
         XCTAssertFalse(result.ambiguous)
     }
 
+    func testDDCServiceMatcherPairsDualIdenticalMonitorsByAppleSiliconUnitToken() {
+        let proxyPath1 = "IOService:/AppleARMPE/arm-io@10F00000/AppleT602xIO/dcpext1@89A00000/DCPAVServiceProxy"
+        let proxyPath0 = "IOService:/AppleARMPE/arm-io@10F00000/AppleT602xIO/dcpext0@89000000/DCPAVServiceProxy"
+        let dispLoc0 = "IOService:/AppleARMPE/arm-io@10F00000/AppleT602xIO/dispext0@88000000/AppleCLCD2"
+        let dispLoc1 = "IOService:/AppleARMPE/arm-io@10F00000/AppleT602xIO/dispext1@88800000/AppleCLCD2"
+
+        XCTAssertEqual(DDCServiceMatcher.displayUnitToken(from: proxyPath0), "ext:0")
+        XCTAssertEqual(DDCServiceMatcher.displayUnitToken(from: dispLoc0), "ext:0")
+        XCTAssertEqual(DDCServiceMatcher.displayUnitToken(from: proxyPath1), "ext:1")
+        XCTAssertEqual(DDCServiceMatcher.displayUnitToken(from: dispLoc1), "ext:1")
+
+        let services: [DDCServiceMatcher.Identity?] = [
+            .init(vendor: 0, product: 0, serial: 0, location: proxyPath1),
+            .init(vendor: 0, product: 0, serial: 0, location: proxyPath0)
+        ]
+        let displays: [(id: CGDirectDisplayID, identity: DDCServiceMatcher.Identity)] = [
+            (id: 100, identity: .init(vendor: 0x61A9, product: 0x27B3, serial: 0, location: dispLoc0)),
+            (id: 200, identity: .init(vendor: 0x61A9, product: 0x27B3, serial: 0, location: dispLoc1))
+        ]
+
+        let result = DDCServiceMatcher.match(services: services, displays: displays)
+        XCTAssertEqual(result.byDisplayID, [100: 1, 200: 0])
+        XCTAssertFalse(result.ambiguous)
+    }
+
+    func testDDCServiceMatcherDecodesEISAManufacturerFallback() {
+        XCTAssertEqual(DDCServiceMatcher.decodeEISA(manufacturerCode: "DEL"), 0x10AC)
+        XCTAssertNil(DDCServiceMatcher.decodeEISA(manufacturerCode: "12"))
+
+        let attrs: [String: Any] = [
+            "ManufacturerID": "DEL",
+            "ProductID": 0x41F2
+        ]
+        let identity = DDCServiceMatcher.extractIdentity(from: attrs, location: "/dcpext0")
+        XCTAssertEqual(identity?.vendor, 0x10AC)
+        XCTAssertEqual(identity?.product, 0x41F2)
+        XCTAssertEqual(identity?.serial, 0)
+        XCTAssertEqual(identity?.location, "/dcpext0")
+    }
+
     func testDDCServiceMatcherMatchesBySerialThenVendorProductThenOrder() {
         let services: [DDCServiceMatcher.Identity?] = [
             .init(vendor: 0x1E6D, product: 0x5B7F, serial: 9999),

@@ -67,16 +67,17 @@ public enum DisplayArrangementMath {
             result.append((id: newID, x: 0, y: 0))
             let newMain = DisplayFrame(id: newID, originX: 0, originY: 0, width: newSize.width, height: newSize.height)
 
+            var placedByID: [CGDirectDisplayID: (x: Int32, y: Int32)] = [:]
+            var unplaced: [DisplayFrame] = []
+            var frontier: [(old: DisplayFrame, dx: Int32, dy: Int32)] = []
+
             for other in others {
                 let vOverlap = spanOverlap(other.minY, other.maxY, target.minY, target.maxY)
                 let hOverlap = spanOverlap(other.minX, other.maxX, target.minX, target.maxX)
 
-                let newX: Int32
-                let newY: Int32
-
                 if abs(other.minX - target.maxX) <= edgeTolerance && vOverlap > 0 {
-                    newX = newSize.width
-                    newY = alignAgainstResizedAnchor(
+                    let newX = newSize.width
+                    let newY = alignAgainstResizedAnchor(
                         otherStart: other.minY,
                         otherSize: other.height,
                         oldAnchorStart: target.minY,
@@ -84,9 +85,11 @@ public enum DisplayArrangementMath {
                         newAnchorStart: 0,
                         newAnchorSize: newSize.height
                     )
+                    placedByID[other.id] = (newX, newY)
+                    frontier.append((other, newX - other.originX, newY - other.originY))
                 } else if abs(other.maxX - target.minX) <= edgeTolerance && vOverlap > 0 {
-                    newX = -other.width
-                    newY = alignAgainstResizedAnchor(
+                    let newX = -other.width
+                    let newY = alignAgainstResizedAnchor(
                         otherStart: other.minY,
                         otherSize: other.height,
                         oldAnchorStart: target.minY,
@@ -94,9 +97,11 @@ public enum DisplayArrangementMath {
                         newAnchorStart: 0,
                         newAnchorSize: newSize.height
                     )
+                    placedByID[other.id] = (newX, newY)
+                    frontier.append((other, newX - other.originX, newY - other.originY))
                 } else if abs(other.minY - target.maxY) <= edgeTolerance && hOverlap > 0 {
-                    newY = newSize.height
-                    newX = alignAgainstResizedAnchor(
+                    let newY = newSize.height
+                    let newX = alignAgainstResizedAnchor(
                         otherStart: other.minX,
                         otherSize: other.width,
                         oldAnchorStart: target.minX,
@@ -104,9 +109,11 @@ public enum DisplayArrangementMath {
                         newAnchorStart: 0,
                         newAnchorSize: newSize.width
                     )
+                    placedByID[other.id] = (newX, newY)
+                    frontier.append((other, newX - other.originX, newY - other.originY))
                 } else if abs(other.maxY - target.minY) <= edgeTolerance && hOverlap > 0 {
-                    newY = -other.height
-                    newX = alignAgainstResizedAnchor(
+                    let newY = -other.height
+                    let newX = alignAgainstResizedAnchor(
                         otherStart: other.minX,
                         otherSize: other.width,
                         oldAnchorStart: target.minX,
@@ -114,21 +121,54 @@ public enum DisplayArrangementMath {
                         newAnchorStart: 0,
                         newAnchorSize: newSize.width
                     )
-                } else if rectsOverlap(other, newMain) {
+                    placedByID[other.id] = (newX, newY)
+                    frontier.append((other, newX - other.originX, newY - other.originY))
+                } else {
+                    unplaced.append(other)
+                }
+            }
+
+            // Propagate shifts transitively across chained external displays (e.g. Main | B | C).
+            while !frontier.isEmpty && !unplaced.isEmpty {
+                let current = frontier.removeFirst()
+                var remaining: [DisplayFrame] = []
+                for candidate in unplaced {
+                    let vOverlap = spanOverlap(candidate.minY, candidate.maxY, current.old.minY, current.old.maxY)
+                    let hOverlap = spanOverlap(candidate.minX, candidate.maxX, current.old.minX, current.old.maxX)
+                    let touchesH = (abs(candidate.minX - current.old.maxX) <= edgeTolerance
+                        || abs(candidate.maxX - current.old.minX) <= edgeTolerance) && vOverlap > 0
+                    let touchesV = (abs(candidate.minY - current.old.maxY) <= edgeTolerance
+                        || abs(candidate.maxY - current.old.minY) <= edgeTolerance) && hOverlap > 0
+                    if touchesH || touchesV {
+                        let newX = candidate.originX + current.dx
+                        let newY = candidate.originY + current.dy
+                        placedByID[candidate.id] = (newX, newY)
+                        frontier.append((candidate, current.dx, current.dy))
+                    } else {
+                        remaining.append(candidate)
+                    }
+                }
+                unplaced = remaining
+            }
+
+            for other in unplaced {
+                if rectsOverlap(other, newMain) {
                     let dx = other.midX - target.midX
                     let dy = other.midY - target.midY
                     if abs(dx) >= abs(dy) {
-                        newX = other.originX + (dx >= 0 ? (newSize.width - target.width) : 0)
-                        newY = other.originY
+                        placedByID[other.id] = (other.originX + (dx >= 0 ? (newSize.width - target.width) : 0), other.originY)
                     } else {
-                        newX = other.originX
-                        newY = other.originY + (dy >= 0 ? (newSize.height - target.height) : 0)
+                        placedByID[other.id] = (other.originX, other.originY + (dy >= 0 ? (newSize.height - target.height) : 0))
                     }
                 } else {
-                    newX = other.originX
-                    newY = other.originY
+                    placedByID[other.id] = (other.originX, other.originY)
                 }
-                result.append((id: other.id, x: newX, y: newY))
+            }
+
+            for other in others {
+                if let pos = placedByID[other.id] {
+                    result.append((id: other.id, x: pos.x, y: pos.y))
+                }
             }
             return result
         }

@@ -555,22 +555,38 @@ public enum DisplayAlignmentMath {
             if seam.isVerticalSeam {
                 let wasLeft = moving.midX < anchor.midX
                 let newX = wasLeft ? anchor.maxX : (anchor.minX - moving.width)
-                updated[movingIndex].frame = DisplayFrame(
+                let movedFrame = DisplayFrame(
                     id: moving.id,
                     originX: newX,
                     originY: moving.originY,
                     width: moving.width,
                     height: moving.height
                 )
+                updated[movingIndex].frame = movedFrame
+                shiftCollidingPeers(
+                    around: movedFrame,
+                    excluding: [anchorIndex, movingIndex],
+                    pushPositive: wasLeft,
+                    horizontalAxis: true,
+                    in: &updated
+                )
             } else {
                 let wasAbove = moving.midY < anchor.midY
                 let newY = wasAbove ? anchor.maxY : (anchor.minY - moving.height)
-                updated[movingIndex].frame = DisplayFrame(
+                let movedFrame = DisplayFrame(
                     id: moving.id,
                     originX: moving.originX,
                     originY: newY,
                     width: moving.width,
                     height: moving.height
+                )
+                updated[movingIndex].frame = movedFrame
+                shiftCollidingPeers(
+                    around: movedFrame,
+                    excluding: [anchorIndex, movingIndex],
+                    pushPositive: wasAbove,
+                    horizontalAxis: false,
+                    in: &updated
                 )
             }
             return updated
@@ -620,6 +636,50 @@ public enum DisplayAlignmentMath {
         return updated
     }
 
+    private static func shiftCollidingPeers(
+        around placed: DisplayFrame,
+        excluding: Set<Int>,
+        pushPositive: Bool,
+        horizontalAxis: Bool,
+        in displays: inout [AlignedDisplaySnapshot]
+    ) {
+        var settled = excluding
+        var queue: [DisplayFrame] = [placed]
+        while !queue.isEmpty {
+            let current = queue.removeFirst()
+            for idx in displays.indices where !settled.contains(idx) {
+                let peer = displays[idx].frame
+                let overlapsX = current.minX < peer.maxX && current.maxX > peer.minX
+                let overlapsY = current.minY < peer.maxY && current.maxY > peer.minY
+                guard overlapsX && overlapsY else { continue }
+
+                let shifted: DisplayFrame
+                if horizontalAxis {
+                    let targetX = pushPositive ? current.maxX : (current.minX - peer.width)
+                    shifted = DisplayFrame(
+                        id: peer.id,
+                        originX: targetX,
+                        originY: peer.originY,
+                        width: peer.width,
+                        height: peer.height
+                    )
+                } else {
+                    let targetY = pushPositive ? current.maxY : (current.minY - peer.height)
+                    shifted = DisplayFrame(
+                        id: peer.id,
+                        originX: peer.originX,
+                        originY: targetY,
+                        width: peer.width,
+                        height: peer.height
+                    )
+                }
+                displays[idx].frame = shifted
+                settled.insert(idx)
+                queue.append(shifted)
+            }
+        }
+    }
+
     /// Generates physical millimeter ruler ticks anchored to `anchorWorldPt` so 0 mm aligns across bezels regardless of PPI differences.
     public static func rulerTicks(
         for display: AlignedDisplaySnapshot,
@@ -628,7 +688,7 @@ public enum DisplayAlignmentMath {
         minorStepMM: Double = 2.0,
         majorEvery: Int = 5
     ) -> [(localOffsetPt: CGFloat, isMajor: Bool, isMedium: Bool, worldMM: Int)] {
-        guard minorStepMM > 0 else { return [] }
+        guard anchorWorldPt.isFinite, minorStepMM.isFinite, minorStepMM >= 0.1 else { return [] }
         let ppm = display.pointsPerMM(along: edge)
         guard ppm > 0, ppm.isFinite else { return [] }
 
@@ -638,9 +698,17 @@ public enum DisplayAlignmentMath {
 
         let relativeStartMM = (worldStartPt - anchorWorldPt) / ppm
         let relativeEndMM = (worldStartPt + edgeLengthPt - anchorWorldPt) / ppm
-        let firstIndex = Int(ceil((relativeStartMM / minorStepMM) - 1e-9))
-        let lastIndex = Int(floor((relativeEndMM / minorStepMM) + 1e-9))
-        guard firstIndex <= lastIndex else { return [] }
+        let firstFloat = ceil((relativeStartMM / minorStepMM) - 1e-9)
+        let lastFloat = floor((relativeEndMM / minorStepMM) + 1e-9)
+        guard firstFloat.isFinite,
+              lastFloat.isFinite,
+              firstFloat >= Double(Int.min / 2),
+              lastFloat <= Double(Int.max / 2) else {
+            return []
+        }
+        let firstIndex = Int(firstFloat)
+        let lastIndex = Int(lastFloat)
+        guard firstIndex <= lastIndex, (lastIndex - firstIndex) <= 10_000 else { return [] }
 
         var ticks: [(localOffsetPt: CGFloat, isMajor: Bool, isMedium: Bool, worldMM: Int)] = []
         ticks.reserveCapacity(lastIndex - firstIndex + 1)
@@ -699,11 +767,11 @@ public enum DisplayAlignmentMath {
 
         // Preserve relative offsets even if the user changed which display is primary in macOS Settings.
         let mainDisplay = displays.first(where: \.isMain)
-        let shiftX: Int32
-        let shiftY: Int32
+        let shiftX: Int64
+        let shiftY: Int64
         if let mainUUID = mainDisplay?.uuid, let savedMain = profile.origins[mainUUID] {
-            shiftX = -savedMain.x
-            shiftY = -savedMain.y
+            shiftX = -Int64(savedMain.x)
+            shiftY = -Int64(savedMain.y)
         } else {
             shiftX = 0
             shiftY = 0
@@ -715,9 +783,13 @@ public enum DisplayAlignmentMath {
 
         for display in displays {
             guard let saved = profile.origins[display.uuid] else { return nil }
-            let targetX = saved.x + shiftX
-            let targetY = saved.y + shiftY
-            if abs(display.frame.originX - targetX) > tolerance || abs(display.frame.originY - targetY) > tolerance {
+            let rawX = Int64(saved.x) + shiftX
+            let rawY = Int64(saved.y) + shiftY
+            let targetX = Int32(clamping: rawX)
+            let targetY = Int32(clamping: rawY)
+            let diffX = abs(Int64(display.frame.originX) - Int64(targetX))
+            let diffY = abs(Int64(display.frame.originY) - Int64(targetY))
+            if diffX > Int64(tolerance) || diffY > Int64(tolerance) {
                 anyDiffers = true
             }
             var copy = display
@@ -793,21 +865,8 @@ public enum DisplayAlignmentEngine {
     @MainActor
     public static func captureActiveDisplays() -> [AlignedDisplaySnapshot] {
         let frames = DisplayArrangementMath.captureActiveFrames()
-        let spatialEntries = frames.map { frame in
-            DisplaySpatialTagging.DisplayBoundsEntry(
-                displayID: frame.id,
-                isBuiltin: CGHelpers.isBuiltin(frame.id),
-                bounds: CGRect(
-                    x: CGFloat(frame.originX),
-                    y: CGFloat(frame.originY),
-                    width: CGFloat(frame.width),
-                    height: CGFloat(frame.height)
-                )
-            )
-        }
-        let spatialTags = DisplaySpatialTagging.computeTags(for: spatialEntries)
-
-        let snapshots: [AlignedDisplaySnapshot] = frames.compactMap { frame in
+        var calibratableFrames: [(frame: DisplayFrame, isBuiltin: Bool)] = []
+        for frame in frames {
             let isBuiltin = CGHelpers.isBuiltin(frame.id)
             let infoDict = CGHelpers.displayInfoDictionary(for: frame.id)
             let boolFlag: (String) -> Bool = { key in
@@ -820,13 +879,13 @@ public enum DisplayAlignmentEngine {
                 .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
             let flags = DisplayPowerPolicy.classifyDisplayFlags(
                 isBuiltin: isBuiltin,
-                isVirtualDeviceFlag: boolFlag("kCGDisplayIsVirtualDevice")
-                    || VirtualDisplayService.isFoveaVirtualDisplay(frame.id),
+                isVirtualDeviceFlag: boolFlag("kCGDisplayIsVirtualDevice"),
                 isAirPlayFlag: boolFlag("kCGDisplayIsAirPlay"),
                 isDfrFlag: boolFlag("kCGDisplayIsDFR"),
                 hasIODisplayLocation: hasLocation,
                 vendorID: CGHelpers.vendorID(for: frame.id),
-                productID: CGHelpers.productID(for: frame.id)
+                productID: CGHelpers.productID(for: frame.id),
+                isKnownVirtualDisplay: VirtualDisplayService.isFoveaVirtualDisplay(frame.id)
             )
             guard AlignedDisplaySnapshot.isWorkspaceCalibratable(
                 isBuiltin: isBuiltin,
@@ -834,8 +893,28 @@ public enum DisplayAlignmentEngine {
                 isAirPlay: flags.isAirPlay,
                 frame: frame
             ) else {
-                return nil
+                continue
             }
+            calibratableFrames.append((frame: frame, isBuiltin: isBuiltin))
+        }
+
+        // Compute spatial tags strictly across calibratable displays so virtual placeholders never skew labels.
+        let spatialEntries = calibratableFrames.map { entry in
+            DisplaySpatialTagging.DisplayBoundsEntry(
+                displayID: entry.frame.id,
+                isBuiltin: entry.isBuiltin,
+                bounds: CGRect(
+                    x: CGFloat(entry.frame.originX),
+                    y: CGFloat(entry.frame.originY),
+                    width: CGFloat(entry.frame.width),
+                    height: CGFloat(entry.frame.height)
+                )
+            )
+        }
+        let spatialTags = DisplaySpatialTagging.computeTags(for: spatialEntries)
+
+        let snapshots: [AlignedDisplaySnapshot] = calibratableFrames.map { entry in
+            let frame = entry.frame
             let uuid = CGHelpers.stableUUID(for: frame.id)
             let manualInches = AppSettings.shared.manualDiagonalInches(for: uuid)
             return AlignedDisplaySnapshot(

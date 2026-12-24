@@ -76,6 +76,14 @@ public enum DDCServiceMatcher {
         return count
     }
 
+    private static func stripTrailingSlashes(_ path: String) -> String {
+        var result = path
+        while result.count > 1 && result.hasSuffix("/") {
+            result.removeLast()
+        }
+        return result
+    }
+
     /// Decodes a 3-letter EISA PNP manufacturer code (e.g. `"DEL"` -> `0x10AC`).
     public static func decodeEISA(manufacturerCode: String) -> UInt32? {
         let trimmed = manufacturerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -104,17 +112,19 @@ public enum DDCServiceMatcher {
             usedDisplays.insert(displayID)
         }
 
-        // Pass 1: exact or ancestor/descendant IORegistry location match.
+        // Pass 1: exact or ancestor/descendant IORegistry location match on path-segment boundaries.
         for index in services.indices where !usedServices.contains(index) {
             guard let rawSvcLoc = services[index]?.location?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !rawSvcLoc.isEmpty else { continue }
-            let svcLoc = stripIOServicePrefix(rawSvcLoc)
+            let svcLoc = stripTrailingSlashes(stripIOServicePrefix(rawSvcLoc))
             let matches = displays.filter { candidate in
                 guard !usedDisplays.contains(candidate.id),
                       let rawDispLoc = candidate.identity.location?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !rawDispLoc.isEmpty else { return false }
-                let dispLoc = stripIOServicePrefix(rawDispLoc)
-                return svcLoc == dispLoc || svcLoc.hasPrefix(dispLoc) || dispLoc.hasPrefix(svcLoc)
+                let dispLoc = stripTrailingSlashes(stripIOServicePrefix(rawDispLoc))
+                return svcLoc == dispLoc
+                    || svcLoc.hasPrefix(dispLoc + "/")
+                    || dispLoc.hasPrefix(svcLoc + "/")
             }
             if matches.count == 1, let only = matches.first {
                 claim(serviceIndex: index, displayID: only.id)

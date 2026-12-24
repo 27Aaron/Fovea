@@ -199,7 +199,7 @@ public final class DDCService: @unchecked Sendable {
     }
 
     public func isDDCDisabled(for displayID: CGDirectDisplayID) -> Bool {
-        guard let uuid = CGHelpers.uuidString(for: displayID) else { return false }
+        let uuid = CGHelpers.stableUUID(for: displayID)
         return disabledLock.withLock { disabledUUIDs.contains(uuid) }
     }
 
@@ -354,9 +354,12 @@ public final class DDCService: @unchecked Sendable {
         #if arch(arm64)
         var bytes: [UInt8] = []
         var badReplies = 0
+        var consecutiveBadAtOffset = 0
         let maxBadReplies = 200
+        let maxConsecutiveBadAtOffset = 5
 
         while bytes.count < 4096 {
+            guard !Task.isCancelled else { return nil }
             guard !isChannelDeaf(displayID) else {
                 FoveaLog.ddc.notice("capabilities display \(displayID, privacy: .public): channel deaf, aborting")
                 return nil
@@ -375,16 +378,19 @@ public final class DDCService: @unchecked Sendable {
                     continuation.resume(returning: reply)
                 }
             }
+            guard !Task.isCancelled else { return nil }
             switch chunk {
             case .noChannel:
                 return nil
             case .bad:
                 badReplies += 1
-                guard badReplies < maxBadReplies else {
-                    FoveaLog.ddc.notice("capabilities display \(displayID, privacy: .public): gave up after \(badReplies, privacy: .public) bad chunks")
+                consecutiveBadAtOffset += 1
+                guard badReplies < maxBadReplies, consecutiveBadAtOffset < maxConsecutiveBadAtOffset else {
+                    FoveaLog.ddc.notice("capabilities display \(displayID, privacy: .public): gave up after \(badReplies, privacy: .public) bad chunks (streak=\(consecutiveBadAtOffset, privacy: .public))")
                     return nil
                 }
             case .data(let chunkBytes):
+                consecutiveBadAtOffset = 0
                 if chunkBytes.isEmpty {
                     return String(bytes: bytes.filter { $0 != 0 }, encoding: .isoLatin1)
                 }
@@ -498,7 +504,10 @@ public final class DDCService: @unchecked Sendable {
         }
         #if arch(arm64)
         avServiceLock.withLock {
+            avServiceTopology &+= 1
+            avServiceCache.removeAll()
             noChannelSince.removeAll()
+            lastPairingSummary = ""
         }
         #endif
     }
@@ -652,8 +661,34 @@ public final class DDCService: @unchecked Sendable {
         case noChannel
     }
 
+    private static func isPhysicalExternalForDDC(_ displayID: CGDirectDisplayID) -> Bool {
+        guard !CGHelpers.isBuiltin(displayID),
+              !VirtualDisplayService.isFoveaVirtualDisplay(displayID) else {
+            return false
+        }
+        let infoDict = CGHelpers.displayInfoDictionary(for: displayID)
+        let boolFlag: (String) -> Bool = { key in
+            guard let raw = infoDict?[key] else { return false }
+            if let b = raw as? Bool { return b }
+            if let n = raw as? NSNumber { return n.boolValue }
+            return false
+        }
+        let hasLocation = (infoDict?[kIODisplayLocationKey] as? String)?.isEmpty == false
+        let flags = DisplayPowerPolicy.classifyDisplayFlags(
+            isBuiltin: false,
+            isVirtualDeviceFlag: boolFlag("kCGDisplayIsVirtualDevice"),
+            isAirPlayFlag: boolFlag("kCGDisplayIsAirPlay"),
+            isDfrFlag: boolFlag("kCGDisplayIsDFR"),
+            hasIODisplayLocation: hasLocation,
+            vendorID: CGHelpers.vendorID(for: displayID),
+            productID: CGHelpers.productID(for: displayID),
+            isKnownVirtualDisplay: false
+        )
+        return !flags.isVirtual && !flags.isAirPlay
+    }
+
     private func buildAVServiceMapByProximity() -> (map: [CGDirectDisplayID: IOAVService], ordered: [IOAVService]) {
-        let externalIDs = CGHelpers.onlineDisplays().filter { !CGHelpers.isBuiltin($0) }
+        let externalIDs = CGHelpers.onlineDisplays().filter { Self.isPhysicalExternalForDDC($0) }
         guard !externalIDs.isEmpty else { return ([:], []) }
 
         var iterator: io_iterator_t = 0
@@ -824,6 +859,7 @@ public final class DDCService: @unchecked Sendable {
         let (serviceMap, ordered) = buildAVServiceMapByProximity()
         guard !ordered.isEmpty else {
             avServiceLock.withLock {
+                guard topology == avServiceTopology else { return }
                 noChannelSince[displayID] = Date()
             }
             return nil

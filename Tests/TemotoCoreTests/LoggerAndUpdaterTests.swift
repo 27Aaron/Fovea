@@ -52,6 +52,35 @@ final class LoggerAndUpdaterTests: XCTestCase {
         XCTAssertEqual(logger.totalLogSizeBytes(), 0)
     }
 
+    func testCategoryLoggerForwardsStructuredInterpolationsToFileLogger() {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("temoto-cat-logger-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileLogger = TemotoFileLogger(
+            logDirectory: tempDir,
+            fileName: "temoto.log",
+            debugEnabled: false,
+            mirrorToOSLog: false
+        )
+        let ddcLogger = TemotoCategoryLogger(category: .ddc, fileLogger: fileLogger)
+
+        var debugEvaluated = false
+        ddcLogger.debug("debug ignored=\({ debugEvaluated = true; return 1 }(), privacy: .public)")
+        XCTAssertFalse(debugEvaluated, "Debug log interpolation must stay lazy when debug is disabled")
+
+        let displayID: UInt32 = 42
+        let secret = "topsecret"
+        ddcLogger.notice("pairing display \(displayID, privacy: .public) secret=\(secret, privacy: .private)")
+        ddcLogger.error("write failed for display \(displayID, privacy: .public)")
+        fileLogger.flush()
+
+        let lines = fileLogger.readRecentLines(maxLines: 10)
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertTrue(lines[0].contains("[NOTICE] [DDC] pairing display 42 secret=<private>"))
+        XCTAssertTrue(lines[1].contains("[ERROR] [DDC] write failed for display 42"))
+    }
+
     func testSemVerAndGitHubReleaseResolution() throws {
         XCTAssertEqual(SemVer.parse("v1.2.3"), SemVer(major: 1, minor: 2, patch: 3))
         XCTAssertEqual(SemVer.parse("macos-v2.0.1+42"), SemVer(major: 2, minor: 0, patch: 1))

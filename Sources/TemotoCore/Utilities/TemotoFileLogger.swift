@@ -4,8 +4,9 @@ import os.log
 public enum TemotoLogLevel: Int, Comparable, CaseIterable, Sendable {
     case debug = 0
     case info = 1
-    case warning = 2
-    case error = 3
+    case notice = 2
+    case warning = 3
+    case error = 4
 
     public static func < (lhs: TemotoLogLevel, rhs: TemotoLogLevel) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -15,6 +16,7 @@ public enum TemotoLogLevel: Int, Comparable, CaseIterable, Sendable {
         switch self {
         case .debug: return "DEBUG"
         case .info: return "INFO"
+        case .notice: return "NOTICE"
         case .warning: return "WARN"
         case .error: return "ERROR"
         }
@@ -24,6 +26,7 @@ public enum TemotoLogLevel: Int, Comparable, CaseIterable, Sendable {
         switch self {
         case .debug: return .debug
         case .info: return .info
+        case .notice: return .default
         case .warning: return .default
         case .error: return .error
         }
@@ -35,8 +38,11 @@ public enum TemotoLogCategory: String, CaseIterable, Sendable {
     case display = "Display"
     case power = "DisplayPower"
     case ddc = "DDC"
+    case brightness = "Brightness"
+    case volume = "Volume"
     case input = "Input"
     case hidpi = "HiDPI"
+    case virtualDisplay = "VirtualDisplay"
     case mediaKey = "MediaKey"
     case updater = "Updater"
     case ui = "UI"
@@ -199,6 +205,10 @@ public final class TemotoFileLogger: @unchecked Sendable {
 
     public func info(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {
         log(.info, category: category, message())
+    }
+
+    public func notice(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {
+        log(.notice, category: category, message())
     }
 
     public func warning(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {

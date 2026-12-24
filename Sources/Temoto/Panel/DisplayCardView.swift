@@ -53,14 +53,6 @@ final class DisplayCardView: NSView {
         weight: .medium,
         dimension: TemotoGestalt.iconButtonSize
     )
-    private let collapseButton = TemotoIconButton(
-        symbolName: "chevron.right",
-        accessibilityLabel: "展开显示设置",
-        tooltip: "悬停或点击展开",
-        pointSize: 11,
-        weight: .semibold,
-        dimension: TemotoGestalt.iconButtonSize
-    )
     private(set) var isExpanded: Bool = false
     private(set) var isHovered: Bool = false
     private(set) var hasCollapsibleDetails: Bool = false
@@ -233,7 +225,6 @@ final class DisplayCardView: NSView {
             self.isExpanded = targetExpanded
             self.isAnimatingDrawer = animated
             self.cardContainer.setActiveExpanded(targetExpanded, animated: animated)
-            self.updateCollapseButtonVisuals(animated: animated)
 
             if animated {
                 self.detailsHeightConstraint.animator().constant = targetHeight
@@ -267,7 +258,6 @@ final class DisplayCardView: NSView {
         detailsHeightConstraint.constant = targetHeight
         detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
         cardContainer.setActiveExpanded(targetExpanded, animated: false)
-        updateCollapseButtonVisuals(animated: false)
         resetInteractionStates()
     }
 
@@ -280,7 +270,6 @@ final class DisplayCardView: NSView {
     func resetInteractionStates() {
         powerButton.resetInteractionState()
         cardSettingsButton.resetInteractionState()
-        collapseButton.resetInteractionState()
     }
 
     override func updateTrackingAreas() {
@@ -426,11 +415,7 @@ final class DisplayCardView: NSView {
         cardSettingsButton.target = self
         cardSettingsButton.action = #selector(handleOpenCardSettings)
 
-        collapseButton.onClick = { [weak self] in
-            self?.toggleCollapsed()
-        }
-
-        let trailingActions = NSStackView(views: [powerButton, cardSettingsButton, collapseButton])
+        let trailingActions = NSStackView(views: [powerButton, cardSettingsButton])
         trailingActions.orientation = .horizontal
         trailingActions.alignment = .centerY
         trailingActions.spacing = TemotoGestalt.atomicGap
@@ -746,7 +731,7 @@ final class DisplayCardView: NSView {
             if mode.isHiDPI && !info.isVirtualHiDPIMirrorActive {
                 parts.append("HiDPI")
             }
-            subtitleLabel.stringValue = parts.joined(separator: " · ")
+            subtitleLabel.stringValue = parts.joined(separator: "\u{2009}·\u{2009}")
         } else if info.nativeWidth > 0 && info.nativeHeight > 0 {
             subtitleLabel.stringValue = "\(info.nativeWidth)×\(info.nativeHeight)"
         } else {
@@ -827,7 +812,6 @@ final class DisplayCardView: NSView {
             right: 0
         )
         detailsClipView.isHidden = !hasCollapsibleDetails
-        collapseButton.isHidden = !hasCollapsibleDetails
 
         if !hasCollapsibleDetails {
             drawerAnimationToken &+= 1
@@ -839,23 +823,10 @@ final class DisplayCardView: NSView {
         }
 
         if !isAnimatingDrawer {
-            updateCollapseButtonVisuals(animated: false)
             let heightChanged = reconcileSettledDrawerHeight(notifyParent: false)
             if heightChanged || visibilitySignature() != oldVisibilitySignature {
                 onLayoutHeightMayHaveChanged?()
             }
-        }
-    }
-
-    private func updateCollapseButtonVisuals(animated: Bool) {
-        collapseButton.setIconRotation(expanded: isExpanded, animated: animated)
-        collapseButton.customIconTint = nil
-        if isExpanded {
-            collapseButton.setAccessibilityLabel("当前已展开")
-            collapseButton.toolTip = "当前已展开"
-        } else {
-            collapseButton.setAccessibilityLabel("展开显示设置")
-            collapseButton.toolTip = "悬停或点击展开"
         }
     }
 

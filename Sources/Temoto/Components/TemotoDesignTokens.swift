@@ -17,7 +17,7 @@ enum TemotoGestalt {
     static let cardGap: CGFloat = TemotoSpace.x3
     static let sectionGap: CGFloat = TemotoSpace.x4
 
-    static let panelWidth: CGFloat = 388
+    static let panelWidth: CGFloat = 356
     static let panelPadding: CGFloat = TemotoSpace.x3
     static let panelRadius: CGFloat = TemotoSpace.x4
     static let cardPadding: CGFloat = TemotoSpace.x3
@@ -34,7 +34,7 @@ enum TemotoGestalt {
     static let controlHeight: CGFloat = 28
     static let actionButtonHeight: CGFloat = 32
     static let iconButtonSize: CGFloat = 28
-    static let formLabelWidth: CGFloat = 44
+    static let formLabelWidth: CGFloat = 40
     static let trailingBadgeWidth: CGFloat = 40
 }
 

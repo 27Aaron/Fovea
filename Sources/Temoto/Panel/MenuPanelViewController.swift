@@ -27,7 +27,7 @@ final class MenuPanelViewController: NSViewController {
         tooltip: "在每块屏幕中央短暂显示编号与参数",
         pointSize: 12.5,
         weight: .medium,
-        dimension: TemotoGestalt.iconButtonSize
+        dimension: 26
     )
     private let alignButton = TemotoIconButton(
         symbolName: "align.vertical.center",
@@ -35,7 +35,7 @@ final class MenuPanelViewController: NSViewController {
         tooltip: "屏幕对齐校准",
         pointSize: 12.5,
         weight: .medium,
-        dimension: TemotoGestalt.iconButtonSize
+        dimension: 26
     )
     private let refreshButton = TemotoIconButton(
         symbolName: "arrow.clockwise",
@@ -43,7 +43,7 @@ final class MenuPanelViewController: NSViewController {
         tooltip: "重新扫描显示器与状态",
         pointSize: 12.5,
         weight: .medium,
-        dimension: TemotoGestalt.iconButtonSize
+        dimension: 26
     )
     private let settingsButton = TemotoIconButton(
         symbolName: "gearshape",
@@ -51,7 +51,7 @@ final class MenuPanelViewController: NSViewController {
         tooltip: "偏好设置…",
         pointSize: 12.5,
         weight: .medium,
-        dimension: TemotoGestalt.iconButtonSize
+        dimension: 26
     )
     private let quitButton = TemotoIconButton(
         symbolName: "power",
@@ -59,7 +59,7 @@ final class MenuPanelViewController: NSViewController {
         tooltip: "退出 Temoto",
         pointSize: 12.5,
         weight: .medium,
-        dimension: TemotoGestalt.iconButtonSize
+        dimension: 26
     )
 
     private let scrollView = TemotoOverlayScrollView()
@@ -396,14 +396,14 @@ final class MenuPanelViewController: NSViewController {
         let leftStack = NSStackView(views: [brandIcon, titleLabel, countBadge])
         leftStack.orientation = .horizontal
         leftStack.alignment = .centerY
-        leftStack.spacing = TemotoGestalt.siblingGap
+        leftStack.spacing = TemotoSpace.x1 + 2
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
         let rightStack = NSStackView(views: [identifyButton, alignButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.distribution = .gravityAreas
-        rightStack.spacing = TemotoGestalt.atomicGap
+        rightStack.spacing = 2
         rightStack.translatesAutoresizingMaskIntoConstraints = false
 
         let topDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
@@ -418,12 +418,12 @@ final class MenuPanelViewController: NSViewController {
             headerView.topAnchor.constraint(equalTo: visualEffectView.topAnchor),
             headerView.heightAnchor.constraint(equalToConstant: headerHeight),
 
-            leftStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: TemotoSpace.x4),
+            leftStack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: TemotoGestalt.panelPadding + 2),
             leftStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
 
             rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -TemotoGestalt.panelPadding),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            rightStack.heightAnchor.constraint(equalToConstant: TemotoGestalt.iconButtonSize),
+            rightStack.heightAnchor.constraint(equalToConstant: 26),
 
             topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: TemotoGestalt.panelPadding),
             topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -TemotoGestalt.panelPadding),

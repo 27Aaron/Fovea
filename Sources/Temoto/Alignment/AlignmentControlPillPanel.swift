@@ -59,7 +59,7 @@ final class AlignmentControlPillPanel: NSPanel {
     )
     private let restoreSavedButton = TemotoActionPillButton(title: "恢复已存", symbolName: "bookmark.fill")
     private let resetButton = TemotoActionPillButton(title: "还原", symbolName: "gobackward")
-    private let doneButton = TemotoActionPillButton(title: "完成", symbolName: "checkmark")
+    private let doneButton = TemotoActionPillButton(title: "完成", symbolName: "checkmark", style: .primary)
 
     private var seamIDs: [String] = []
     private var seamMenuItems: [(id: String, title: String, isActive: Bool)] = []
@@ -184,6 +184,13 @@ final class AlignmentControlPillPanel: NSPanel {
         restoreSavedButton.isHidden = !canRestoreSaved
         restoreSavedButton.isEnabled = canRestoreSaved
         resetButton.isEnabled = canReset
+        resetButton.configure(
+            title: "还原",
+            symbolName: "gobackward",
+            active: canReset,
+            accent: .systemOrange
+        )
+        resetButton.toolTip = canReset ? "还原到本次校准前的初始排列" : "当前已是进入校准时的初始排列"
 
         if overlaysHidden {
             hintLabel.stringValue = "辅助层已暂时隐藏  ·  再按空格键恢复显示"

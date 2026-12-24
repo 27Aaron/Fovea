@@ -846,7 +846,13 @@ final class TemotoIconButton: NSControl {
 
     override var isEnabled: Bool {
         didSet {
-            alphaValue = isEnabled ? 1.0 : 0.45
+            alphaValue = isEnabled ? 1.0 : 0.42
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            } else {
+                reconcileHoverWithPointer()
+            }
             updateAppearance()
         }
     }
@@ -858,21 +864,21 @@ final class TemotoIconButton: NSControl {
                 if self.isActiveState {
                     self.iconView.contentTintColor = .white
                     self.layer?.backgroundColor = NSColor.controlAccentColor
-                        .withAlphaComponent(self.isPressed ? 0.85 : (self.isHovered ? 0.95 : 0.88))
+                        .withAlphaComponent(self.isPressed ? 0.85 : (self.isHovered ? 0.98 : 0.88))
                         .cgColor
                 } else {
                     if let customIconTint {
                         self.iconView.contentTintColor = customIconTint
                     } else if isDark {
-                        self.iconView.contentTintColor = NSColor.white.withAlphaComponent(self.isHovered ? 0.94 : 0.70)
+                        self.iconView.contentTintColor = NSColor.white.withAlphaComponent(self.isHovered ? 0.98 : 0.72)
                     } else {
                         self.iconView.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor
                     }
                     let baseColor: NSColor = isDark ? .white : .black
                     if self.isPressed {
-                        self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.20 : 0.14).cgColor
+                        self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.24 : 0.16).cgColor
                     } else if self.isHovered {
-                        self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.12 : 0.08).cgColor
+                        self.layer?.backgroundColor = baseColor.withAlphaComponent(isDark ? 0.16 : 0.095).cgColor
                     } else {
                         self.layer?.backgroundColor = NSColor.clear.cgColor
                     }
@@ -887,6 +893,7 @@ final class TemotoActionPillButton: NSControl {
     enum Style {
         case bordered
         case inline
+        case primary
     }
 
     private let iconView = NSImageView()
@@ -924,7 +931,13 @@ final class TemotoActionPillButton: NSControl {
 
     override var isEnabled: Bool {
         didSet {
-            alphaValue = isEnabled ? 1.0 : 0.48
+            alphaValue = isEnabled ? 1.0 : 0.42
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            } else {
+                reconcileHoverWithPointer()
+            }
             updateAppearance()
         }
     }
@@ -1110,62 +1123,88 @@ final class TemotoActionPillButton: NSControl {
             let base: NSColor = isDark ? .white : .black
             temotoWithoutImplicitLayerActions {
                 switch self.style {
+                case .primary:
+                    let resolvedAccent = self.accentColor.usingColorSpace(.sRGB) ?? self.accentColor
+                    let fillColor: NSColor
+                    if self.isPressed {
+                        fillColor = resolvedAccent.blended(withFraction: 0.18, of: .black) ?? resolvedAccent
+                    } else if self.isHovered {
+                        fillColor = resolvedAccent.blended(withFraction: 0.18, of: .white) ?? resolvedAccent
+                    } else {
+                        fillColor = resolvedAccent
+                    }
+                    self.layer?.backgroundColor = fillColor.withAlphaComponent(isDark ? 0.94 : 0.96).cgColor
+                    self.layer?.borderColor = NSColor.white.withAlphaComponent(
+                        self.isPressed ? 0.18 : (self.isHovered ? 0.48 : 0.24)
+                    ).cgColor
+                    self.layer?.shadowColor = resolvedAccent.withAlphaComponent(0.60).cgColor
+                    self.layer?.shadowOffset = CGSize(width: 0, height: -1)
+                    self.layer?.shadowRadius = self.isHovered ? 8 : 4
+                    self.layer?.shadowOpacity = self.isPressed ? 0.15 : (self.isHovered ? 0.50 : 0.22)
+                    self.titleLabel.textColor = .white
+                    self.iconView.contentTintColor = .white
                 case .bordered:
                     if self.isActive {
-                        let bgAlpha: CGFloat = self.isPressed ? 0.32 : (self.isHovered ? 0.26 : (isDark ? 0.22 : 0.15))
+                        let bgAlpha: CGFloat = self.isPressed
+                            ? (isDark ? 0.38 : 0.26)
+                            : (self.isHovered ? (isDark ? 0.30 : 0.21) : (isDark ? 0.20 : 0.14))
                         self.layer?.backgroundColor = self.accentColor.withAlphaComponent(bgAlpha).cgColor
-                        self.layer?.borderColor = self.accentColor.withAlphaComponent(isDark ? 0.42 : 0.34).cgColor
+                        self.layer?.borderColor = self.accentColor.withAlphaComponent(
+                            self.isHovered || self.isPressed ? (isDark ? 0.68 : 0.55) : (isDark ? 0.42 : 0.34)
+                        ).cgColor
                         let fg: NSColor = isDark
-                            ? (self.accentColor.blended(withFraction: 0.30, of: .white) ?? self.accentColor)
+                            ? (self.accentColor.blended(withFraction: self.isHovered ? 0.45 : 0.30, of: .white) ?? self.accentColor)
                             : self.accentColor
                         self.titleLabel.textColor = fg
                         self.iconView.contentTintColor = fg
                     } else {
                         let bgAlpha: CGFloat
                         if self.isPressed {
-                            bgAlpha = isDark ? 0.16 : 0.11
+                            bgAlpha = isDark ? 0.24 : 0.15
                         } else if self.isHovered {
-                            bgAlpha = isDark ? 0.12 : 0.075
+                            bgAlpha = isDark ? 0.18 : 0.10
                         } else {
-                            bgAlpha = isDark ? 0.07 : 0.045
+                            bgAlpha = isDark ? 0.08 : 0.045
                         }
                         self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
                         self.layer?.borderColor = base.withAlphaComponent(
-                            self.isHovered || self.isPressed
-                                ? (isDark ? 0.16 : 0.12)
-                                : (isDark ? 0.09 : 0.075)
+                            self.isPressed
+                                ? (isDark ? 0.36 : 0.24)
+                                : (self.isHovered ? (isDark ? 0.28 : 0.18) : (isDark ? 0.11 : 0.08))
                         ).cgColor
                         self.titleLabel.textColor = .labelColor
-                        self.iconView.contentTintColor = TemotoColor.subtleIcon
+                        self.iconView.contentTintColor = (self.isHovered || self.isPressed)
+                            ? .labelColor
+                            : TemotoColor.subtleIcon
                     }
                 case .inline:
                     self.layer?.borderColor = nil
                     if self.isActive {
                         let bgAlpha: CGFloat
                         if self.isPressed {
-                            bgAlpha = isDark ? 0.30 : 0.20
+                            bgAlpha = isDark ? 0.34 : 0.23
                         } else if self.isHovered {
-                            bgAlpha = isDark ? 0.24 : 0.16
+                            bgAlpha = isDark ? 0.26 : 0.18
                         } else {
                             bgAlpha = isDark ? 0.16 : 0.11
                         }
                         self.layer?.backgroundColor = self.accentColor.withAlphaComponent(bgAlpha).cgColor
                         let fg: NSColor = isDark
-                            ? (self.accentColor.blended(withFraction: 0.34, of: .white) ?? self.accentColor)
+                            ? (self.accentColor.blended(withFraction: self.isHovered ? 0.45 : 0.34, of: .white) ?? self.accentColor)
                             : self.accentColor
                         self.titleLabel.textColor = fg
                         self.iconView.contentTintColor = fg
                     } else {
                         if self.isPressed {
-                            self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.15 : 0.105).cgColor
+                            self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.21 : 0.13).cgColor
                         } else if self.isHovered {
-                            self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.095 : 0.065).cgColor
+                            self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.14 : 0.08).cgColor
                         } else {
                             self.layer?.backgroundColor = NSColor.clear.cgColor
                         }
                         self.titleLabel.textColor = (self.isHovered || self.isPressed)
                             ? .labelColor
-                            : base.withAlphaComponent(isDark ? 0.86 : 0.78)
+                            : base.withAlphaComponent(isDark ? 0.88 : 0.78)
                         self.iconView.contentTintColor = (self.isHovered || self.isPressed)
                             ? .labelColor
                             : TemotoColor.subtleIcon
@@ -1198,7 +1237,13 @@ final class TemotoPopUpButton: NSControl {
 
     override var isEnabled: Bool {
         didSet {
-            alphaValue = isEnabled ? 1.0 : 0.48
+            alphaValue = isEnabled ? 1.0 : 0.42
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            } else {
+                reconcileHoverWithPointer()
+            }
             updateAppearance()
         }
     }

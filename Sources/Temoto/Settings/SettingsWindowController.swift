@@ -21,6 +21,7 @@ struct SettingsActions {
     var onMediaKeySettingsChanged: () -> Void
     var onInputHotkeysChanged: () -> Void
     var onCustomInputPortsChanged: (DisplayInfo) -> Void
+    var onIdentifyScreensRequested: () -> Void
     var onDisplayAdvancedSettingChanged: (DisplayInfo, DisplayAdvancedSettingChange) -> Void
     var buildDiagnosticsReport: () -> String
 }
@@ -801,6 +802,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         cardScroll.documentView = cardHost
         root.addSubview(cardScroll)
 
+        let identifyButton = TemotoActionPillButton(
+            title: "识别屏幕",
+            symbolName: "number.square",
+            height: Self.buttonHeight
+        )
+        identifyButton.onClick = { [weak self] in
+            self?.actions.onIdentifyScreensRequested()
+        }
+
         let copyButton = TemotoActionPillButton(
             title: "复制诊断信息",
             symbolName: "doc.on.doc",
@@ -811,10 +821,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
         copyDiagnosticsButton = copyButton
 
+        let footerActions = NSStackView(views: [identifyButton, copyButton])
+        footerActions.orientation = .horizontal
+        footerActions.alignment = .centerY
+        footerActions.spacing = TemotoGestalt.siblingGap
+
         let footer = makeUnifiedFooterBar(
             leadingIcon: nil,
-            leadingText: "包含显示器型号、DDC 状态、分辨率与权限信息，不含个人隐私",
-            trailingControl: copyButton
+            leadingText: "包含显示器型号、DDC 状态与权限信息",
+            trailingControl: footerActions
         )
         root.addSubview(footer)
 

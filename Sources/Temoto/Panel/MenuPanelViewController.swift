@@ -7,6 +7,7 @@ final class MenuPanelViewController: NSViewController {
     private let cardActions: DisplayCardActions
     private let settings: AppSettings
 
+    var onIdentifyRequested: (() -> Void)?
     var onAlignRequested: (() -> Void)?
     var onRefreshRequested: (() -> Void)?
     var onSettingsRequested: (() -> Void)?
@@ -20,6 +21,14 @@ final class MenuPanelViewController: NSViewController {
 
     private let headerView = NSView()
     private let countBadge = TemotoBadgeView(text: "0 台", style: .neutral)
+    private let identifyButton = TemotoIconButton(
+        symbolName: "number.square",
+        accessibilityLabel: "识别所有屏幕",
+        tooltip: "在每块屏幕中央短暂显示编号与参数",
+        pointSize: 12.5,
+        weight: .medium,
+        dimension: TemotoGestalt.iconButtonSize
+    )
     private let alignButton = TemotoIconButton(
         symbolName: "align.vertical.center",
         accessibilityLabel: "屏幕对齐校准",
@@ -164,6 +173,7 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func resetInteractiveStates() {
+        identifyButton.resetInteractionState()
         alignButton.resetInteractionState()
         refreshButton.resetInteractionState()
         settingsButton.resetInteractionState()
@@ -368,6 +378,9 @@ final class MenuPanelViewController: NSViewController {
         titleLabel.textColor = .labelColor
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        identifyButton.target = self
+        identifyButton.action = #selector(handleIdentify)
+
         alignButton.target = self
         alignButton.action = #selector(handleAlign)
 
@@ -386,7 +399,7 @@ final class MenuPanelViewController: NSViewController {
         leftStack.spacing = TemotoGestalt.siblingGap
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let rightStack = NSStackView(views: [alignButton, refreshButton, settingsButton, quitButton])
+        let rightStack = NSStackView(views: [identifyButton, alignButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.distribution = .gravityAreas
@@ -924,6 +937,10 @@ final class MenuPanelViewController: NSViewController {
             disabledDisplaysStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: disabledDisplaysStack.widthAnchor).isActive = true
         }
+    }
+
+    @objc private func handleIdentify() {
+        onIdentifyRequested?()
     }
 
     @objc private func handleAlign() {

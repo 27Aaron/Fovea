@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TemotoLog.ui.notice("Temoto terminating — restoring gamma & tearing down virtual displays")
 
         ScreenAlignmentController.shared.cancelIfActive()
+        DisplayIdentifierOverlayController.shared.tearDown()
         MediaKeyService.shared.stop()
         GlobalHotkeyService.shared.stop()
         DisplayManager.shared.prepareForTermination()
@@ -138,6 +139,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let identifyItem = NSMenuItem(
+            title: "识别所有屏幕",
+            action: #selector(handleIdentifyScreens),
+            keyEquivalent: ""
+        )
+        identifyItem.target = self
+        menu.addItem(identifyItem)
+
         let alignItem = NSMenuItem(
             title: "屏幕对齐校准…",
             action: #selector(handleStartScreenAlignment),
@@ -238,6 +247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         let vc = MenuPanelViewController(cardActions: cardActions, settings: .shared)
+        vc.onIdentifyRequested = { [weak self] in
+            self?.handleIdentifyScreens()
+        }
         vc.onAlignRequested = { [weak self] in
             self?.menuPanel?.dismiss(animated: true)
             self?.handleStartScreenAlignment()
@@ -566,6 +578,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onCustomInputPortsChanged: { display in
                     InputSourceService.shared.rebuildSelectableInputs(for: display)
                 },
+                onIdentifyScreensRequested: { [weak self] in
+                    self?.handleIdentifyScreens()
+                },
                 onDisplayAdvancedSettingChanged: { display, change in
                     switch change {
                     case .forceVolume(let forced):
@@ -665,6 +680,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         openMenuPanel(panel: panel, vc: vc, button: button)
+    }
+
+    @objc private func handleIdentifyScreens() {
+        DisplayIdentifierOverlayController.shared.showAllScreens(displays: DisplayManager.shared.displays)
     }
 
     @objc private func handleStartScreenAlignment() {

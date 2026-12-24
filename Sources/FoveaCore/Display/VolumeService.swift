@@ -261,7 +261,12 @@ public final class VolumeService {
 
         DDCService.shared.readAsync(displayID: displayID, command: DDCService.volumeVCP) { [weak self] reply in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self,
+                      !display.isVirtual,
+                      !display.ddcDisabledByUser,
+                      !display.volumeDisabled else {
+                    return
+                }
                 guard let reply else {
                     if isCapable {
                         self.unansweredProbes.insert(displayID)
@@ -301,6 +306,9 @@ public final class VolumeService {
         DDCService.shared.readAsync(displayID: displayID, command: DDCService.muteVCP) { [weak self] reply in
             Task { @MainActor [weak self] in
                 guard let self,
+                      !display.isVirtual,
+                      !display.ddcDisabledByUser,
+                      !display.volumeDisabled,
                       let reply,
                       let muted = VolumeMath.parseMuteVCPReply(reply.current) else {
                     return
@@ -359,6 +367,8 @@ public final class VolumeService {
             return
         }
 
+        guard !display.isVirtual, !display.ddcDisabledByUser, !display.volumeDisabled else { return }
+
         let displayID = display.displayID
         let uuid = display.displayUUID
         let supportsMuteVCP = muteVCPSupportedByDisplay[displayID] == true
@@ -399,20 +409,25 @@ public final class VolumeService {
     }
 
     private func applyVolumeFallbackMute(targetMuted: Bool, for display: DisplayInfo) {
+        guard !display.isVirtual, !display.ddcDisabledByUser, !display.volumeDisabled else { return }
         let uuid = display.displayUUID
-        let fallback = VolumeMath.toggleMuteState(
-            currentVolume: display.volume,
-            isMuted: !targetMuted,
-            savedPreMuteVolume: AppSettings.shared.preMuteVolume(for: uuid)
-        )
-        if let saved = fallback.preMuteVolume {
-            AppSettings.shared.setPreMuteVolume(saved, for: uuid)
+        let targetVolume: Int
+        if targetMuted {
+            let current = min(100, max(0, display.volume))
+            if current > 0 {
+                AppSettings.shared.setPreMuteVolume(current, for: uuid)
+            }
+            targetVolume = 0
+        } else {
+            let saved = AppSettings.shared.preMuteVolume(for: uuid)
+            let restored = (saved ?? 0) > 0 ? saved! : 25
+            targetVolume = min(100, max(1, restored))
         }
         display.performBatchUpdate { d in
-            d.volume = fallback.volume
-            d.isMuted = fallback.isMuted
+            d.volume = targetVolume
+            d.isMuted = targetMuted
         }
-        pendingPercent[display.displayID] = fallback.volume
+        pendingPercent[display.displayID] = targetVolume
         pumpDDCVolume(for: display.displayID)
     }
 
@@ -706,7 +721,7 @@ public final class VolumeService {
             return cached
         }
         let resolved = lookupDisplayUUID(owningAudioDeviceUID: uid, among: candidates)
-        audioOutputTieCache[key] = resolved
+        audioOutputTieCache.updateValue(resolved, forKey: key)
         return resolved
     }
 

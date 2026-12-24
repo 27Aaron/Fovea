@@ -90,17 +90,19 @@ public final class InputSourceService {
             defer { self?.refreshTasks[uuid] = nil }
             let transportCategory = CGHelpers.downstreamTransportCategory(for: displayID)
             let edid = await DDCService.shared.readEDID(displayID: displayID)
+            guard let self, !Task.isCancelled, self.isAvailable(for: display) else { return }
             let hdmiPortIndex = edid.flatMap { DDCInputSource.parseEDIDHDMIPortIndex(from: $0) }
             if let reply = await DDCService.shared.read(
                 displayID: displayID,
                 command: DDCService.inputSourceVCP,
                 bypassCache: true
             ) {
+                guard !Task.isCancelled, self.isAvailable(for: display) else { return }
                 let code = DDCInputSource.currentCode(fromReply: reply.current)
-                self?.lastReadRawCodes[uuid] = code
+                self.lastReadRawCodes[uuid] = code
                 AppSettings.shared.setSavedDDCInputSource(code, for: uuid)
 
-                let updatedList = self?.selectableInputs(for: display) ?? display.supportedInputSources
+                let updatedList = self.selectableInputs(for: display)
                 let source = DDCInputSource.resolveCurrentInput(
                     rawCode: code,
                     selectableInputs: updatedList,
@@ -121,9 +123,11 @@ public final class InputSourceService {
                 FoveaLog.input.debug(
                     "\(display.name, privacy: .public): current input source \(source.name, privacy: .public) (0x\(String(format: "%02X", code), privacy: .public))"
                 )
-            } else if display.currentInputSource == nil,
+            } else if !Task.isCancelled,
+                      self.isAvailable(for: display),
+                      display.currentInputSource == nil,
                       let savedCode = AppSettings.shared.savedDDCInputSource(for: uuid) {
-                let list = self?.selectableInputs(for: display) ?? display.supportedInputSources
+                let list = self.selectableInputs(for: display)
                 let fallback = DDCInputSource.resolveCurrentInput(
                     rawCode: savedCode,
                     selectableInputs: list,
@@ -263,6 +267,7 @@ public final class InputSourceService {
                 let observedCode = reply.map { DDCInputSource.currentCode(fromReply: $0.current) }
                 let transportCategory = CGHelpers.downstreamTransportCategory(for: displayID)
                 let edid = await DDCService.shared.readEDID(displayID: displayID)
+                guard !Task.isCancelled else { return }
                 let hdmiPortIndex = edid.flatMap { DDCInputSource.parseEDIDHDMIPortIndex(from: $0) }
                 let selectable = self.selectableInputs(for: display)
                 let outcome = DDCInputSource.evaluateSwitchVerification(

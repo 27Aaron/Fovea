@@ -1,0 +1,19 @@
+name: 功能建议 / Feature Request
+description: 提出新功能想法或交互体验改进建议
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / 痛点
+      description: 描述你想解决什么多屏或显示器控制问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 你希望 Temoto 如何支持或交互
+    validations:
+      required: true

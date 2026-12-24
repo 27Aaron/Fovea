@@ -1,0 +1,46 @@
+name: 问题反馈 / Bug Report
+description: 反馈显示控制、DDC/CI、HiDPI、色彩模式或屏幕对齐中的异常问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请尽量通过 **偏好设置 → 显示器高级 → 复制诊断 / 导出日志** 附带诊断信息，能极大加快排查。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述遇到的异常现象与预期行为
+      placeholder: 例如：外接显示器休眠唤醒后 DDC 亮度无法调节，或色彩模式未自动恢复
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 连接显示器并通过 ...
+        2. 打开菜单栏面板点击 ...
+        3. 观察到 ...
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 系统与硬件环境
+      description: macOS 版本、芯片型号、显示器型号及连接方式（USB-C / DP / HDMI / 扩展坞）
+      placeholder: 例如：macOS 15.3 / M2 Pro / LG 27GP950 via USB-C to DP
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息 / 日志
+      description: 点击「偏好设置 → 显示器高级 → 复制诊断」粘贴到下方，或直接拖入导出的 .log 文件（不含个人隐私）
+      render: text
+    validations:
+      required: false

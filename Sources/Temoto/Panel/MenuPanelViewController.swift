@@ -397,7 +397,7 @@ final class MenuPanelViewController: NSViewController {
         let leftStack = NSStackView(views: [brandIcon, titleLabel, countBadge])
         leftStack.orientation = .horizontal
         leftStack.alignment = .centerY
-        leftStack.spacing = TemotoSpace.x1 + 2
+        leftStack.spacing = 5
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
         let rightStack = NSStackView(views: [identifyButton, alignButton, refreshButton, settingsButton, quitButton])

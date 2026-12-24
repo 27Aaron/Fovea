@@ -17,7 +17,7 @@ enum TemotoGestalt {
     static let cardGap: CGFloat = TemotoSpace.x2
     static let sectionGap: CGFloat = TemotoSpace.x4
 
-    static let panelWidth: CGFloat = 336
+    static let panelWidth: CGFloat = 304
     static let panelPadding: CGFloat = 10
     static let panelRadius: CGFloat = TemotoSpace.x4
     static let cardPadding: CGFloat = 10
@@ -34,7 +34,7 @@ enum TemotoGestalt {
     static let controlHeight: CGFloat = 28
     static let actionButtonHeight: CGFloat = 30
     static let iconButtonSize: CGFloat = 26
-    static let formLabelWidth: CGFloat = 38
+    static let formLabelWidth: CGFloat = 36
     static let trailingBadgeWidth: CGFloat = 38
 }
 
@@ -45,7 +45,7 @@ enum TemotoTypography {
     static let formLabel = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     static let control = NSFont.systemFont(ofSize: 12, weight: .medium)
     static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-    static let actionButton = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let actionButton = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     static let sliderValue = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
     static let badge = NSFont.systemFont(ofSize: 10, weight: .semibold)
     static let badgeCompact = NSFont.systemFont(ofSize: 9.5, weight: .semibold)

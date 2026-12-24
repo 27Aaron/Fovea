@@ -71,16 +71,19 @@ final class DisplayCardView: NSView {
     private let detailsClipView = FlippedStackContainerView()
     private var detailsHeightConstraint: NSLayoutConstraint!
     private let detailsContentView = NSStackView()
-    private let configDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
     private let configGroup = NSStackView()
+    private let settingsGroupCard = TemotoInsetGroupView()
+    private let settingsGroupStack = NSStackView()
 
-    private let inputRowStack = NSStackView()
-    private let inputPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: true)
+    private let inputRowView = NSView()
+    private let inputPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: false, style: .inline)
     private var displayedInputSources: [DDCInputSource] = []
 
-    private let resolutionRowStack = NSStackView()
-    private let resolutionPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: true)
-    private let refreshPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: false)
+    private let inputResolutionDivider = NSView()
+    private let resolutionRowView = NSView()
+    private let resolutionPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
+    private let refreshDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
+    private let refreshPopUp = TemotoPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
 
     private struct ResolutionGroup {
         let width: Int
@@ -546,8 +549,8 @@ final class DisplayCardView: NSView {
 
         detailsContentView.orientation = .vertical
         detailsContentView.alignment = .leading
-        detailsContentView.spacing = TemotoGestalt.groupGap
-        detailsContentView.edgeInsets = NSEdgeInsets(top: TemotoGestalt.siblingGap, left: 0, bottom: 0, right: 0)
+        detailsContentView.spacing = TemotoSpace.x2
+        detailsContentView.edgeInsets = NSEdgeInsets(top: TemotoGestalt.groupGap, left: 0, bottom: 0, right: 0)
         detailsContentView.translatesAutoresizingMaskIntoConstraints = false
         detailsContentView.isHidden = true
         detailsClipView.addSubview(detailsContentView)
@@ -567,46 +570,96 @@ final class DisplayCardView: NSView {
     }
 
     private func buildConfigGroup(in container: NSStackView) {
-        container.addArrangedSubview(configDivider)
-        configDivider.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
-        container.setCustomSpacing(TemotoGestalt.siblingGap, after: configDivider)
-
         configGroup.orientation = .vertical
         configGroup.alignment = .leading
-        configGroup.spacing = TemotoGestalt.siblingGap
+        configGroup.spacing = TemotoSpace.x2
         configGroup.translatesAutoresizingMaskIntoConstraints = false
 
-        let inputLabel = makeRowCaption("信号源")
+        settingsGroupStack.orientation = .vertical
+        settingsGroupStack.alignment = .leading
+        settingsGroupStack.spacing = 0
+        settingsGroupStack.detachesHiddenViews = true
+        settingsGroupStack.translatesAutoresizingMaskIntoConstraints = false
+        settingsGroupCard.addSubview(settingsGroupStack)
+        NSLayoutConstraint.activate([
+            settingsGroupStack.leadingAnchor.constraint(equalTo: settingsGroupCard.leadingAnchor),
+            settingsGroupStack.trailingAnchor.constraint(equalTo: settingsGroupCard.trailingAnchor),
+            settingsGroupStack.topAnchor.constraint(equalTo: settingsGroupCard.topAnchor),
+            settingsGroupStack.bottomAnchor.constraint(equalTo: settingsGroupCard.bottomAnchor)
+        ])
+
+        let inputIcon = makeSettingRowIcon("cable.connector.horizontal", pointSize: 11.5)
+        let inputLabel = makeSettingRowTitle("信号源")
         inputPopUp.onSelectTag = { [weak self] idx in
             self?.handleInputSourcePicked(tag: idx)
         }
+        inputPopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        inputRowStack.orientation = .horizontal
-        inputRowStack.alignment = .centerY
-        inputRowStack.distribution = .fill
-        inputRowStack.spacing = TemotoGestalt.siblingGap
-        inputRowStack.translatesAutoresizingMaskIntoConstraints = false
-        inputRowStack.addArrangedSubview(inputLabel)
-        inputRowStack.addArrangedSubview(inputPopUp)
+        inputRowView.translatesAutoresizingMaskIntoConstraints = false
+        inputRowView.addSubview(inputIcon)
+        inputRowView.addSubview(inputLabel)
+        inputRowView.addSubview(inputPopUp)
+        NSLayoutConstraint.activate([
+            inputRowView.heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            inputIcon.leadingAnchor.constraint(equalTo: inputRowView.leadingAnchor, constant: TemotoSpace.x2),
+            inputIcon.centerYAnchor.constraint(equalTo: inputRowView.centerYAnchor),
+            inputLabel.leadingAnchor.constraint(equalTo: inputIcon.trailingAnchor, constant: TemotoGestalt.siblingGap),
+            inputLabel.centerYAnchor.constraint(equalTo: inputRowView.centerYAnchor),
+            inputPopUp.leadingAnchor.constraint(greaterThanOrEqualTo: inputLabel.trailingAnchor, constant: TemotoGestalt.siblingGap),
+            inputPopUp.trailingAnchor.constraint(equalTo: inputRowView.trailingAnchor, constant: -TemotoSpace.x1),
+            inputPopUp.centerYAnchor.constraint(equalTo: inputRowView.centerYAnchor)
+        ])
 
-        let resLabel = makeRowCaption("分辨率")
+        inputResolutionDivider.translatesAutoresizingMaskIntoConstraints = false
+        let innerLine = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
+        inputResolutionDivider.addSubview(innerLine)
+        NSLayoutConstraint.activate([
+            innerLine.leadingAnchor.constraint(equalTo: inputResolutionDivider.leadingAnchor, constant: TemotoSpace.x2),
+            innerLine.trailingAnchor.constraint(equalTo: inputResolutionDivider.trailingAnchor, constant: -TemotoSpace.x2),
+            innerLine.topAnchor.constraint(equalTo: inputResolutionDivider.topAnchor),
+            innerLine.bottomAnchor.constraint(equalTo: inputResolutionDivider.bottomAnchor)
+        ])
+
+        let resIcon = makeSettingRowIcon("aspectratio", pointSize: 12)
+        let resLabel = makeSettingRowTitle("分辨率")
         resolutionPopUp.onSelectTag = { [weak self] idx in
             self?.handleResolutionPicked(tag: idx)
         }
+        resolutionPopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         refreshPopUp.onSelectTag = { [weak self] idx in
             self?.handleRefreshRatePicked(tag: idx)
         }
-        refreshPopUp.widthAnchor.constraint(greaterThanOrEqualToConstant: 66).isActive = true
+        refreshPopUp.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        resolutionRowStack.orientation = .horizontal
-        resolutionRowStack.alignment = .centerY
-        resolutionRowStack.distribution = .fill
-        resolutionRowStack.spacing = TemotoGestalt.siblingGap
-        resolutionRowStack.translatesAutoresizingMaskIntoConstraints = false
-        resolutionRowStack.addArrangedSubview(resLabel)
-        resolutionRowStack.addArrangedSubview(resolutionPopUp)
-        resolutionRowStack.addArrangedSubview(refreshPopUp)
+        let pickersStack = NSStackView(views: [resolutionPopUp, refreshDivider, refreshPopUp])
+        pickersStack.orientation = .horizontal
+        pickersStack.alignment = .centerY
+        pickersStack.spacing = 2
+        pickersStack.detachesHiddenViews = true
+        pickersStack.translatesAutoresizingMaskIntoConstraints = false
+
+        resolutionRowView.translatesAutoresizingMaskIntoConstraints = false
+        resolutionRowView.addSubview(resIcon)
+        resolutionRowView.addSubview(resLabel)
+        resolutionRowView.addSubview(pickersStack)
+        NSLayoutConstraint.activate([
+            resolutionRowView.heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
+            resIcon.leadingAnchor.constraint(equalTo: resolutionRowView.leadingAnchor, constant: TemotoSpace.x2),
+            resIcon.centerYAnchor.constraint(equalTo: resolutionRowView.centerYAnchor),
+            resLabel.leadingAnchor.constraint(equalTo: resIcon.trailingAnchor, constant: TemotoGestalt.siblingGap),
+            resLabel.centerYAnchor.constraint(equalTo: resolutionRowView.centerYAnchor),
+            pickersStack.leadingAnchor.constraint(greaterThanOrEqualTo: resLabel.trailingAnchor, constant: TemotoGestalt.siblingGap),
+            pickersStack.trailingAnchor.constraint(equalTo: resolutionRowView.trailingAnchor, constant: -TemotoSpace.x1),
+            pickersStack.centerYAnchor.constraint(equalTo: resolutionRowView.centerYAnchor)
+        ])
+
+        settingsGroupStack.addArrangedSubview(inputRowView)
+        settingsGroupStack.addArrangedSubview(inputResolutionDivider)
+        settingsGroupStack.addArrangedSubview(resolutionRowView)
+        inputRowView.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
+        inputResolutionDivider.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
+        resolutionRowView.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
 
         nativeHiDPIButton.toolTip = "写入系统 Display Override 配置启用原生 HiDPI 平滑缩放（需要管理员密码）"
         nativeHiDPIButton.onClick = { [weak self] in
@@ -626,11 +679,9 @@ final class DisplayCardView: NSView {
         hidpiActionRow.addArrangedSubview(nativeHiDPIButton)
         hidpiActionRow.addArrangedSubview(virtualHiDPIButton)
 
-        configGroup.addArrangedSubview(inputRowStack)
-        configGroup.addArrangedSubview(resolutionRowStack)
+        configGroup.addArrangedSubview(settingsGroupCard)
         configGroup.addArrangedSubview(hidpiActionRow)
-        inputRowStack.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
-        resolutionRowStack.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
+        settingsGroupCard.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
         hidpiActionRow.widthAnchor.constraint(equalTo: configGroup.widthAnchor).isActive = true
 
         container.addArrangedSubview(configGroup)
@@ -723,12 +774,30 @@ final class DisplayCardView: NSView {
         statusBannerContainer.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
     }
 
-    private func makeRowCaption(_ text: String) -> NSTextField {
+    private func makeSettingRowIcon(_ symbolName: String, pointSize: CGFloat) -> NSImageView {
+        let icon = NSImageView()
+        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        icon.image = img
+        icon.imageScaling = .scaleProportionallyDown
+        icon.contentTintColor = TemotoColor.subtleIcon
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 15),
+            icon.heightAnchor.constraint(equalToConstant: 15)
+        ])
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return icon
+    }
+
+    private func makeSettingRowTitle(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.font = TemotoTypography.formLabel
-        label.textColor = TemotoColor.formLabel
+        label.font = TemotoTypography.control
+        label.textColor = .labelColor
         label.translatesAutoresizingMaskIntoConstraints = false
-        label.widthAnchor.constraint(equalToConstant: TemotoGestalt.formLabelWidth).isActive = true
         label.setContentHuggingPriority(.required, for: .horizontal)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         return label
@@ -806,16 +875,19 @@ final class DisplayCardView: NSView {
             && !info.isVirtual
             && !info.ddcDisabledByUser
             && (info.ddcSupported || info.currentInputSource != nil)
-        inputRowStack.isHidden = !shouldShowInputs
+        inputRowView.isHidden = !shouldShowInputs
         if shouldShowInputs {
             syncInputSources(from: info)
         }
 
         let hasModes = !info.availableModes.isEmpty || (info.isVirtualHiDPIMirrorActive && info.currentMode != nil)
-        resolutionRowStack.isHidden = !hasModes
+        resolutionRowView.isHidden = !hasModes
         if hasModes {
             syncResolutionPopUps(from: info)
         }
+
+        inputResolutionDivider.isHidden = !(shouldShowInputs && hasModes)
+        settingsGroupCard.isHidden = !(shouldShowInputs || hasModes)
 
         let showHiDPIStrip = !info.isBuiltin && !info.isVirtual
         hidpiActionRow.isHidden = !showHiDPIStrip
@@ -827,7 +899,6 @@ final class DisplayCardView: NSView {
         let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
         hasCollapsibleDetails = hasConfigGroup || hasColorSection
 
-        configDivider.isHidden = !hasConfigGroup
         configGroup.isHidden = !hasConfigGroup
         colorModeSection.isHidden = !hasColorSection
         if hasColorSection {
@@ -835,7 +906,7 @@ final class DisplayCardView: NSView {
         }
 
         detailsContentView.edgeInsets = NSEdgeInsets(
-            top: hasConfigGroup ? TemotoGestalt.siblingGap : TemotoGestalt.groupGap,
+            top: TemotoGestalt.groupGap,
             left: 0,
             bottom: 0,
             right: 0
@@ -880,8 +951,8 @@ final class DisplayCardView: NSView {
         if isExpanded { mask |= 1 << 0 }
         if !volumeRowStack.isHidden { mask |= 1 << 1 }
         if !configGroup.isHidden { mask |= 1 << 2 }
-        if !inputRowStack.isHidden { mask |= 1 << 3 }
-        if !resolutionRowStack.isHidden { mask |= 1 << 4 }
+        if !inputRowView.isHidden { mask |= 1 << 3 }
+        if !resolutionRowView.isHidden { mask |= 1 << 4 }
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
         if !hidpiActionRow.isHidden { mask |= 1 << 6 }
         if !colorModeSection.isHidden { mask |= 1 << 7 }
@@ -1081,9 +1152,9 @@ final class DisplayCardView: NSView {
             }
             let label: String
             if group.isHiDPI {
-                label = "\(group.width)×\(group.height) · HiDPI"
+                label = "\(group.width)×\(group.height)\u{2009}·\u{2009}HiDPI"
             } else if group.isNative {
-                label = "\(group.width)×\(group.height) · 原生"
+                label = "\(group.width)×\(group.height)\u{2009}·\u{2009}原生"
             } else {
                 label = "\(group.width)×\(group.height)"
             }
@@ -1122,14 +1193,16 @@ final class DisplayCardView: NSView {
             refreshPopUp.setMenu(rateMenu)
             refreshPopUp.selectItem(withTag: selectedRateIdx)
             refreshPopUp.isHidden = false
+            refreshDivider.isHidden = false
         } else {
             currentRefreshModes = []
             refreshPopUp.isHidden = true
+            refreshDivider.isHidden = true
         }
     }
 
     private func compactRefreshLabel(for mode: DisplayMode) -> String {
-        let label = mode.compactRefreshLabel
+        let label = mode.compactRefreshLabel.replacingOccurrences(of: " Hz", with: "Hz")
         return label.isEmpty ? "默认" : label
     }
 

@@ -65,14 +65,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private let actions: SettingsActions
     private var activeTab: Tab = .general
     nonisolated(unsafe) private var accessibilityPollTimer: Timer?
-    private var copyResetWorkItem: DispatchWorkItem?
-    private var displaysObserverToken: NSObjectProtocol?
-    private var settingsObserverToken: NSObjectProtocol?
+    nonisolated(unsafe) private var copyResetWorkItem: DispatchWorkItem?
+    nonisolated(unsafe) private var displaysObserverToken: NSObjectProtocol?
+    nonisolated(unsafe) private var settingsObserverToken: NSObjectProtocol?
 
     private let contentContainer = NSView()
 
     private var launchAtLoginSwitch: NSSwitch?
     private var launchStatusLabel: NSTextField?
+    private var launchTransientError: String?
     private var showOSDSwitch: NSSwitch?
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
@@ -85,7 +86,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var hotkeyRecorderButtons: [InputHotkeyAction: FoveaActionPillButton] = [:]
     private var hotkeyClearButtons: [InputHotkeyAction: FoveaIconButton] = [:]
     private var recordingHotkeyAction: InputHotkeyAction?
-    private var hotkeyKeyMonitor: Any?
+    nonisolated(unsafe) private var hotkeyKeyMonitor: Any?
     private var axIconTile: FoveaIconTileView?
     private var axStatusBadge: FoveaBadgeView?
     private var axStatusSubtitleLabel: NSTextField?
@@ -98,8 +99,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var copyDiagnosticsButton: FoveaActionPillButton?
     private var checkUpdateButton: FoveaActionPillButton?
     private var aboutSubtitleLabel: NSTextField?
-    private var updateCheckTask: Task<Void, Never>?
-    private var updateDownloader: AppUpdateDownloader?
+    nonisolated(unsafe) private var updateCheckTask: Task<Void, Never>?
+    nonisolated(unsafe) private var updateInstallTask: Task<Void, Never>?
+    nonisolated(unsafe) private var updateDownloader: AppUpdateDownloader?
+    private var updateInProgress = false
+    private var lastUpdateStatusText: String?
 
     init(settings: AppSettings? = nil, actions: SettingsActions) {
         self.settings = settings ?? .shared
@@ -142,13 +146,29 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     deinit {
         accessibilityPollTimer?.invalidate()
+        copyResetWorkItem?.cancel()
+        updateCheckTask?.cancel()
+        updateInstallTask?.cancel()
+        updateDownloader?.cancel()
+        if let monitor = hotkeyKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        if let token = displaysObserverToken {
+            NotificationCenter.default.removeObserver(token)
+        }
+        if let token = settingsObserverToken {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     func tearDown() {
         updateCheckTask?.cancel()
         updateCheckTask = nil
+        updateInstallTask?.cancel()
+        updateInstallTask = nil
         updateDownloader?.cancel()
         updateDownloader = nil
+        updateInProgress = false
         stopRecordingHotkey()
         stopAccessibilityPolling()
         copyResetWorkItem?.cancel()
@@ -232,7 +252,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         startAccessibilityPollingIfNeeded()
     }
 
+    func windowDidResignKey(_ notification: Notification) {
+        if recordingHotkeyAction != nil {
+            stopRecordingHotkey()
+            refreshInputHotkeysUI()
+        }
+    }
+
+    func windowWillMiniaturize(_ notification: Notification) {
+        if recordingHotkeyAction != nil {
+            stopRecordingHotkey()
+            refreshInputHotkeysUI()
+        }
+    }
+
     func windowWillClose(_ notification: Notification) {
+        updateCheckTask?.cancel()
+        updateCheckTask = nil
         stopRecordingHotkey()
         stopAccessibilityPolling()
     }
@@ -1380,8 +1416,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                if self?.activeTab == .displays {
-                    self?.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
+                guard let self, self.window?.isVisible == true else { return }
+                if self.activeTab == .displays {
+                    self.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
+                } else if self.activeTab == .shortcuts {
+                    self.refreshInputHotkeysUI()
                 }
             }
         }
@@ -1392,7 +1431,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshDynamicStates()
+                guard let self, self.window?.isVisible == true else { return }
+                self.refreshDynamicStates()
             }
         }
     }
@@ -1402,10 +1442,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let needsApproval = actions.launchAtLoginRequiresApproval()
         launchAtLoginSwitch?.state = (launchEnabled || needsApproval) ? .on : .off
         if needsApproval {
+            launchTransientError = nil
             launchStatusLabel?.stringValue = "需要在「系统设置 → 通用 → 登录项」中允许 Fovea 在后台运行。"
             launchStatusLabel?.isHidden = false
-        } else if launchEnabled {
+        } else if let err = launchTransientError {
+            launchStatusLabel?.stringValue = err
+            launchStatusLabel?.isHidden = false
+        } else {
             launchStatusLabel?.isHidden = true
+        }
+
+        if let checkBtn = checkUpdateButton {
+            checkBtn.isBusy = updateInProgress
+        }
+        if let status = lastUpdateStatusText {
+            aboutSubtitleLabel?.stringValue = status
         }
 
         showOSDSwitch?.state = settings.showOSD ? .on : .off
@@ -1460,6 +1511,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         switch actions.setLaunchAtLogin(enabled) {
         case .success:
             settings.launchAtLogin = enabled
+            launchTransientError = nil
             if actions.launchAtLoginRequiresApproval() {
                 launchStatusLabel?.stringValue = "已在系统登录项注册，请在「系统设置 → 登录项」中批准启用。"
                 launchStatusLabel?.isHidden = false
@@ -1469,7 +1521,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             }
         case .failure(let error):
             sender.state = actions.isLaunchAtLoginEnabled() ? .on : .off
-            launchStatusLabel?.stringValue = "登录项设置失败：\(error.localizedDescription)（需从 Applications 中的 .app 运行）"
+            let message = "登录项设置失败：\(error.localizedDescription)（需从 Applications 中的 .app 运行）"
+            launchTransientError = message
+            launchStatusLabel?.stringValue = message
             launchStatusLabel?.isHidden = false
         }
     }
@@ -1607,10 +1661,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let suffix = ext.spatialTag.map { "（\($0)）" } ?? ""
             titles.append("\(ext.name)\(suffix)")
         }
+        let currentTarget = settings.inputHotkeyTarget
+        if case .display(let savedUUID) = currentTarget,
+           !options.contains(.display(uuid: savedUUID)) {
+            options.append(.display(uuid: savedUUID))
+            titles.append("指定显示器（未连接）")
+        }
         hotkeyTargetOptions = options
 
         let menu = NSMenu()
-        let currentTarget = settings.inputHotkeyTarget
         var selectedIdx = 0
         for (idx, title) in titles.enumerated() {
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -1625,6 +1684,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         popUp.selectItem(withTag: selectedIdx)
     }
 
+    private static let reservedSingleCommandKeyCodes: Set<UInt16> = [
+        4,  // Cmd+H
+        12, // Cmd+Q
+        13, // Cmd+W
+        43, // Cmd+,
+        46  // Cmd+M
+    ]
+
     private func toggleHotkeyRecording(for action: InputHotkeyAction) {
         if recordingHotkeyAction == action {
             stopRecordingHotkey()
@@ -1637,20 +1704,30 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         refreshInputHotkeysUI()
 
         hotkeyKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let activeAction = self.recordingHotkeyAction else { return event }
-            if event.keyCode == HotkeyBinding.escapeKeyCode {
+            guard let self,
+                  let activeAction = self.recordingHotkeyAction,
+                  event.window === self.window else {
+                return event
+            }
+            let relevantMods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if event.keyCode == HotkeyBinding.escapeKeyCode && relevantMods.isEmpty {
                 self.stopRecordingHotkey()
                 self.refreshInputHotkeysUI()
                 return nil
             }
-            if event.keyCode == 51 || event.keyCode == 117 {
+            if relevantMods == .command && Self.reservedSingleCommandKeyCodes.contains(event.keyCode) {
+                self.stopRecordingHotkey()
+                self.refreshInputHotkeysUI()
+                return event
+            }
+            if (event.keyCode == 51 || event.keyCode == 117) && relevantMods.isEmpty {
                 self.clearHotkeyBinding(for: activeAction)
                 return nil
             }
             let carbonMods = HotkeyBinding.carbonModifiers(from: event.modifierFlags)
             if let binding = HotkeyBinding.makeValid(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods) {
+                self.stopRecordingHotkey(resumeService: false)
                 self.settings.setInputHotkeyBinding(binding, for: activeAction)
-                self.stopRecordingHotkey()
                 self.actions.onInputHotkeysChanged()
                 self.refreshInputHotkeysUI()
                 return nil
@@ -1660,19 +1737,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
     }
 
-    private func stopRecordingHotkey() {
+    private func stopRecordingHotkey(resumeService: Bool = true) {
         if let monitor = hotkeyKeyMonitor {
             NSEvent.removeMonitor(monitor)
             hotkeyKeyMonitor = nil
         }
         if recordingHotkeyAction != nil {
             recordingHotkeyAction = nil
-            GlobalHotkeyService.shared.resume()
+            if resumeService {
+                GlobalHotkeyService.shared.resume()
+            }
         }
     }
 
     private func clearHotkeyBinding(for action: InputHotkeyAction) {
-        stopRecordingHotkey()
+        stopRecordingHotkey(resumeService: false)
         settings.setInputHotkeyBinding(nil, for: action)
         actions.onInputHotkeysChanged()
         refreshInputHotkeysUI()
@@ -1734,7 +1813,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             self.isUpdatingDisplayAdvancedSetting = true
             self.settings.setCustomInputPorts([], for: uuid)
             self.settings.setHiddenInputSourceCodes([], for: uuid)
-            self.actions.onCustomInputPortsChanged(display)
+            if let live = self.actions.currentDisplays().first(where: { $0.displayUUID == uuid }) {
+                self.actions.onCustomInputPortsChanged(live)
+            }
             self.isUpdatingDisplayAdvancedSetting = false
             self.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
         }
@@ -1829,7 +1910,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     }
                     self.settings.setHiddenInputSourceCodes(nextHidden, for: uuid)
                 }
-                self.actions.onCustomInputPortsChanged(display)
+                if let live = self.actions.currentDisplays().first(where: { $0.displayUUID == uuid }) {
+                    self.actions.onCustomInputPortsChanged(live)
+                }
                 self.isUpdatingDisplayAdvancedSetting = false
                 self.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
             }
@@ -1880,7 +1963,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 60))
         container.addSubview(nameField)
         container.addSubview(codeField)
+        let uuid = display.displayUUID
         alert.accessoryView = container
+        alert.window.initialFirstResponder = nameField
 
         let response = alert.runModal()
         guard response == .alertFirstButtonReturn else { return }
@@ -1891,7 +1976,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             return
         }
 
-        let uuid = display.displayUUID
         isUpdatingDisplayAdvancedSetting = true
         var ports = settings.customInputPorts(for: uuid)
         ports.removeAll { $0.code == code }
@@ -1903,7 +1987,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             settings.setHiddenInputSourceCodes(hidden, for: uuid)
         }
 
-        actions.onCustomInputPortsChanged(display)
+        if let live = actions.currentDisplays().first(where: { $0.displayUUID == uuid }) {
+            actions.onCustomInputPortsChanged(live)
+        }
         isUpdatingDisplayAdvancedSetting = false
         rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
@@ -1951,24 +2037,35 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
 
+    private func setUpdateStatus(_ text: String, busy: Bool) {
+        updateInProgress = busy
+        lastUpdateStatusText = text
+        checkUpdateButton?.isBusy = busy
+        aboutSubtitleLabel?.stringValue = text
+    }
+
     private func handleCheckForUpdates() {
+        guard !updateInProgress else { return }
         updateCheckTask?.cancel()
-        checkUpdateButton?.isBusy = true
-        aboutSubtitleLabel?.stringValue = "正在检查 GitHub Releases 更新…"
+        setUpdateStatus("正在检查 GitHub Releases 更新…", busy: true)
 
         updateCheckTask = Task { @MainActor [weak self] in
             let result = await UpdateChecker.checkForUpdates()
-            guard let self, !Task.isCancelled else { return }
-            self.checkUpdateButton?.isBusy = false
+            guard let self, !Task.isCancelled else {
+                self?.updateInProgress = false
+                self?.checkUpdateButton?.isBusy = false
+                return
+            }
 
             switch result {
             case .success(.upToDate(let current)):
-                self.aboutSubtitleLabel?.stringValue = "当前已是最新版本 v\(current)"
+                self.setUpdateStatus("当前已是最新版本 v\(current)", busy: false)
                 FoveaFileLogger.shared.info("Update check: up to date (v\(current))", category: .updater)
 
             case .success(.available(let version, let downloadURL, let checksumURL, let assetName, let releasePageURL)):
-                self.aboutSubtitleLabel?.stringValue = "发现新版本 v\(version)"
+                self.setUpdateStatus("发现新版本 v\(version)", busy: false)
                 FoveaFileLogger.shared.info("Update check: found v\(version)", category: .updater)
+                guard self.window?.isVisible == true else { return }
                 self.presentUpdateAvailableAlert(
                     version: version,
                     downloadURL: downloadURL,
@@ -1978,7 +2075,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 )
 
             case .failure(let error):
-                self.aboutSubtitleLabel?.stringValue = error.localizedDescription
+                self.setUpdateStatus(error.localizedDescription, busy: false)
                 FoveaFileLogger.shared.warning("Update check failed: \(error.localizedDescription)", category: .updater)
             }
         }
@@ -2041,13 +2138,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         checksumURL: URL?,
         assetName: String?
     ) {
+        updateInstallTask?.cancel()
         updateDownloader?.cancel()
         let downloader = AppUpdateDownloader()
         updateDownloader = downloader
-        checkUpdateButton?.isBusy = true
-        aboutSubtitleLabel?.stringValue = "正在下载 v\(version) (0%)…"
+        setUpdateStatus("正在下载 v\(version) (0%)…", busy: true)
 
-        Task { @MainActor [weak self] in
+        updateInstallTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.updateDownloader === downloader {
+                    self.updateDownloader = nil
+                    self.updateInstallTask = nil
+                    self.updateInProgress = false
+                    self.checkUpdateButton?.isBusy = false
+                }
+            }
             do {
                 let prepared = try await downloader.downloadAndPrepare(
                     version: version,
@@ -2056,17 +2161,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     assetName: assetName,
                     onProgress: { [weak self] ratio in
                         Task { @MainActor [weak self] in
+                            guard let self, self.updateDownloader === downloader else { return }
                             let pct = Int((ratio * 100).rounded())
-                            self?.aboutSubtitleLabel?.stringValue = "正在下载 v\(version) (\(pct)%)…"
+                            self.setUpdateStatus("正在下载 v\(version) (\(pct)%)…", busy: true)
                         }
                     },
                     onPhaseVerify: { [weak self] in
                         Task { @MainActor [weak self] in
-                            self?.aboutSubtitleLabel?.stringValue = "正在校验 SHA-256 与代码签名…"
+                            guard let self, self.updateDownloader === downloader else { return }
+                            self.setUpdateStatus("正在校验 SHA-256 与代码签名…", busy: true)
                         }
                     }
                 )
-                guard let self else { return }
+                guard let self, !Task.isCancelled else {
+                    try? FileManager.default.removeItem(at: prepared.workDirURL)
+                    return
+                }
                 self.checkUpdateButton?.isBusy = false
 
                 switch prepared.signatureAssessment {
@@ -2074,7 +2184,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     break
                 case .rejected(let reason):
                     try? FileManager.default.removeItem(at: prepared.workDirURL)
-                    self.aboutSubtitleLabel?.stringValue = reason
+                    self.setUpdateStatus(reason, busy: false)
                     FoveaFileLogger.shared.error("In-place update rejected: \(reason)", category: .updater)
                     return
                 case .warning(let reason):
@@ -2086,7 +2196,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     confirm.addButton(withTitle: "取消")
                     guard confirm.runModal() == .alertFirstButtonReturn else {
                         try? FileManager.default.removeItem(at: prepared.workDirURL)
-                        self.aboutSubtitleLabel?.stringValue = "已取消更新安装"
+                        self.setUpdateStatus("已取消更新安装", busy: false)
                         return
                     }
                 }
@@ -2094,9 +2204,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 try AppUpdater.launchInstallerHelper(for: prepared)
                 NSApp.terminate(nil)
             } catch {
-                guard let self else { return }
-                self.checkUpdateButton?.isBusy = false
-                self.aboutSubtitleLabel?.stringValue = error.localizedDescription
+                guard let self, self.updateDownloader === downloader else { return }
+                self.setUpdateStatus(error.localizedDescription, busy: false)
                 FoveaFileLogger.shared.error("In-place update failed: \(error.localizedDescription)", category: .updater)
             }
         }

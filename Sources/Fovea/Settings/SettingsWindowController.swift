@@ -1994,6 +1994,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let eligibility = AppUpdater.evaluateInstallEligibility()
         let canAutoInstall: Bool
         if case .eligible = eligibility,
+           checksumURL != nil,
            (assetName ?? downloadURL.lastPathComponent).lowercased().hasSuffix(".zip") {
             canAutoInstall = true
         } else {
@@ -2068,7 +2069,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 guard let self else { return }
                 self.checkUpdateButton?.isBusy = false
 
-                if case .warning(let reason) = prepared.signatureAssessment {
+                switch prepared.signatureAssessment {
+                case .preserved:
+                    break
+                case .rejected(let reason):
+                    try? FileManager.default.removeItem(at: prepared.workDirURL)
+                    self.aboutSubtitleLabel?.stringValue = reason
+                    FoveaFileLogger.shared.error("In-place update rejected: \(reason)", category: .updater)
+                    return
+                case .warning(let reason):
                     let confirm = NSAlert()
                     confirm.alertStyle = .warning
                     confirm.messageText = "签名身份变更提示"

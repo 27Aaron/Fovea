@@ -166,6 +166,58 @@ public enum UpdateChecker {
         let releasePageURL: URL
     }
 
+    private static let trustedReleaseHosts: Set<String> = [
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+        "raw.githubusercontent.com"
+    ]
+
+    public static func isTrustedReleaseURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              !host.isEmpty else {
+            return false
+        }
+        return trustedReleaseHosts.contains(host)
+    }
+
+    private static func isPrereleaseTag(_ tagName: String) -> Bool {
+        var text = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.lowercased().hasPrefix("macos-v") {
+            text = String(text.dropFirst("macos-v".count))
+        } else if text.hasPrefix("v") || text.hasPrefix("V") {
+            text = String(text.dropFirst())
+        }
+        if let plusIndex = text.firstIndex(of: "+") {
+            text = String(text[..<plusIndex])
+        }
+        return text.contains("-")
+    }
+
+    private static func preferredAsset(
+        in assets: [GitHubAssetPayload],
+        fileExtension: String
+    ) -> GitHubAssetPayload? {
+        let suffix = ".\(fileExtension.lowercased())"
+        let eligible = assets.filter { asset in
+            let lower = asset.name.lowercased()
+            return lower.hasSuffix(suffix) && !isNonMacAsset(asset.name)
+        }
+        if let named = eligible.first(where: {
+            let lower = $0.name.lowercased()
+            return lower.contains("fovea") && lower.contains("macos")
+        }) {
+            return named
+        }
+        if let macAsset = eligible.first(where: { $0.name.lowercased().contains("macos") }) {
+            return macAsset
+        }
+        return eligible.first(where: { $0.name.lowercased().contains("fovea") }) ?? eligible.first
+    }
+
     public static func resolveLatestMacRelease(
         from jsonData: Data,
         currentVersion: String
@@ -184,19 +236,13 @@ public enum UpdateChecker {
         var best: CandidateRelease?
 
         for release in releases {
-            if release.draft == true || release.prerelease == true {
+            if release.draft == true || release.prerelease == true || isPrereleaseTag(release.tagName) {
                 continue
             }
 
             let assets = release.assets ?? []
-            let zipAsset = assets.first { asset in
-                let lower = asset.name.lowercased()
-                return lower.hasSuffix(".zip") && !isNonMacAsset(asset.name)
-            }
-            let dmgAsset = assets.first { asset in
-                let lower = asset.name.lowercased()
-                return lower.hasSuffix(".dmg") && !isNonMacAsset(asset.name)
-            }
+            let zipAsset = preferredAsset(in: assets, fileExtension: "zip")
+            let dmgAsset = preferredAsset(in: assets, fileExtension: "dmg")
             let chosenAsset = zipAsset ?? dmgAsset
 
             let tagVersion = SemVer.parseReleaseTag(release.tagName)
@@ -211,14 +257,22 @@ public enum UpdateChecker {
 
             guard let resolvedVersion = tagVersion ?? assetVersion else { continue }
 
-            let pageURL = release.htmlURL.flatMap(URL.init(string:)) ?? fallbackReleasePageURL
-            let downloadURL = chosenAsset.flatMap { URL(string: $0.browserDownloadURL) } ?? pageURL
+            let parsedPageURL = release.htmlURL.flatMap(URL.init(string:))
+            let pageURL = parsedPageURL.flatMap { isTrustedReleaseURL($0) ? $0 : nil } ?? fallbackReleasePageURL
+
+            let parsedDownloadURL = chosenAsset.flatMap { URL(string: $0.browserDownloadURL) }
+            if chosenAsset != nil, parsedDownloadURL.map(isTrustedReleaseURL) != true {
+                continue
+            }
+            let downloadURL = parsedDownloadURL ?? pageURL
 
             let checksumAsset = assets.first { asset in
                 let lower = asset.name.lowercased()
                 return lower == "sha256sums.txt" || lower.hasSuffix("-sha256sums.txt")
             }
-            let checksumURL = checksumAsset.flatMap { URL(string: $0.browserDownloadURL) }
+            let checksumURL = checksumAsset
+                .flatMap { URL(string: $0.browserDownloadURL) }
+                .flatMap { isTrustedReleaseURL($0) ? $0 : nil }
 
             let candidate = CandidateRelease(
                 version: resolvedVersion,
@@ -324,6 +378,7 @@ public enum CodeSignIdentityKind: Equatable, Sendable {
 public enum SignatureTransitionAssessment: Equatable, Sendable {
     case preserved
     case warning(reason: String)
+    case rejected(reason: String)
 }
 
 public enum AppUpdateError: LocalizedError, Equatable, Sendable {
@@ -464,25 +519,50 @@ public enum AppUpdater {
         incoming: CodeSignIdentityKind
     ) -> SignatureTransitionAssessment {
         switch (current, incoming) {
-        case (.adHoc, _), (.unknown, _):
-            return .preserved
         case (.appleTeam(let a), .appleTeam(let b)) where a == b:
             return .preserved
+        case (.appleTeam(let a), .appleTeam(let b)):
+            return .rejected(
+                reason: "新版安装包的开发者团队标识（\(b)）与当前版本（\(a)）不一致，已阻止覆盖安装。"
+            )
+        case (.appleTeam, .adHoc), (.appleTeam, .selfSigned), (.appleTeam, .unknown):
+            return .rejected(
+                reason: "当前版本使用 Apple 开发者证书签名，拒绝降级覆盖为非同团队或临时签名安装包。"
+            )
         case (.selfSigned(let a), .selfSigned(let b)) where a == b:
             return .preserved
-        case (_, .adHoc):
+        case (.selfSigned, .adHoc):
             return .warning(
                 reason: "新版安装包使用临时（ad-hoc）签名，而当前版本使用固定证书签名。覆盖安装后，macOS 辅助功能权限可能需要重新授权一次。"
             )
-        default:
+        case (.selfSigned, _):
             return .warning(
                 reason: "新版安装包与当前版本的代码签名证书不一致。覆盖安装后，macOS 辅助功能权限可能需要重新授权一次。"
+            )
+        case (.adHoc, .appleTeam), (.adHoc, .adHoc), (.unknown, .appleTeam), (.unknown, .adHoc):
+            return .preserved
+        case (.adHoc, .selfSigned), (.adHoc, .unknown), (.unknown, .selfSigned), (.unknown, .unknown):
+            return .warning(
+                reason: "新版安装包的代码签名来源未知或与当前签名不同，请确认发布来源后继续。"
             )
         }
     }
 
     public static func shellSingleQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    public static func sanitizeFileNameComponent(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else {
+            return nil
+        }
+        return trimmed
     }
 
     public static func buildInstallScript(
@@ -502,38 +582,73 @@ public enum AppUpdater {
             .path
         let qBackup = shellSingleQuote(backupPath)
 
-        let replaceCore = """
-        rm -rf \(qBackup)
-        if [ -e \(qTarget) ]; then
-          mv \(qTarget) \(qBackup)
-        fi
-        if mv \(qStaged) \(qTarget); then
-          xattr -dr com.apple.quarantine \(qTarget) 2>/dev/null || true
-          rm -rf \(qBackup)
-        else
-          rm -rf \(qTarget) 2>/dev/null || true
-          if [ -e \(qBackup) ]; then
-            mv \(qBackup) \(qTarget)
-          fi
-          exit 1
-        fi
-        """
-
         let replaceBlock: String
         if requiresAdminPrivileges {
-            let escapedForAppleScript = HiDPIOverrideCommand.appleScriptLiteral(replaceCore)
+            // Copy into a root-owned 0700 directory and re-verify signature inside the privileged step
+            // to close the TOCTOU window between user-space staging and admin approval.
+            let privilegedCore = """
+            set -euo pipefail
+            umask 022
+            ROOT_STAGE="$(/usr/bin/mktemp -d /tmp/fovea-root-stage.XXXXXX)"
+            trap '/bin/rm -rf "$ROOT_STAGE"' EXIT
+            /bin/chmod 0700 "$ROOT_STAGE"
+            ROOT_APP="$ROOT_STAGE/Fovea.app"
+            /usr/bin/ditto \(qStaged) "$ROOT_APP"
+            /usr/sbin/chown -R root:admin "$ROOT_APP"
+            /usr/bin/codesign --verify --deep --strict "$ROOT_APP"
+            /usr/bin/xattr -dr com.apple.quarantine "$ROOT_APP" 2>/dev/null || true
+            /bin/rm -rf \(qBackup)
+            if [ -e \(qTarget) ]; then
+              /bin/mv \(qTarget) \(qBackup)
+            fi
+            if /bin/mv "$ROOT_APP" \(qTarget); then
+              /bin/rm -rf \(qBackup)
+            else
+              /bin/rm -rf \(qTarget) 2>/dev/null || true
+              if [ -e \(qBackup) ]; then
+                /bin/mv \(qBackup) \(qTarget)
+              fi
+              exit 1
+            fi
+            """
+            let escapedForAppleScript = HiDPIOverrideCommand.appleScriptLiteral(privilegedCore)
             replaceBlock = """
-            /usr/bin/osascript - <<'FOVEA_APPLESCRIPT'
+            /usr/bin/osascript - <<'FOVEA_APPLESCRIPT' || true
             do shell script "\(escapedForAppleScript)" with administrator privileges
             FOVEA_APPLESCRIPT
             """
         } else {
-            replaceBlock = replaceCore
+            replaceBlock = """
+            if (
+              rm -rf \(qBackup)
+              if [ -e \(qTarget) ]; then
+                mv \(qTarget) \(qBackup)
+              fi
+              if mv \(qStaged) \(qTarget); then
+                xattr -dr com.apple.quarantine \(qTarget) 2>/dev/null || true
+                rm -rf \(qBackup)
+              else
+                rm -rf \(qTarget) 2>/dev/null || true
+                if [ -e \(qBackup) ]; then
+                  mv \(qBackup) \(qTarget)
+                fi
+                exit 1
+              fi
+            ); then
+              :
+            fi
+            """
         }
 
         return """
         #!/bin/zsh
         set -euo pipefail
+
+        cleanup() {
+          rm -rf \(qWorkDir) 2>/dev/null || true
+          rm -f "$0" 2>/dev/null || true
+        }
+        trap cleanup EXIT
 
         OLD_PID=\(pid)
         for _ in {1..50}; do
@@ -551,8 +666,6 @@ public enum AppUpdater {
         \(replaceBlock)
 
         /usr/bin/open -n \(qTarget) || true
-        rm -rf \(qWorkDir) 2>/dev/null || true
-        rm -f "$0" 2>/dev/null || true
         """
     }
 
@@ -587,6 +700,11 @@ public enum AppUpdater {
     }
 
     public static func verifyAppBundle(at appURL: URL) throws {
+        let resourceValues = try? appURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard resourceValues?.isDirectory == true, resourceValues?.isSymbolicLink != true else {
+            throw AppUpdateError.invalidAppBundle("应用包路径无效或为符号链接")
+        }
+
         let infoPlistURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let data = try? Data(contentsOf: infoPlistURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
@@ -598,6 +716,11 @@ public enum AppUpdater {
             throw AppUpdateError.invalidAppBundle("应用标识不匹配（期望 \(expectedBundleIdentifier)，实际 \(bundleID)）")
         }
 
+        let executableName = plist["CFBundleExecutable"] as? String ?? ""
+        guard executableName == expectedExecutableName else {
+            throw AppUpdateError.invalidAppBundle("可执行文件名不匹配（期望 \(expectedExecutableName)，实际 \(executableName)）")
+        }
+
         let executableURL = appURL.appendingPathComponent("Contents/MacOS/\(expectedExecutableName)")
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
             throw AppUpdateError.invalidAppBundle("缺少可执行文件 Contents/MacOS/\(expectedExecutableName)")
@@ -607,6 +730,13 @@ public enum AppUpdater {
         guard verifyResult.exitCode == 0 else {
             let reason = verifyResult.combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             throw AppUpdateError.signatureVerificationFailed(reason.isEmpty ? "退出码 \(verifyResult.exitCode)" : reason)
+        }
+
+        let details = runProcess("/usr/bin/codesign", arguments: ["-dvvv", appURL.path])
+        guard details.exitCode == 0,
+              let signedID = firstRegexMatch(in: details.combinedOutput, pattern: #"(?m)^Identifier=(.+)$"#),
+              signedID.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBundleIdentifier else {
+            throw AppUpdateError.signatureVerificationFailed("代码签名 Identifier 与 \(expectedBundleIdentifier) 不一致")
         }
     }
 
@@ -833,40 +963,67 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
             throw AppUpdateError.ineligible(reason)
         }
 
+        guard UpdateChecker.isTrustedReleaseURL(downloadURL) else {
+            throw AppUpdateError.ineligible("更新下载地址不在受信任的 GitHub HTTPS 域名白名单中")
+        }
+        guard let checksumURL else {
+            throw AppUpdateError.checksumVerificationFailed("发布包缺少 SHA256SUMS.txt 校验文件，请手动下载安装")
+        }
+        guard UpdateChecker.isTrustedReleaseURL(checksumURL) else {
+            throw AppUpdateError.checksumVerificationFailed("校验文件地址不在受信任的 GitHub HTTPS 域名白名单中")
+        }
+        guard let safeVersion = AppUpdater.sanitizeFileNameComponent(version) else {
+            throw AppUpdateError.ineligible("更新版本号包含非法路径字符")
+        }
+
         let fm = FileManager.default
         let cachesRoot = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let workDir = cachesRoot
-            .appendingPathComponent("com.fovea.app/Updates/\(version)-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("com.fovea.app/Updates/\(safeVersion)-\(UUID().uuidString)", isDirectory: true)
+            .standardizedFileURL
         try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
 
-        let archiveName = assetName ?? downloadURL.lastPathComponent
-        let resolvedArchiveName = archiveName.isEmpty ? "Fovea-\(version)-macOS.zip" : archiveName
+        let rawArchiveName = assetName ?? downloadURL.lastPathComponent
+        let defaultArchiveName = "Fovea-\(safeVersion)-macOS.zip"
+        let resolvedArchiveName: String
+        if rawArchiveName.isEmpty {
+            resolvedArchiveName = defaultArchiveName
+        } else {
+            guard let safeName = AppUpdater.sanitizeFileNameComponent(rawArchiveName) else {
+                try? fm.removeItem(at: workDir)
+                throw AppUpdateError.ineligible("更新归档文件名包含非法路径字符")
+            }
+            resolvedArchiveName = safeName
+        }
         guard resolvedArchiveName.lowercased().hasSuffix(".zip") else {
+            try? fm.removeItem(at: workDir)
             throw AppUpdateError.ineligible("当前发布包并非 .zip 归档，请手动下载安装")
         }
-        let archiveURL = workDir.appendingPathComponent(resolvedArchiveName)
+        let archiveURL = workDir.appendingPathComponent(resolvedArchiveName).standardizedFileURL
+        guard archiveURL.path.hasPrefix(workDir.path + "/") else {
+            try? fm.removeItem(at: workDir)
+            throw AppUpdateError.ineligible("更新归档目标路径越界")
+        }
 
         do {
             _ = try await download(from: downloadURL, to: archiveURL, onProgress: onProgress)
             onPhaseVerify()
 
-            if let checksumURL {
-                var req = URLRequest(url: checksumURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-                req.setValue("Fovea-macOS/\(UpdateChecker.currentAppVersion)", forHTTPHeaderField: "User-Agent")
-                let data: Data
-                let resp: URLResponse
-                do {
-                    (data, resp) = try await URLSession.shared.data(for: req)
-                } catch {
-                    throw AppUpdateError.checksumVerificationFailed(error.localizedDescription)
-                }
-                let statusCode = (resp as? HTTPURLResponse)?.statusCode
-                try AppUpdater.verifyChecksumManifest(
-                    data: data,
-                    httpStatusCode: statusCode,
-                    archiveURL: archiveURL
-                )
+            var req = URLRequest(url: checksumURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            req.setValue("Fovea-macOS/\(UpdateChecker.currentAppVersion)", forHTTPHeaderField: "User-Agent")
+            let data: Data
+            let resp: URLResponse
+            do {
+                (data, resp) = try await URLSession.shared.data(for: req)
+            } catch {
+                throw AppUpdateError.checksumVerificationFailed(error.localizedDescription)
             }
+            let statusCode = (resp as? HTTPURLResponse)?.statusCode
+            try AppUpdater.verifyChecksumManifest(
+                data: data,
+                httpStatusCode: statusCode,
+                archiveURL: archiveURL
+            )
 
             let extractDir = workDir.appendingPathComponent("extracted", isDirectory: true)
             try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
@@ -875,17 +1032,26 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
                 throw AppUpdateError.extractionFailed(unzip.combinedOutput.trimmingCharacters(in: .whitespacesAndNewlines))
             }
 
-            let extractedItems = (try? fm.contentsOfDirectory(at: extractDir, includingPropertiesForKeys: nil)) ?? []
-            guard let extractedApp = extractedItems.first(where: { $0.pathExtension.lowercased() == "app" }) else {
-                throw AppUpdateError.invalidAppBundle("压缩包内未找到 .app 应用包")
+            let extractedItems = (try? fm.contentsOfDirectory(
+                at: extractDir,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+            )) ?? []
+            guard let extractedApp = extractedItems.first(where: { item in
+                guard item.pathExtension.lowercased() == "app" else { return false }
+                let vals = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                return vals?.isDirectory == true && vals?.isSymbolicLink != true
+            }) else {
+                throw AppUpdateError.invalidAppBundle("压缩包内未找到有效的 .app 应用包")
             }
 
-            _ = AppUpdater.runProcess("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", extractedApp.path])
             try AppUpdater.verifyAppBundle(at: extractedApp)
 
             let currentSign = AppUpdater.inspectCodeSignIdentity(at: targetAppURL)
             let incomingSign = AppUpdater.inspectCodeSignIdentity(at: extractedApp)
             let assessment = AppUpdater.assessSignatureTransition(current: currentSign, incoming: incomingSign)
+            if case .rejected(let reason) = assessment {
+                throw AppUpdateError.signatureVerificationFailed(reason)
+            }
 
             let stagedURL = workDir.appendingPathComponent("Fovea.app", isDirectory: true)
             if fm.fileExists(atPath: stagedURL.path) {
@@ -894,7 +1060,7 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
             try fm.moveItem(at: extractedApp, to: stagedURL)
 
             return PreparedAppUpdate(
-                version: version,
+                version: safeVersion,
                 stagedAppURL: stagedURL,
                 targetAppURL: targetAppURL,
                 workDirURL: workDir,

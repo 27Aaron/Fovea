@@ -95,7 +95,16 @@ final class LoggerAndUpdaterTests: XCTestCase {
             "draft": false,
             "prerelease": true,
             "assets": [
-              { "name": "Fovea-2.0.0-rc.1-macOS.zip", "browser_download_url": "https://example.com/rc.zip" }
+              { "name": "Fovea-2.0.0-rc.1-macOS.zip", "browser_download_url": "https://github.com/27Aaron/Fovea/releases/download/v2.0.0-rc.1/Fovea-2.0.0-rc.1-macOS.zip" }
+            ]
+          },
+          {
+            "tag_name": "v1.9.0-beta.1",
+            "html_url": "https://github.com/27Aaron/Fovea/releases/tag/v1.9.0-beta.1",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              { "name": "Fovea-1.9.0-macOS.zip", "browser_download_url": "https://github.com/27Aaron/Fovea/releases/download/v1.9.0-beta.1/Fovea-1.9.0-macOS.zip" }
             ]
           },
           {
@@ -104,8 +113,9 @@ final class LoggerAndUpdaterTests: XCTestCase {
             "draft": false,
             "prerelease": false,
             "assets": [
-              { "name": "Fovea-1.3.0-macOS.zip", "browser_download_url": "https://example.com/Fovea-1.3.0-macOS.zip" },
-              { "name": "SHA256SUMS.txt", "browser_download_url": "https://example.com/SHA256SUMS.txt" }
+              { "name": "dSYM.zip", "browser_download_url": "https://github.com/27Aaron/Fovea/releases/download/v1.3.0/dSYM.zip" },
+              { "name": "Fovea-1.3.0-macOS.zip", "browser_download_url": "https://github.com/27Aaron/Fovea/releases/download/v1.3.0/Fovea-1.3.0-macOS.zip" },
+              { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/27Aaron/Fovea/releases/download/v1.3.0/SHA256SUMS.txt" }
             ]
           },
           {
@@ -123,12 +133,19 @@ final class LoggerAndUpdaterTests: XCTestCase {
             available,
             .available(
                 version: "1.3.0",
-                downloadURL: URL(string: "https://example.com/Fovea-1.3.0-macOS.zip")!,
-                checksumURL: URL(string: "https://example.com/SHA256SUMS.txt")!,
+                downloadURL: URL(string: "https://github.com/27Aaron/Fovea/releases/download/v1.3.0/Fovea-1.3.0-macOS.zip")!,
+                checksumURL: URL(string: "https://github.com/27Aaron/Fovea/releases/download/v1.3.0/SHA256SUMS.txt")!,
                 assetName: "Fovea-1.3.0-macOS.zip",
                 releasePageURL: URL(string: "https://github.com/27Aaron/Fovea/releases/tag/v1.3.0")!
             )
         )
+
+        XCTAssertFalse(UpdateChecker.isTrustedReleaseURL(URL(string: "http://github.com/27Aaron/Fovea")!))
+        XCTAssertFalse(UpdateChecker.isTrustedReleaseURL(URL(string: "https://evil.example/Fovea.zip")!))
+        XCTAssertTrue(UpdateChecker.isTrustedReleaseURL(URL(string: "https://objects.githubusercontent.com/test.zip")!))
+        XCTAssertNil(AppUpdater.sanitizeFileNameComponent("../evil.zip"))
+        XCTAssertNil(AppUpdater.sanitizeFileNameComponent("sub/evil.zip"))
+        XCTAssertEqual(AppUpdater.sanitizeFileNameComponent("Fovea-1.3.0-macOS.zip"), "Fovea-1.3.0-macOS.zip")
 
         let upToDate = try UpdateChecker.resolveLatestMacRelease(from: json, currentVersion: "1.3.0")
         XCTAssertEqual(upToDate, .upToDate(current: "1.3.0"))
@@ -186,10 +203,22 @@ final class LoggerAndUpdaterTests: XCTestCase {
         XCTAssertEqual(teamA, .appleTeam(teamID: "ABC1234567"))
         XCTAssertEqual(adHoc, .adHoc)
         XCTAssertEqual(AppUpdater.assessSignatureTransition(current: teamA, incoming: teamA), .preserved)
-        if case .warning = AppUpdater.assessSignatureTransition(current: teamA, incoming: adHoc) {
-            // Expected warning when downgrading to ad-hoc.
+        let teamB = CodeSignIdentityKind.appleTeam(teamID: "XYZ9876543")
+        if case .rejected = AppUpdater.assessSignatureTransition(current: teamA, incoming: teamB) {
+            // Expected rejection when switching Apple teams.
         } else {
-            XCTFail("Expected warning when transitioning from stable team cert to ad-hoc")
+            XCTFail("Expected rejection when transitioning across Apple teams")
+        }
+        if case .rejected = AppUpdater.assessSignatureTransition(current: teamA, incoming: adHoc) {
+            // Expected rejection when downgrading from Apple team cert to ad-hoc.
+        } else {
+            XCTFail("Expected rejection when transitioning from stable team cert to ad-hoc")
+        }
+        let selfSigned = CodeSignIdentityKind.selfSigned(leafHash: "abcdef")
+        if case .warning = AppUpdater.assessSignatureTransition(current: selfSigned, incoming: adHoc) {
+            // Expected warning when downgrading from self-signed to ad-hoc.
+        } else {
+            XCTFail("Expected warning when transitioning from self-signed cert to ad-hoc")
         }
 
         // Atomic swap script quotes paths safely and preserves backup rollback.
@@ -271,9 +300,11 @@ final class LoggerAndUpdaterTests: XCTestCase {
     }
 
     func testChecksumManifestVerificationIsFailClosed() throws {
-        let tempFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Fovea-1.4.0-macOS.zip")
-        defer { try? FileManager.default.removeItem(at: tempFile) }
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fovea-checksum-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let tempFile = tempDir.appendingPathComponent("Fovea-1.4.0-macOS.zip")
         try "fovea-release-archive".data(using: .utf8)!.write(to: tempFile)
         let digest = try AppUpdater.sha256Hex(ofFile: tempFile)
 

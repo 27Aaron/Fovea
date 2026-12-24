@@ -148,11 +148,8 @@ final class AlignmentControlPillPanel: NSPanel {
             }
 
             let iconName = activeSeam.isVerticalSeam ? "align.vertical.center" : "align.horizontal.center"
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
-            let img = NSImage(systemSymbolName: iconName, accessibilityDescription: nil)?
-                .withSymbolConfiguration(cfg)
-            img?.isTemplate = true
-            seamIconView.image = img
+            seamIconView.image = temotoCenteredSymbolImage(iconName, pointSize: 13.5, weight: .semibold, boxSize: TemotoSpace.x4)
+            seamIconView.imageScaling = .scaleNone
 
             if activeSeam.isVerticalSeam {
                 leadingButton.configure(title: "顶对齐", symbolName: "align.vertical.top", active: false)

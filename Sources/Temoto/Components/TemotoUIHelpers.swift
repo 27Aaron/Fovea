@@ -10,6 +10,127 @@ func temotoWithoutImplicitLayerActions(_ body: () -> Void) {
     body()
 }
 
+private struct TemotoCenteredSymbolKey: Hashable {
+    let name: String
+    let pointSizeTenths: Int
+    let weightRaw: CGFloat
+    let boxSizeTenths: Int
+}
+
+@MainActor
+private var temotoCenteredSymbolCache: [TemotoCenteredSymbolKey: NSImage] = [:]
+
+/// Renders an SF Symbol into a cached vector-backed template image whose drawn alpha bounds sit
+/// dead-center in a square `boxSize`, eliminating per-glyph baseline and metric drift in AppKit views.
+@MainActor
+func temotoCenteredSymbolImage(
+    _ name: String,
+    pointSize: CGFloat,
+    weight: NSFont.Weight = .medium,
+    boxSize: CGFloat? = nil,
+    accessibilityDescription: String? = nil
+) -> NSImage? {
+    let targetBox = boxSize ?? ceil(pointSize * 1.35)
+    let key = TemotoCenteredSymbolKey(
+        name: name,
+        pointSizeTenths: Int((pointSize * 10).rounded()),
+        weightRaw: weight.rawValue,
+        boxSizeTenths: Int((targetBox * 10).rounded())
+    )
+    if let cached = temotoCenteredSymbolCache[key] {
+        return cached
+    }
+
+    let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
+    guard let src = NSImage(systemSymbolName: name, accessibilityDescription: accessibilityDescription)?
+        .withSymbolConfiguration(cfg) else {
+        return nil
+    }
+    let srcSize = src.size
+    guard srcSize.width > 0, srcSize.height > 0 else {
+        src.isTemplate = true
+        return src
+    }
+
+    let scale = 2
+    let pw = max(1, Int(ceil(srcSize.width)) * scale)
+    let ph = max(1, Int(ceil(srcSize.height)) * scale)
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pw,
+        pixelsHigh: ph,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else {
+        src.isTemplate = true
+        return src
+    }
+    rep.size = NSSize(width: CGFloat(pw) / CGFloat(scale), height: CGFloat(ph) / CGFloat(scale))
+    guard let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else {
+        src.isTemplate = true
+        return src
+    }
+
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = nsCtx
+    src.draw(in: NSRect(origin: .zero, size: srcSize), from: .zero, operation: .sourceOver, fraction: 1.0)
+    NSGraphicsContext.restoreGraphicsState()
+
+    var minX = pw
+    var maxX = -1
+    var minY = ph
+    var maxY = -1
+    for y in 0..<ph {
+        for x in 0..<pw {
+            if (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.08 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+    }
+    guard maxX >= minX, maxY >= minY else {
+        src.isTemplate = true
+        return src
+    }
+
+    let glyphMinX = CGFloat(minX) / CGFloat(scale)
+    let glyphMaxX = CGFloat(maxX + 1) / CGFloat(scale)
+    let repH = CGFloat(ph) / CGFloat(scale)
+    let glyphMinY = repH - CGFloat(maxY + 1) / CGFloat(scale)
+    let glyphMaxY = repH - CGFloat(minY) / CGFloat(scale)
+    let glyphW = max(1, glyphMaxX - glyphMinX)
+    let glyphH = max(1, glyphMaxY - glyphMinY)
+
+    let fitScale = min(1.0, min(targetBox / glyphW, targetBox / glyphH))
+    let drawW = srcSize.width * fitScale
+    let drawH = srcSize.height * fitScale
+    let glyphCenterX = ((glyphMinX + glyphMaxX) * 0.5) * fitScale
+    let glyphCenterY = ((glyphMinY + glyphMaxY) * 0.5) * fitScale
+    let drawOriginX = round((targetBox * 0.5 - glyphCenterX) * 2.0) / 2.0
+    let drawOriginY = round((targetBox * 0.5 - glyphCenterY) * 2.0) / 2.0
+
+    let centered = NSImage(size: NSSize(width: targetBox, height: targetBox), flipped: false) { _ in
+        src.draw(
+            in: NSRect(x: drawOriginX, y: drawOriginY, width: drawW, height: drawH),
+            from: .zero,
+            operation: .sourceOver,
+            fraction: 1.0
+        )
+        return true
+    }
+    centered.isTemplate = true
+    centered.accessibilityDescription = accessibilityDescription
+    temotoCenteredSymbolCache[key] = centered
+    return centered
+}
+
 extension NSView {
     var temotoIsDarkAppearance: Bool {
         effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -137,19 +258,20 @@ final class TemotoIconTileView: NSView {
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.75
 
-        iconView.imageScaling = .scaleProportionallyDown
+        iconView.imageScaling = .scaleNone
         iconView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(iconView)
 
         setSymbol(symbolName, tint: tint, pointSize: pointSize, weight: weight)
 
+        let box = min(dimension - 8, 18)
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: dimension),
             heightAnchor.constraint(equalToConstant: dimension),
             iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: min(dimension - 10, 16)),
-            iconView.heightAnchor.constraint(equalToConstant: min(dimension - 10, 16))
+            iconView.widthAnchor.constraint(equalToConstant: box),
+            iconView.heightAnchor.constraint(equalToConstant: box)
         ])
         setContentHuggingPriority(.required, for: .horizontal)
         setContentHuggingPriority(.required, for: .vertical)
@@ -175,11 +297,8 @@ final class TemotoIconTileView: NSView {
         if let tint {
             tintColor = tint
         }
-        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        iconView.image = img
+        let box = min(dimension - 8, 18)
+        iconView.image = temotoCenteredSymbolImage(symbolName, pointSize: pointSize, weight: weight, boxSize: box)
         updateAppearance()
     }
 
@@ -218,7 +337,7 @@ final class TemotoNeutralIconWellView: NSView {
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.5
 
-        iconView.imageScaling = .scaleProportionallyDown
+        iconView.imageScaling = .scaleNone
         iconView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(iconView)
 
@@ -227,8 +346,8 @@ final class TemotoNeutralIconWellView: NSView {
             heightAnchor.constraint(equalToConstant: dimension),
             iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 17),
-            iconView.heightAnchor.constraint(equalToConstant: 17)
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20)
         ])
         setContentHuggingPriority(.required, for: .horizontal)
         setContentHuggingPriority(.required, for: .vertical)
@@ -247,11 +366,13 @@ final class TemotoNeutralIconWellView: NSView {
     }
 
     func setSymbol(_ symbolName: String, accessibilityDescription: String? = nil) {
-        let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityDescription)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        iconView.image = img
+        iconView.image = temotoCenteredSymbolImage(
+            symbolName,
+            pointSize: 14,
+            weight: .medium,
+            boxSize: 20,
+            accessibilityDescription: accessibilityDescription
+        )
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -700,7 +821,7 @@ final class TemotoIconButton: NSControl {
         // Manual frame inside fixed square iconContainer allows smooth frameCenterRotation without Auto Layout fighting.
         iconView.translatesAutoresizingMaskIntoConstraints = true
         iconView.frame = NSRect(x: 0, y: 0, width: iconBoxSize, height: iconBoxSize)
-        iconView.imageScaling = .scaleProportionallyDown
+        iconView.imageScaling = .scaleNone
         iconContainer.addSubview(iconView)
 
         setSymbol(symbolName, pointSize: pointSize, weight: weight)
@@ -733,11 +854,7 @@ final class TemotoIconButton: NSControl {
     }
 
     func setSymbol(_ name: String, pointSize: CGFloat = 12.5, weight: NSFont.Weight = .medium) {
-        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-        let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(config)
-        img?.isTemplate = true
-        iconView.image = img
+        iconView.image = temotoCenteredSymbolImage(name, pointSize: pointSize, weight: weight, boxSize: iconBoxSize)
     }
 
     func setIconRotation(
@@ -964,11 +1081,8 @@ final class TemotoActionPillButton: NSControl {
         setAccessibilityLabel(title)
         if let symbolName {
             let pointSize: CGFloat = style == .inline ? 10 : 11.5
-            let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
-            let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-                .withSymbolConfiguration(cfg)
-            img?.isTemplate = true
-            iconView.image = img
+            let box: CGFloat = style == .inline ? 13 : 14
+            iconView.image = temotoCenteredSymbolImage(symbolName, pointSize: pointSize, weight: .semibold, boxSize: box)
             iconView.isHidden = isBusy
         } else {
             iconView.image = nil
@@ -986,7 +1100,7 @@ final class TemotoActionPillButton: NSControl {
         layer?.cornerCurve = .continuous
         layer?.borderWidth = style == .inline ? 0 : 0.5
 
-        iconView.imageScaling = .scaleProportionallyDown
+        iconView.imageScaling = .scaleNone
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconView.setContentHuggingPriority(.required, for: .horizontal)
 
@@ -1365,11 +1479,9 @@ final class TemotoPopUpButton: NSControl {
         titleLabel.setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
 
         let chevronPointSize: CGFloat = style == .inline ? 8.5 : 9.5
-        let chevronCfg = NSImage.SymbolConfiguration(pointSize: chevronPointSize, weight: .semibold)
-        let chevronImg = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
-            .withSymbolConfiguration(chevronCfg)
-        chevronImg?.isTemplate = true
-        chevronView.image = chevronImg
+        let chevronBox: CGFloat = style == .inline ? 10 : 12
+        chevronView.image = temotoCenteredSymbolImage("chevron.up.chevron.down", pointSize: chevronPointSize, weight: .semibold, boxSize: chevronBox)
+        chevronView.imageScaling = .scaleNone
         chevronView.contentTintColor = TemotoColor.subtleIcon
         chevronView.translatesAutoresizingMaskIntoConstraints = false
         chevronView.setContentHuggingPriority(.required, for: .horizontal)

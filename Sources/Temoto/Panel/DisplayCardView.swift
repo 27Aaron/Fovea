@@ -809,12 +809,8 @@ final class DisplayCardView: NSView {
 
     private func makeSettingRowIcon(_ symbolName: String, pointSize: CGFloat) -> NSImageView {
         let icon = NSImageView()
-        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
-        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        icon.image = img
-        icon.imageScaling = .scaleProportionallyDown
+        icon.image = temotoCenteredSymbolImage(symbolName, pointSize: pointSize, weight: .medium, boxSize: 15)
+        icon.imageScaling = .scaleNone
         icon.contentTintColor = TemotoColor.subtleIcon
         icon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

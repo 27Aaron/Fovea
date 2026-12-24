@@ -131,11 +131,8 @@ final class ColorModeSectionView: NSView {
         modesStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
         let infoIcon = NSImageView()
-        let cfg = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .medium)
-        let img = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        infoIcon.image = img
+        infoIcon.image = temotoCenteredSymbolImage("info.circle", pointSize: 10.5, weight: .medium, boxSize: 13)
+        infoIcon.imageScaling = .scaleNone
         infoIcon.contentTintColor = TemotoColor.subtleIcon
         infoIcon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -166,7 +163,7 @@ final class ColorModeSectionView: NSView {
         bodyStack.addArrangedSubview(protectionSeparator)
         protectionSeparator.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
-        protectionIconView.imageScaling = .scaleProportionallyDown
+        protectionIconView.imageScaling = .scaleNone
         protectionIconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             protectionIconView.widthAnchor.constraint(equalToConstant: 14),
@@ -209,11 +206,8 @@ final class ColorModeSectionView: NSView {
         ditheringSeparator.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
         let icon = NSImageView()
-        let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .medium)
-        let img = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        icon.image = img
+        icon.image = temotoCenteredSymbolImage("waveform", pointSize: 11, weight: .medium, boxSize: 14)
+        icon.imageScaling = .scaleNone
         icon.contentTintColor = TemotoColor.subtleIcon
         icon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -270,11 +264,8 @@ final class ColorModeSectionView: NSView {
         inlineDitheringContainer.isHidden = true
 
         let icon = NSImageView()
-        let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-        let img = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        icon.image = img
+        icon.image = temotoCenteredSymbolImage("waveform", pointSize: 12, weight: .medium, boxSize: 15)
+        icon.imageScaling = .scaleNone
         icon.contentTintColor = TemotoColor.subtleIcon
         icon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -381,11 +372,7 @@ final class ColorModeSectionView: NSView {
                 shieldName = "shield"
                 shieldTint = .tertiaryLabelColor
             }
-            let shieldCfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
-            let shieldImg = NSImage(systemSymbolName: shieldName, accessibilityDescription: nil)?
-                .withSymbolConfiguration(shieldCfg)
-            shieldImg?.isTemplate = true
-            protectionIconView.image = shieldImg
+            protectionIconView.image = temotoCenteredSymbolImage(shieldName, pointSize: 11.5, weight: .semibold, boxSize: 14)
             protectionIconView.contentTintColor = shieldTint
 
             ditheringSeparator.isHidden = !hasDithering
@@ -618,12 +605,10 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         setAccessibilityRole(.disclosureTriangle)
         setAccessibilityLabel("色彩模式")
 
-        let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-        let paletteImg = (NSImage(systemSymbolName: "swatchpalette", accessibilityDescription: nil)
-            ?? NSImage(systemSymbolName: "paintpalette", accessibilityDescription: nil))?
-            .withSymbolConfiguration(cfg)
-        paletteImg?.isTemplate = true
+        let paletteImg = temotoCenteredSymbolImage("swatchpalette", pointSize: 12, weight: .medium, boxSize: 15)
+            ?? temotoCenteredSymbolImage("paintpalette", pointSize: 12, weight: .medium, boxSize: 15)
         iconView.image = paletteImg
+        iconView.imageScaling = .scaleNone
         iconView.contentTintColor = TemotoColor.subtleIcon
         iconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -634,11 +619,14 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         titleLabel.font = TemotoTypography.control
         titleLabel.textColor = .labelColor
 
-        let shieldCfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-        let shieldImg = NSImage(systemSymbolName: "checkmark.shield.fill", accessibilityDescription: "自动设定保护已生效")?
-            .withSymbolConfiguration(shieldCfg)
-        shieldImg?.isTemplate = true
-        protectedDot.image = shieldImg
+        protectedDot.image = temotoCenteredSymbolImage(
+            "checkmark.shield.fill",
+            pointSize: 10,
+            weight: .semibold,
+            boxSize: 12,
+            accessibilityDescription: "自动设定保护已生效"
+        )
+        protectedDot.imageScaling = .scaleNone
         protectedDot.contentTintColor = NSColor.controlAccentColor.withAlphaComponent(0.86)
         protectedDot.isHidden = true
         protectedDot.toolTip = "自动设定保护已生效"
@@ -657,10 +645,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         summaryLabel.setContentHuggingPriority(.required, for: .horizontal)
         summaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let chevronCfg = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
-        let chevronImg = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
-            .withSymbolConfiguration(chevronCfg)
-        chevronImg?.isTemplate = true
+        let chevronImg = temotoCenteredSymbolImage("chevron.right", pointSize: 9, weight: .semibold, boxSize: 10)
 
         chevronContainer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -670,7 +655,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
 
         chevronView.translatesAutoresizingMaskIntoConstraints = true
         chevronView.frame = NSRect(x: 0, y: 0, width: 10, height: 10)
-        chevronView.imageScaling = .scaleProportionallyDown
+        chevronView.imageScaling = .scaleNone
         chevronView.image = chevronImg
         chevronView.contentTintColor = TemotoColor.subtleIcon
         chevronContainer.addSubview(chevronView)
@@ -933,13 +918,14 @@ private final class ColorModeOptionRowView: NSControl {
         setAccessibilityLabel(mode.fullSummary)
 
         let indicator = NSImageView()
-        let indCfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
-        let indImg = NSImage(
-            systemSymbolName: isSelectedMode ? "checkmark.circle.fill" : "circle",
+        indicator.image = temotoCenteredSymbolImage(
+            isSelectedMode ? "checkmark.circle.fill" : "circle",
+            pointSize: 11.5,
+            weight: .semibold,
+            boxSize: 13,
             accessibilityDescription: isSelectedMode ? "当前色彩模式" : nil
-        )?.withSymbolConfiguration(indCfg)
-        indImg?.isTemplate = true
-        indicator.image = indImg
+        )
+        indicator.imageScaling = .scaleNone
         indicator.contentTintColor = isSelectedMode ? .controlAccentColor : .secondaryLabelColor
         indicator.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

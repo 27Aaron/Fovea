@@ -454,9 +454,7 @@ final class TemotoPillSlider: NSControl {
     }
 
     private func drawOverlayContent(in rect: NSRect, color: NSColor) {
-        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-        if let symbolImage = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(symbolConfig) {
+        if let symbolImage = temotoCenteredSymbolImage(symbolName, pointSize: 12, weight: .semibold, boxSize: 16) {
             let tinted = tintedTemplateImage(symbolImage, color: color)
             let imgSize = tinted.size
             let imgOrigin = NSPoint(

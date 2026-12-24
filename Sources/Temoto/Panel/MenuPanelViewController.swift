@@ -57,7 +57,7 @@ final class MenuPanelViewController: NSViewController {
         symbolName: "rectangle.portrait.and.arrow.right",
         accessibilityLabel: "退出 Temoto",
         tooltip: "退出 Temoto",
-        pointSize: 11.5,
+        pointSize: 12,
         weight: .medium,
         dimension: 24
     )
@@ -348,12 +348,14 @@ final class MenuPanelViewController: NSViewController {
         visualEffectView.addSubview(headerView)
 
         let brandIcon = NSImageView()
-        let iconConfig = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
-        let img = NSImage(systemSymbolName: "display.2", accessibilityDescription: "Temoto")?
-            .withSymbolConfiguration(iconConfig)
-        img?.isTemplate = true
-        brandIcon.image = img
-        brandIcon.imageScaling = .scaleProportionallyDown
+        brandIcon.image = temotoCenteredSymbolImage(
+            "display.2",
+            pointSize: 13.5,
+            weight: .semibold,
+            boxSize: TemotoSpace.x4,
+            accessibilityDescription: "Temoto"
+        )
+        brandIcon.imageScaling = .scaleNone
         brandIcon.contentTintColor = .controlAccentColor
         brandIcon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -975,13 +977,14 @@ final class MenuPanelViewController: NSViewController {
 
         for item in items {
             let icon = NSImageView()
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-            let img = NSImage(
-                systemSymbolName: item.isBuiltin ? "laptopcomputer" : "display",
+            icon.image = temotoCenteredSymbolImage(
+                item.isBuiltin ? "laptopcomputer" : "display",
+                pointSize: 13,
+                weight: .medium,
+                boxSize: TemotoSpace.x4,
                 accessibilityDescription: item.name
-            )?.withSymbolConfiguration(cfg)
-            img?.isTemplate = true
-            icon.image = img
+            )
+            icon.imageScaling = .scaleNone
             icon.contentTintColor = .tertiaryLabelColor
             icon.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

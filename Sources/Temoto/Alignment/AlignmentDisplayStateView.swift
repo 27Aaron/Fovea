@@ -119,11 +119,8 @@ final class AlignmentDisplayStateView: NSView {
             activeDot.heightAnchor.constraint(equalToConstant: 10)
         ])
 
-        let lockCfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        let lockImg = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(lockCfg)
-        lockImg?.isTemplate = true
-        lockIconView.image = lockImg
+        lockIconView.image = temotoCenteredSymbolImage("lock.fill", pointSize: 13, weight: .semibold, boxSize: 15)
+        lockIconView.imageScaling = .scaleNone
         lockIconView.contentTintColor = NSColor.white.withAlphaComponent(0.60)
         lockIconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

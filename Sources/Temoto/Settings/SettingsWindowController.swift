@@ -984,11 +984,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         var leadingViews: [NSView] = []
         if let leadingIcon {
             let icon = NSImageView()
-            let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
-            let img = NSImage(systemSymbolName: leadingIcon, accessibilityDescription: nil)?
-                .withSymbolConfiguration(cfg)
-            img?.isTemplate = true
-            icon.image = img
+            icon.image = temotoCenteredSymbolImage(leadingIcon, pointSize: 12, weight: .medium, boxSize: 14)
+            icon.imageScaling = .scaleNone
             icon.contentTintColor = TemotoColor.subtleSubtitle
             icon.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

@@ -363,8 +363,10 @@ private func foveaMediaKeyEventCallback(
     userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
     guard let userInfo else { return Unmanaged.passUnretained(event) }
-    let service = Unmanaged<MediaKeyService>.fromOpaque(userInfo).takeUnretainedValue()
-    return service.handleEventFromTapThread(type: type, event: event)
+    return autoreleasepool {
+        let service = Unmanaged<MediaKeyService>.fromOpaque(userInfo).takeUnretainedValue()
+        return service.handleEventFromTapThread(type: type, event: event)
+    }
 }
 
 private func foveaHIDBrightnessCallback(
@@ -374,8 +376,10 @@ private func foveaHIDBrightnessCallback(
     value: IOHIDValue
 ) {
     guard let context else { return }
-    let service = Unmanaged<MediaKeyService>.fromOpaque(context).takeUnretainedValue()
-    service.handleHIDValueOnTapThread(value)
+    autoreleasepool {
+        let service = Unmanaged<MediaKeyService>.fromOpaque(context).takeUnretainedValue()
+        service.handleHIDValueOnTapThread(value)
+    }
 }
 
 private final class TapDecisionLatch: @unchecked Sendable {
@@ -451,10 +455,12 @@ public final class MediaKeyService: @unchecked Sendable {
     private struct SharedTapState {
         var mainIsLate = false
         var latePresses = 0
+        var lateRecoveryScheduled = false
         var lastTookBrightness = false
         var lastTookVolume = false
         var policy = MediaKeyPolicy()
         var brightnessDedup = BrightnessKeyDeduplicator()
+        var hidCapturedBrightnessKeys: Set<MediaKeyCode> = []
     }
     private nonisolated let tapState = OSAllocatedUnfairLock(initialState: SharedTapState())
 
@@ -577,20 +583,45 @@ public final class MediaKeyService: @unchecked Sendable {
 
     public func stop() {
         stopTrustWatchdog()
-        stopHIDBrightnessListener()
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            if let source = runLoopSource {
-                CFRunLoopRemoveSource(Self.tapRunLoop, source, .commonModes)
-                CFRunLoopWakeUp(Self.tapRunLoop)
-            }
-            FoveaLog.mediaKey.notice("media key CGEventTap removed")
-        }
+
+        let tapToClose = eventTap
+        let sourceToRemove = runLoopSource
+        let managerToClose = hidManager
         eventTap = nil
         runLoopSource = nil
+        hidManager = nil
+
+        if tapToClose != nil || sourceToRemove != nil || managerToClose != nil {
+            let done = DispatchSemaphore(value: 0)
+            CFRunLoopPerformBlock(Self.tapRunLoop, CFRunLoopMode.commonModes.rawValue) {
+                if let manager = managerToClose {
+                    IOHIDManagerRegisterInputValueCallback(manager, nil, nil)
+                    IOHIDManagerUnscheduleFromRunLoop(manager, Self.tapRunLoop, CFRunLoopMode.commonModes.rawValue)
+                    IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+                }
+                if let tap = tapToClose {
+                    CGEvent.tapEnable(tap: tap, enable: false)
+                    CFMachPortInvalidate(tap)
+                }
+                if let source = sourceToRemove {
+                    CFRunLoopRemoveSource(Self.tapRunLoop, source, .commonModes)
+                }
+                done.signal()
+            }
+            CFRunLoopWakeUp(Self.tapRunLoop)
+            _ = done.wait(timeout: .now() + 1.0)
+            if tapToClose != nil {
+                FoveaLog.mediaKey.notice("media key CGEventTap removed")
+            }
+        }
+
         tapState.withLock {
+            $0.mainIsLate = false
+            $0.latePresses = 0
+            $0.lateRecoveryScheduled = false
             $0.policy.reset()
             $0.brightnessDedup.reset()
+            $0.hidCapturedBrightnessKeys.removeAll()
         }
         selfRetained?.release()
         selfRetained = nil
@@ -614,14 +645,6 @@ public final class MediaKeyService: @unchecked Sendable {
             return
         }
         hidManager = manager
-    }
-
-    private func stopHIDBrightnessListener() {
-        guard let manager = hidManager else { return }
-        hidManager = nil
-        IOHIDManagerRegisterInputValueCallback(manager, nil, nil)
-        IOHIDManagerUnscheduleFromRunLoop(manager, Self.tapRunLoop, CFRunLoopMode.commonModes.rawValue)
-        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
     }
 
     private func scheduleRetryUntilArmed() {
@@ -727,10 +750,18 @@ public final class MediaKeyService: @unchecked Sendable {
         guard shouldAccept else { return }
 
         if keyEvent.phase == .up {
-            let decision = tapState.withLock { $0.policy.decide(event: keyEvent, canCapture: false) }
-            if case .consume(_, let released) = decision, released != nil {
+            let shouldRelease = tapState.withLock { state -> Bool in
+                let hidMatched = state.hidCapturedBrightnessKeys.remove(keyEvent.code) != nil
+                let decision = state.policy.decide(event: keyEvent, canCapture: false)
+                if case .consume(_, let released) = decision, released != nil {
+                    return true
+                }
+                return hidMatched
+            }
+            if shouldRelease {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        guard self.eventTap != nil else { return }
                         _ = self.onBrightnessKeyEvent?(keyEvent)
                     }
                 }
@@ -744,11 +775,18 @@ public final class MediaKeyService: @unchecked Sendable {
             return
         }
 
+        tapState.withLock { state in
+            _ = state.hidCapturedBrightnessKeys.insert(keyEvent.code)
+        }
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                guard self.eventTap != nil else { return }
                 let fine = keyEvent.modifiers.contains([.option, .shift])
                 let canHandle = self.canCaptureOnMain(code: keyEvent.code, fine: fine)
-                guard canHandle else { return }
+                guard canHandle else {
+                    self.tapState.withLock { _ = $0.hidCapturedBrightnessKeys.remove(keyEvent.code) }
+                    return
+                }
                 let action: MediaKeyAction = keyEvent.code == .brightnessUp
                     ? .brightnessUp(fine: fine)
                     : .brightnessDown(fine: fine)
@@ -809,6 +847,7 @@ public final class MediaKeyService: @unchecked Sendable {
                 if shouldDispatch, let released, released.isBrightness {
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
+                            guard self.eventTap != nil else { return }
                             _ = self.onBrightnessKeyEvent?(keyEvent)
                         }
                     }
@@ -866,24 +905,44 @@ public final class MediaKeyService: @unchecked Sendable {
         let isBareOption = (keyEvent.modifiers == .option)
         let fine = keyEvent.modifiers.contains([.option, .shift])
 
-        let (isLate, lastDecision, allowQueue) = tapState.withLock { state -> (Bool, Bool, Bool) in
+        let (isLate, lastDecision, allowQueue, needRecoveryProbe) = tapState.withLock { state -> (Bool, Bool, Bool, Bool) in
             let last = isVolume ? state.lastTookVolume : state.lastTookBrightness
             let room = state.mainIsLate && last && !isBareOption && dispatchActionIfConsumed
                 && state.latePresses < Self.maxQueuedLatePresses
             if room {
                 state.latePresses += 1
             }
-            return (state.mainIsLate, last, room)
+            let scheduleProbe = state.mainIsLate && !room && !state.lateRecoveryScheduled
+            if scheduleProbe {
+                state.lateRecoveryScheduled = true
+            }
+            return (state.mainIsLate, last, room, scheduleProbe)
         }
 
         if isLate {
             if allowQueue, let action = Self.action(for: keyEvent, fine: fine) {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        defer {
+                            self.tapState.withLock {
+                                $0.mainIsLate = false
+                                $0.latePresses = 0
+                                $0.lateRecoveryScheduled = false
+                            }
+                        }
+                        guard self.eventTap != nil else { return }
                         if keyEvent.code.isBrightness, self.onBrightnessKeyEvent?(keyEvent) == true {
                             return
                         }
                         _ = self.routeActionOnMain(action)
+                    }
+                }
+            } else if needRecoveryProbe {
+                DispatchQueue.main.async {
+                    self.tapState.withLock {
+                        $0.mainIsLate = false
+                        $0.latePresses = 0
+                        $0.lateRecoveryScheduled = false
                     }
                 }
             }
@@ -893,11 +952,20 @@ public final class MediaKeyService: @unchecked Sendable {
         let latch = TapDecisionLatch()
         DispatchQueue.main.async {
             let startMode = latch.beginOnMain()
-            self.tapState.withLock {
-                $0.mainIsLate = false
-                $0.latePresses = 0
+            defer {
+                self.tapState.withLock {
+                    $0.mainIsLate = false
+                    $0.latePresses = 0
+                    $0.lateRecoveryScheduled = false
+                }
             }
             MainActor.assumeIsolated {
+                guard self.eventTap != nil else {
+                    if case .answerSync = startMode {
+                        latch.finishSync(result: false)
+                    }
+                    return
+                }
                 switch startMode {
                 case .answerSync:
                     if isBareOption {

@@ -20,8 +20,7 @@ private struct FoveaCenteredSymbolKey: Hashable {
 @MainActor
 private var foveaCenteredSymbolCache: [FoveaCenteredSymbolKey: NSImage] = [:]
 
-/// Renders an SF Symbol into a cached vector-backed template image whose drawn alpha bounds sit
-/// dead-center in a square `boxSize`, eliminating per-glyph baseline and metric drift in AppKit views.
+/// Centers an SF Symbol's alpha bounds in a cached square template image.
 @MainActor
 func foveaCenteredSymbolImage(
     _ name: String,
@@ -450,7 +449,7 @@ final class FoveaCardContainerView: NSView {
         updateAppearanceColors(animated: animated)
     }
 
-    /// Atomically updates both hover and expanded states in a single transition to prevent a 1-frame dark blink.
+    // Single transition prevents a 1-frame blink between hover and expanded states.
     func transitionState(hovered: Bool, activeExpanded: Bool, animated: Bool) {
         guard isHoveredHighlight != hovered || isActiveExpanded != activeExpanded else { return }
         isSuppressingAppearanceUpdates = true
@@ -827,7 +826,7 @@ final class FoveaIconButton: NSControl {
         iconContainer.translatesAutoresizingMaskIntoConstraints = false
         addSubview(iconContainer)
 
-        // Manual frame inside fixed square iconContainer allows smooth frameCenterRotation without Auto Layout fighting.
+        // Manual frame avoids Auto Layout conflicting with frameCenterRotation.
         iconView.translatesAutoresizingMaskIntoConstraints = true
         iconView.frame = NSRect(x: 0, y: 0, width: iconBoxSize, height: iconBoxSize)
         iconView.imageScaling = .scaleNone
@@ -873,7 +872,7 @@ final class FoveaIconButton: NSControl {
         timingFunction: CAMediaTimingFunction = FoveaMotion.silkyDeceleration
     ) {
         isIconRotatedDown = expanded
-        // Non-flipped AppKit coordinates: -90 deg rotates chevron.right clockwise to point downward.
+        // Non-flipped coordinates: -90 deg rotates clockwise.
         let targetDegrees: CGFloat = expanded ? -90 : 0
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
@@ -1504,7 +1503,6 @@ final class FoveaPopUpButton: NSControl {
         }
     }
 
-    /// Displays an active non-selectable status label (e.g. physical transport detected when DDC readback is non-standard).
     func setCurrentStatusTitle(_ title: String) {
         currentSelectedTag = -1
         for item in popUpMenu.items where !item.isSeparatorItem {

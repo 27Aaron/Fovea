@@ -48,7 +48,6 @@ public enum DisplayArrangementMath {
         }
     }
 
-    /// Computes display origins that preserve relative alignment and main-display status when `targetID` is replaced by `newID`.
     public static func computeOriginsForReplacement(
         replacing targetID: CGDirectDisplayID,
         with newID: CGDirectDisplayID,
@@ -128,7 +127,6 @@ public enum DisplayArrangementMath {
                 }
             }
 
-            // Propagate shifts transitively across chained external displays (e.g. Main | B | C).
             while !frontier.isEmpty && !unplaced.isEmpty {
                 let current = frontier.removeFirst()
                 var remaining: [DisplayFrame] = []
@@ -376,7 +374,6 @@ public final class MirrorService: @unchecked Sendable {
                     return false
                 }
             }
-            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
             return CGCompleteDisplayConfiguration(cfg, .forSession) == .success
         }
     }
@@ -404,7 +401,6 @@ public final class MirrorService: @unchecked Sendable {
                     return false
                 }
             }
-            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
             return CGCompleteDisplayConfiguration(cfg, .forSession) == .success
         }
     }
@@ -427,12 +423,10 @@ public final class MirrorService: @unchecked Sendable {
                     return false
                 }
             }
-            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
             return CGCompleteDisplayConfiguration(cfg, persistence) == .success
         }
     }
 
-    /// Synchronous unmirror for `applicationWillTerminate` teardown.
     @discardableResult
     public func disableMirrorSync(displayID: CGDirectDisplayID) -> Bool {
         guard displayID != kCGNullDirectDisplay else { return false }
@@ -445,7 +439,6 @@ public final class MirrorService: @unchecked Sendable {
             CGCancelDisplayConfiguration(cfg)
             return false
         }
-        // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
         return CGCompleteDisplayConfiguration(cfg, .forSession) == .success
     }
 }

@@ -29,7 +29,6 @@ public enum HiDPIOverrideError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
-/// Generates atomic shell scripts to install or remove macOS display HiDPI override plists.
 public enum HiDPIOverrideCommand {
     public static let defaultOverridesRoot = "/Library/Displays/Contents/Resources/Overrides"
     public static let defaultOwner = "root:wheel"
@@ -273,7 +272,6 @@ public enum HiDPIOverrideCommand {
         """
     }
 
-    /// Escapes `script` at the Unicode scalar level for embedding inside an AppleScript double-quoted string.
     public static func appleScriptLiteral(_ script: String) -> String {
         var result = ""
         result.reserveCapacity(script.unicodeScalars.count + 32)

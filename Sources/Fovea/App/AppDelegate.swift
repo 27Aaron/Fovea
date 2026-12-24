@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
-    // Accessory apps have no default main menu; install one so standard Cmd+A/C/V/X/Z/W/Q shortcuts work.
+    // Accessory apps lack a default main menu; install one for standard Cmd shortcuts.
     private func setupMainMenu() {
         let mainMenu = NSMenu()
 
@@ -199,8 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        // Pop up in global screen coordinates on the exact screen under the cursor so multi-display
-        // secondary menu bars never open the context menu on another screen's active menu bar.
+        // Open at global cursor coordinates so secondary menu bars show on the clicked screen.
         let mouseLocation = NSEvent.mouseLocation
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) })
             ?? button.window?.screen
@@ -389,7 +388,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                // Allow saved calibrated layout recovery once displays finish re-enumerating after wake.
                 self?.lastAutoRestoredTopologyKey = nil
             }
         }

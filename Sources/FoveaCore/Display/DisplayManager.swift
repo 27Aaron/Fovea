@@ -70,7 +70,7 @@ public final class DisplayManager {
         displays.first { $0.displayUUID == uuid }
     }
 
-    /// Registers display/workspace observers and enumerates displays (idempotent).
+    /// Idempotent.
     public func start() {
         guard !isStarted else { return }
         isStarted = true
@@ -422,7 +422,7 @@ public final class DisplayManager {
 
         wakeRecoveryTask?.cancel()
         wakeRecoveryTask = Task { @MainActor [weak self] in
-            // Wait for external monitors' DDC microcontrollers to power up after wake.
+            // External monitors often take 1.5s–4s after wake before their DDC MCU responds.
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled, let self else { return }
 
@@ -430,7 +430,6 @@ public final class DisplayManager {
             DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "wake")
             self.onDisplaysDidWake?(self.displays)
 
-            // Second probe for monitors that need 3-4s after wake before answering DDC.
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled else { return }
             for display in self.displays where !display.isBuiltin && !display.isVirtual {

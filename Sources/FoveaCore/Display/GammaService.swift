@@ -28,7 +28,6 @@ public struct GammaTable: Equatable, Sendable {
             || blue.contains(where: { $0 > 0.001 })
     }
 
-    /// Scales each RGB channel against this baseline table without compounding rounding loss.
     public func scaled(by factor: Double, allowZero: Bool = false) -> GammaTable {
         if allowZero && factor <= 0.0001 {
             let count = Int(sampleCount)
@@ -263,7 +262,7 @@ public final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Drops in-memory state for a disconnected ID while keeping persisted UUID settings.
+    /// Drops in-memory state for a disconnected ID; persisted UUID settings stay intact.
     public func invalidate(for displayID: CGDirectDisplayID) {
         lock.withLock {
             displayGenerations[displayID] = (displayGenerations[displayID] ?? 0) &+ 1
@@ -302,7 +301,6 @@ public final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Waits for queued gamma work to complete (primarily for deterministic testing).
     public func flushSync() {
         queue.sync {}
     }

@@ -92,7 +92,6 @@ public enum MediaKeyDecision: Equatable, Sendable {
     case consume(action: MediaKeyAction?, released: MediaKeyCode?)
 }
 
-/// Pure state machine pairing keyDown/keyUp consumption and Option-key temporary system passthrough.
 public struct MediaKeyPolicy: Equatable, Sendable {
     private var consumedKeys: Set<MediaKeyCode> = []
     private var optionPassedKeys: Set<MediaKeyCode> = []
@@ -159,7 +158,6 @@ public struct MediaKeyPolicy: Equatable, Sendable {
     }
 }
 
-/// Bidirectional time-window deduplicator between `CGEventTap` and `IOHIDManager` brightness keys.
 public struct BrightnessKeyDeduplicator: Equatable, Sendable {
     private struct Key: Hashable {
         let code: MediaKeyCode
@@ -228,7 +226,7 @@ public enum MediaKeyParser {
     public static let hidUsageBrightnessUp: UInt32 = 0x006F
     public static let hidUsageBrightnessDown: UInt32 = 0x0070
 
-    /// Decodes `NX_SYSDEFINED` key-down events (`subtype == 8`); returns `nil` on key-up.
+    /// Returns `nil` on key-up.
     public static func parseSystemDefined(
         subtype: Int16,
         data1: Int,
@@ -248,7 +246,6 @@ public enum MediaKeyParser {
         }
     }
 
-    /// Decodes both key-down (`0x0A`) and key-up (`0x0B`) `NX_SYSDEFINED` media events.
     public static func parseSystemDefinedEvent(
         subtype: Int16,
         data1: Int,
@@ -330,7 +327,6 @@ public enum MediaKeyParser {
         )
     }
 
-    /// Decodes HID Consumer Page (`0x0C`) brightness controls (`0x006F` up / `0x0070` down).
     public static func parseHIDConsumerBrightness(
         usagePage: UInt32,
         usage: UInt32,

@@ -32,7 +32,6 @@ public final class InputSourceService {
             && !display.ddcDisabledByUser
     }
 
-    /// Merges DDC capabilities, EDID brand presets, custom ports, hidden codes, and current active source.
     public func selectableInputs(for display: DisplayInfo) -> [DDCInputSource] {
         let settings = AppSettings.shared
         let uuid = display.displayUUID
@@ -51,7 +50,6 @@ public final class InputSourceService {
         return resolved.isEmpty ? DDCInputSource.standardSources : resolved
     }
 
-    /// Recomputes `display.supportedInputSources` after custom port or hidden preset edits.
     public func rebuildSelectableInputs(for display: DisplayInfo) {
         let updated = selectableInputs(for: display)
         let transportCategory = CGHelpers.downstreamTransportCategory(for: display.displayID)
@@ -326,7 +324,6 @@ public final class InputSourceService {
         return await setInputSource(source, for: display)
     }
 
-    /// Executes a Carbon global input-switch hotkey and displays OSD feedback on the target screen.
     public func triggerInputHotkey(
         _ action: InputHotkeyAction,
         displays: [DisplayInfo],

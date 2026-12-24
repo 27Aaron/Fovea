@@ -141,7 +141,7 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != gpuDitheringEnabled { emitChange() } }
     }
 
-    /// Relative spatial position tag when multiple external displays have distinct bounds (e.g. left/right/top/bottom).
+    /// Position tag across non-virtual displays with distinct bounds.
     public var spatialTag: String? {
         didSet { if oldValue != spatialTag { emitChange() } }
     }

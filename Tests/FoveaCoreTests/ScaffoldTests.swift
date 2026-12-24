@@ -376,7 +376,6 @@ final class ScaffoldTests: XCTestCase {
 
     @MainActor
     func testReviewRegressionEdgeCases() {
-        // DisplayInfo clamped bounds do not emit spurious notifications and reject NaN.
         let info = DisplayInfo(
             displayID: 10,
             displayUUID: "TEST-CLAMP-UUID",
@@ -397,17 +396,14 @@ final class ScaffoldTests: XCTestCase {
         XCTAssertEqual(emitCount, 0)
         XCTAssertEqual(info.softwareDimmingFactor, 1.0, accuracy: 0.0001)
 
-        // CGHelpers.normalizeRotation handles huge finite values without trapping.
         XCTAssertEqual(CGHelpers.normalizeRotation(1e30), 0)
         XCTAssertEqual(CGHelpers.normalizeRotation(-90.0), 270)
 
-        // DDCInputSource catalog includes 0x1A and parses capabilities with space before '('.
         XCTAssertEqual(DDCInputSource.from(code: 0x1A).name, "USB-C 2")
         XCTAssertEqual(DDCInputSource.from(code: 0x1234).name, "输入源 0x1234")
         let spacedCaps = DDCInputSource.parseCapabilities("(vcp(10 60 (0F 11 1A)))")
         XCTAssertEqual(spacedCaps?.map(\.code), [0x0F, 0x11, 0x1A])
 
-        // DDCServiceMatcher Pass 1 respects path-segment boundaries (dispext1 != dispext10).
         let svc10 = DDCServiceMatcher.Identity(vendor: 0, product: 0, serial: 0, location: "IOService:/arm-io/dispext10/dcp")
         let disp1 = DDCServiceMatcher.Identity(vendor: 0x10AC, product: 0x1000, serial: 0, location: "IOService:/arm-io/dispext1")
         let disp10 = DDCServiceMatcher.Identity(vendor: 0x10AC, product: 0x1000, serial: 0, location: "IOService:/arm-io/dispext10")
@@ -418,7 +414,6 @@ final class ScaffoldTests: XCTestCase {
         XCTAssertEqual(match.byDisplayID[10], 0)
         XCTAssertNil(match.byDisplayID[1])
 
-        // DisplayAlignmentMath handles 3-display swapSides without overlap and guards rulerTicks/applySavedProfile.
         let left = AlignedDisplaySnapshot(
             displayID: 1, uuid: "L", name: "Left", spatialTag: nil,
             frame: DisplayFrame(id: 1, originX: -1920, originY: 0, width: 1920, height: 1080),

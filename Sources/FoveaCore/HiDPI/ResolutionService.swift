@@ -87,7 +87,6 @@ public final class ResolutionService: @unchecked Sendable {
         as: IsDisplayModeVRRFn.self
     )
 
-    // WindowServer flag for modes unusable on the desktop GUI.
     private static let cgsUnusableDesktopFlag: UInt32 = 0x4000_0000
 
     private let snapshotLock = NSLock()
@@ -100,7 +99,7 @@ public final class ResolutionService: @unchecked Sendable {
 
     private init() {}
 
-    /// Returns physical panel pixel dimensions, or `(0, 0)` when unavailable.
+    /// Returns `(0, 0)` when unavailable.
     public func nativeResolution(for displayID: CGDirectDisplayID) -> (width: Int, height: Int) {
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
         guard let rawModes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode],
@@ -113,7 +112,6 @@ public final class ResolutionService: @unchecked Sendable {
         return Self.nativePixelDimensions(from: rawModes)
     }
 
-    /// Returns desktop-usable modes, including hidden CGS HiDPI modes, deduplicated and sorted.
     public func availableModes(for displayID: CGDirectDisplayID) -> [DisplayMode] {
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
         guard let rawModes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode],
@@ -239,12 +237,10 @@ public final class ResolutionService: @unchecked Sendable {
                 CGCancelDisplayConfiguration(cfg)
                 return false
             }
-            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
             return CGCompleteDisplayConfiguration(cfg, persistence) == .success
         }
     }
 
-    /// Applies `mode` via CoreGraphics, falling back to CGS for hidden HiDPI modes.
     @discardableResult
     public func applyPhysicalMode(
         _ mode: DisplayMode,
@@ -260,7 +256,6 @@ public final class ResolutionService: @unchecked Sendable {
                 if CGBeginDisplayConfiguration(&config) == .success, let cfg = config {
                     let setErr = CGConfigureDisplayWithDisplayMode(cfg, displayID, target, nil)
                     if setErr == .success {
-                        // CGCompleteDisplayConfiguration consumes `cfg` regardless of return status.
                         if CGCompleteDisplayConfiguration(cfg, persistence) == .success {
                             return true
                         }
@@ -270,7 +265,6 @@ public final class ResolutionService: @unchecked Sendable {
                 }
             }
 
-            // CGSConfigureDisplayMode takes the CGDisplayConfigRef token as arg 1.
             var cgsConfig: CGDisplayConfigRef?
             guard CGBeginDisplayConfiguration(&cgsConfig) == .success, let cfg = cgsConfig else {
                 return false
@@ -280,12 +274,11 @@ public final class ResolutionService: @unchecked Sendable {
                 CGCancelDisplayConfiguration(cfg)
                 return false
             }
-            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
             return CGCompleteDisplayConfiguration(cfg, persistence) == .success
         }
     }
 
-    /// Applies a physical mode or virtual mirror stop; tears down any active virtual mirror before switching to a physical mode.
+    /// Tears down any active virtual mirror before switching to a physical mode.
     @MainActor
     @discardableResult
     public func applyMode(_ mode: DisplayMode, to display: DisplayInfo) async -> Bool {
@@ -352,7 +345,7 @@ public final class ResolutionService: @unchecked Sendable {
         }
     }
 
-    /// Debounces a mode refresh for `display`, cancelling any pending refresh for the same display.
+    /// Cancels any pending refresh for the same display.
     @MainActor
     public func scheduleRefreshModes(for display: DisplayInfo, delayNanoseconds: UInt64 = 500_000_000) {
         let displayID = display.displayID

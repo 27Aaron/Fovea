@@ -53,7 +53,6 @@ public enum DDCVendorPreset: String, Equatable, Sendable {
     case gigabyte = "GBT"
     case generic = "GEN"
 
-    /// Decodes a 16-bit EDID/EISA vendor number (e.g. `0x10AC`) into its 3-letter PnP code (`"DEL"`).
     public static func decodeEISACode(vendorID: UInt32) -> String? {
         let eisa = UInt16(vendorID & 0xFFFF)
         guard eisa != 0 else { return nil }
@@ -117,7 +116,6 @@ public enum DDCVendorPreset: String, Equatable, Sendable {
         }
     }
 
-    /// Brand-specific VCP `0x60` fallback codes when a monitor omits DDC capabilities.
     public static func presetCodes(for vendorID: UInt32) -> [UInt16] {
         switch from(vendorID: vendorID) {
         case .benq:
@@ -176,7 +174,7 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
     public let code: UInt16
     public let name: String
     public let category: Category
-    /// True when the label represents a detected active transport rather than a writable VCP 0x60 preset.
+    /// True for read-only detected transport labels.
     public let isStatusOnly: Bool
 
     public var id: UInt16 { code }
@@ -206,7 +204,6 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
     public static let usbCLG = DDCInputSource(code: 0xD0, name: "USB-C (0xD0)", category: .usbC)
     public static let usbCLG2 = DDCInputSource(code: 0xD1, name: "USB-C (0xD1)", category: .usbC)
 
-    /// Fallback inputs when a monitor exposes no DDC capabilities string.
     public static let standardSources: [DDCInputSource] = [
         .displayPort1,
         .displayPort2,
@@ -247,7 +244,6 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         )
     }
 
-    /// Merges capabilities codes, EDID brand presets, custom ports, hidden preset exclusions, and active input.
     public static func resolveSelectableInputs(
         vendorID: UInt32,
         capabilityCodes: [UInt16],
@@ -298,7 +294,6 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         return ordered
     }
 
-    /// Maps an IORegistry `Transport` downstream/upstream label (`"HDMI"`, `"DP"`, etc.) to an input category.
     public static func category(fromTransportName raw: String) -> Category? {
         let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else { return nil }
@@ -361,8 +356,6 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         return nil
     }
 
-    /// Resolves a raw VCP `0x60` readback into a displayable input source, using macOS transport info
-    /// and EDID HDMI physical address when monitor firmware returns non-MCCS internal values (e.g. MStar `0x06`/`0x08`).
     public static func resolveCurrentInput(
         rawCode: UInt16,
         selectableInputs: [DDCInputSource],
@@ -407,7 +400,6 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         )
     }
 
-    /// Evaluates a post-switch VCP `0x60` readback to distinguish confirmed switches from monitor fallbacks.
     public static func evaluateSwitchVerification(
         requested: DDCInputSource,
         previousRawCode: UInt16?,
@@ -462,7 +454,6 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         rawValue & 0xFF
     }
 
-    /// Extracts VCP `0x60` input codes from a DDC/CI capabilities string.
     public static func parseCapabilities(_ capabilities: String) -> [DDCInputSource]? {
         let chars = Array(capabilities.uppercased())
         guard let vcpStart = findVCPListStart(in: chars) else { return nil }

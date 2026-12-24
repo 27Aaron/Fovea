@@ -38,7 +38,6 @@ public struct FoveaLogMessage: ExpressibleByStringLiteral, ExpressibleByStringIn
     }
 }
 
-/// Category logger that forwards to both unified `os.log` and the rolling diagnostic file log.
 public struct FoveaCategoryLogger: Sendable {
     public let category: FoveaLogCategory
     private let fileLogger: FoveaFileLogger

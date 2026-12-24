@@ -40,7 +40,6 @@ public enum CGHelpers {
         return CFUUIDCreateString(nil, cfUUID.takeRetainedValue()) as String?
     }
 
-    /// Falls back to a vendor/product/serial/id string when CoreGraphics has no UUID.
     public static func stableUUID(for displayID: CGDirectDisplayID) -> String {
         if let uuid = uuidString(for: displayID), !uuid.isEmpty {
             return uuid
@@ -92,7 +91,7 @@ public enum CGHelpers {
         isCGBooleanTrue(CGDisplayIsMain(displayID))
     }
 
-    /// Normalizes a raw rotation angle in degrees to 0, 90, 180, or 270.
+    /// Normalizes degrees to 0, 90, 180, or 270.
     public static func normalizeRotation(_ rawDegrees: Double) -> Int {
         guard rawDegrees.isFinite else { return 0 }
         let reduced = rawDegrees.truncatingRemainder(dividingBy: 360.0)
@@ -120,7 +119,6 @@ public enum CGHelpers {
         displayInfoDictionary(for: displayID)?[kIODisplayLocationKey] as? String
     }
 
-    /// Reads the physical connector transport (`HDMI`, `DP`, etc.) reported by IORegistry for an external display.
     public static func downstreamTransportCategory(for displayID: CGDirectDisplayID) -> DDCInputSource.Category? {
         guard let location = ioDisplayLocation(for: displayID), !location.isEmpty else {
             return nil
@@ -239,7 +237,7 @@ public enum CGHelpers {
         return nil
     }
 
-    /// Expects `point` in Quartz global display coordinates.
+    /// Expects Quartz global display coordinates.
     public static func displayAtPoint(_ point: CGPoint) -> CGDirectDisplayID? {
         var displayID: CGDirectDisplayID = kCGNullDirectDisplay
         var count: UInt32 = 0

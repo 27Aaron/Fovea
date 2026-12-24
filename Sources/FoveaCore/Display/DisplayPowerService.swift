@@ -42,7 +42,6 @@ public struct DisplayPowerSnapshot: Equatable, Identifiable, Sendable {
         self.productID = productID
     }
 
-    /// Built-in panels are always physical; externals exclude virtual placeholders and AirPlay/Sidecar.
     public var isPhysical: Bool {
         isBuiltin || (!isVirtual && !isAirPlay)
     }
@@ -98,7 +97,6 @@ public enum DisplayPowerPolicy {
     private static let invalidSentinel: UInt32 = 0xFFFF_FFFF
     private static let appleVendorID: UInt32 = 0x0610
 
-    /// Distinguishes real physical panels from virtual placeholders, TouchBar DFR, and AirPlay/Sidecar.
     public static func classifyDisplayFlags(
         isBuiltin: Bool,
         isVirtualDeviceFlag: Bool,
@@ -128,7 +126,7 @@ public enum DisplayPowerPolicy {
         return (isVirtual: isVirtual, isAirPlay: isAirPlayFlag)
     }
 
-    /// Resolves built-in identity defensively across `-1` detached states and display ID reuse.
+    /// Preserves built-in identity across `-1` detached states and clears it on ID reuse.
     public static func resolveBuiltinIdentity<T: FixedWidthInteger>(
         id: CGDirectDisplayID,
         rawCGBuiltin: T,
@@ -175,7 +173,7 @@ public enum DisplayPowerPolicy {
             && productID != virtualModelFourCC
     }
 
-    /// Prevents disabling the last active physical display to avoid a locked-out black screen.
+    /// Returns `false` for the last active physical display.
     public static func canDisable(
         displayID: CGDirectDisplayID,
         among displays: [DisplayPowerSnapshot]
@@ -190,7 +188,6 @@ public enum DisplayPowerPolicy {
         return activeDisplays.count > 1
     }
 
-    /// Filters empty or unconnected pipelines returned by SkyLight display list queries.
     public static func shouldIncludeDisplay(
         isBuiltin: Bool,
         isActive: Bool,
@@ -207,7 +204,6 @@ public enum DisplayPowerPolicy {
         return false
     }
 
-    /// Decides whether automatic headless recovery should light up a physical display.
     public static func shouldAutoRecoverHeadless(
         displays: [DisplayPowerSnapshot],
         isTopologyBusy: Bool,
@@ -282,7 +278,6 @@ public enum DisplayPowerPolicy {
         return targets
     }
 
-    /// Only allow `CGRestorePermanentDisplayConfiguration()` when lid is open and no physical panel is active.
     public static func shouldFallbackToRestorePermanentConfig(
         clamshellClosed: Bool,
         hasLiveActivePhysicalDisplay: Bool
@@ -396,7 +391,6 @@ public final class DisplayPowerService {
         trackedDisabledIDs.contains(displayID)
     }
 
-    /// Returns soft-disabled displays tracked by Fovea that remain inactive.
     public var trackedDisabledDisplays: [SoftDisabledDisplaySummary] {
         let clamshellClosed = Self.isClamshellClosed()
         var result: [SoftDisabledDisplaySummary] = []
@@ -459,7 +453,6 @@ public final class DisplayPowerService {
         return (prop as? Bool) ?? false
     }
 
-    /// Captures a snapshot of all relevant displays, including soft-disabled tracked displays.
     public func currentSnapshots() -> [DisplayPowerSnapshot] {
         let clamshellClosed = Self.isClamshellClosed()
         var candidateIDs = collectSystemKnownDisplayIDs()
@@ -707,7 +700,6 @@ public final class DisplayPowerService {
         }
     }
 
-    /// Runs per-target recovery transactions, falling back to permanent config restore only when safe.
     public func performHeadlessRecovery(
         currentSnapshots: [DisplayPowerSnapshot]? = nil,
         allowPermanentBuiltinFallback: Bool = false
@@ -861,7 +853,6 @@ public final class DisplayPowerService {
         )
     }
 
-    /// Synchronously restores tracked soft-disabled displays on launch or app termination.
     @discardableResult
     public func restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: Bool = false) -> Bool {
         let ids = trackedDisabledIDs

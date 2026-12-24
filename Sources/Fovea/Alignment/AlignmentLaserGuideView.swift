@@ -56,7 +56,6 @@ final class AlignmentLaserGuideView: NSView {
             p1 = CGPoint(x: snapped, y: bounds.height)
         }
 
-        // Restrained Apple-blue bloom + surgical white core so the crosshair reads on both light and dark content.
         ctx.saveGState()
         ctx.setLineCap(.butt)
 
@@ -164,7 +163,6 @@ final class AlignmentLaserGuideView: NSView {
             ctx.restoreGState()
         }
 
-        // Sharp bezel-edge crossing pip so users can compare alignment across both sides at a glance.
         let pipCenter: CGPoint
         switch edge {
         case .left: pipCenter = CGPoint(x: 6, y: snapped)

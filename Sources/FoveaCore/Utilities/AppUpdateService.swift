@@ -1087,7 +1087,6 @@ public final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate, @u
             let statusCode = (resp as? HTTPURLResponse)?.statusCode
             try Task.checkCancellation()
 
-            // Run blocking SHA-256 hashing, archive extraction, and codesign subprocesses off the cooperative pool.
             let prepared: PreparedAppUpdate = try await Self.runOffCooperativePool {
                 let fm = FileManager.default
                 try AppUpdater.verifyChecksumManifest(

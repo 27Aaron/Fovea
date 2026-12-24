@@ -8,14 +8,12 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(DDCVendorPreset.decodeEISACode(vendorID: 0x10AC), "DEL")
         XCTAssertEqual(DDCVendorPreset.from(vendorID: 0x10AC), .dell)
 
-        // BenQ ('BNQ': B=2, N=14, Q=17 -> (2<<10)|(14<<5)|17 = 0x09D1) uses 0x19 for USB-C.
         let benqVendor: UInt32 = (2 << 10) | (14 << 5) | 17
         XCTAssertEqual(DDCVendorPreset.decodeEISACode(vendorID: benqVendor), "BNQ")
         XCTAssertEqual(DDCVendorPreset.defaultLabel(for: 0x19, vendorID: benqVendor), "USB-C")
         XCTAssertEqual(DDCVendorPreset.preferredUSBCCode(for: benqVendor), 0x19)
         XCTAssertTrue(DDCVendorPreset.presetCodes(for: benqVendor).contains(0x19))
 
-        // LG ('GSM': G=7, S=19, M=13 -> 0x1E6D) uses 0xD0/0xD1 on some models.
         let lgVendor: UInt32 = (7 << 10) | (19 << 5) | 13
         XCTAssertEqual(DDCVendorPreset.decodeEISACode(vendorID: lgVendor), "GSM")
         XCTAssertEqual(DDCVendorPreset.defaultLabel(for: 0xD0, vendorID: lgVendor), "USB-C")
@@ -40,17 +38,14 @@ final class InputAndHotkeyTests: XCTestCase {
             hiddenCodes: [0x12]
         )
 
-        // 0x12 hidden, 0x11 renamed to PS5, current 0x13 preserved, extra custom 0xD0 appended.
         XCTAssertEqual(resolved.map(\.code), [0x0F, 0x11, 0x1B, 0x13, 0xD0])
         XCTAssertEqual(resolved.first(where: { $0.code == 0x11 })?.name, "PS5")
         XCTAssertEqual(resolved.first(where: { $0.code == 0xD0 })?.name, "雷电坞")
     }
 
     func testHotkeyBindingValidationAndFormatting() {
-        // Bare key and Shift-only combos are rejected.
         XCTAssertNil(HotkeyBinding.makeValid(keyCode: UInt32(kVK_ANSI_1), carbonModifiers: 0))
         XCTAssertNil(HotkeyBinding.makeValid(keyCode: UInt32(kVK_ANSI_1), carbonModifiers: HotkeyBinding.shiftMask))
-        // Escape and modifier keys cannot be bound.
         XCTAssertNil(HotkeyBinding.makeValid(keyCode: UInt32(kVK_Escape), carbonModifiers: HotkeyBinding.commandMask))
         XCTAssertNil(HotkeyBinding.makeValid(keyCode: UInt32(kVK_Command), carbonModifiers: HotkeyBinding.controlMask))
 
@@ -70,7 +65,6 @@ final class InputAndHotkeyTests: XCTestCase {
             InputHotkeyRouting.DisplayCandidate(displayID: 3, uuid: "EXT-R", isInputEligible: true)
         ]
 
-        // Cursor on EXT-R selects EXT-R; cursor on BUILTIN falls back to first external (EXT-L).
         XCTAssertEqual(
             InputHotkeyRouting.resolveHotkeyTargets(target: .cursor, candidates: candidates, cursorDisplayID: 3),
             [3]
@@ -90,7 +84,6 @@ final class InputAndHotkeyTests: XCTestCase {
     }
 
     func testDisplaySpatialTaggingHorizontalVerticalAndEdgeCases() {
-        // Pure horizontal row of 3 external displays.
         let horizontalEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 2, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440)),
             .init(displayID: 3, isBuiltin: false, bounds: CGRect(x: 2560, y: 0, width: 2560, height: 1440)),
@@ -105,7 +98,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(horizontalRanks[3], 1)
         XCTAssertEqual(horizontalRanks[4], 2)
 
-        // Two stacked displays (top external + bottom built-in).
         let verticalEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 10, isBuiltin: false, bounds: CGRect(x: -416, y: -1440, width: 2560, height: 1440)),
             .init(displayID: 11, isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117))
@@ -117,7 +109,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(verticalRanks[10], 0)
         XCTAssertEqual(verticalRanks[11], 1)
 
-        // 2D inverted-T layout: two side-by-side externals above built-in display.
         let invertedTEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 1, isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117)),
             .init(displayID: 2, isBuiltin: false, bounds: CGRect(x: -1409, y: -1440, width: 3440, height: 1440)),
@@ -132,7 +123,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(invertedTRanks[3], 1)
         XCTAssertEqual(invertedTRanks[1], 2)
 
-        // 2D L-shape: tall portrait display on left + two stacked landscape displays on right.
         let lShapeEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 30, isBuiltin: false, bounds: CGRect(x: -1440, y: 0, width: 1440, height: 2560)),
             .init(displayID: 31, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1280)),
@@ -143,7 +133,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(lShape[31], "右上屏")
         XCTAssertEqual(lShape[32], "右下屏")
 
-        // 2x2 grid.
         let gridEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 40, isBuiltin: false, bounds: CGRect(x: 0, y: -1080, width: 1920, height: 1080)),
             .init(displayID: 41, isBuiltin: false, bounds: CGRect(x: 1920, y: -1080, width: 1920, height: 1080)),
@@ -156,7 +145,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(grid[42], "左下屏")
         XCTAssertEqual(grid[43], "右下屏")
 
-        // Single physical display or mirrored overlapping bounds return no spatial tags or ranks.
         let singleEntry: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 19, isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1728, height: 1117))
         ]
@@ -182,7 +170,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertTrue(settings.setInputHotkeyBinding(combo, for: .dp1))
         XCTAssertEqual(settings.inputHotkeyBinding(for: .dp1), combo)
 
-        // Assigning the same combo to HDMI 1 automatically unbinds DP 1.
         XCTAssertTrue(settings.setInputHotkeyBinding(combo, for: .hdmi1))
         XCTAssertNil(settings.inputHotkeyBinding(for: .dp1))
         XCTAssertEqual(settings.inputHotkeyBinding(for: .hdmi1), combo)
@@ -205,7 +192,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(DDCInputSource.category(fromTransportName: "VGA"), .vga)
         XCTAssertNil(DDCInputSource.category(fromTransportName: "Unknown"))
 
-        // MStar scalers often advertise [0x11, 0x12, 0x0F, 0x10] but report 0x06 or 0x08 on GetVCP 0x60.
         let mstarCapabilities: [UInt16] = [0x11, 0x12, 0x0F, 0x10]
         let selectable = DDCInputSource.resolveSelectableInputs(
             vendorID: 0x61A9,
@@ -216,7 +202,6 @@ final class InputAndHotkeyTests: XCTestCase {
         )
         XCTAssertEqual(selectable.map(\.code), mstarCapabilities)
 
-        // When multiple HDMI ports exist, unrecognized 0x06 resolves to a status-only HDMI indicator.
         let currentHDMI = DDCInputSource.resolveCurrentInput(
             rawCode: 0x06,
             selectableInputs: selectable,
@@ -228,7 +213,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(currentHDMI.category, .hdmi)
         XCTAssertTrue(currentHDMI.isStatusOnly)
 
-        // When only a single DP port exists in capabilities, transport resolves unambiguously to it.
         let singleDPSelectable = DDCInputSource.resolveSelectableInputs(
             vendorID: 0x20A3,
             capabilityCodes: [0x11, 0x0F],
@@ -246,7 +230,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(currentDP.name, "DisplayPort 1")
         XCTAssertFalse(currentDP.isStatusOnly)
 
-        // Explicit custom port mapping for 0x06 is still respected and selectable.
         let customSelectable = DDCInputSource.resolveSelectableInputs(
             vendorID: 0x61A9,
             capabilityCodes: mstarCapabilities,
@@ -266,7 +249,6 @@ final class InputAndHotkeyTests: XCTestCase {
             hiddenCodes: []
         )
 
-        // Mid-blackout read failure stays pending.
         let pending = DDCInputSource.evaluateSwitchVerification(
             requested: .displayPort1,
             previousRawCode: 0x06,
@@ -277,7 +259,6 @@ final class InputAndHotkeyTests: XCTestCase {
         )
         XCTAssertEqual(pending, .pending)
 
-        // Monitor tried DP1, found no signal, and fell back to HDMI (0x06).
         let fallback = DDCInputSource.evaluateSwitchVerification(
             requested: .displayPort1,
             previousRawCode: 0x06,
@@ -292,7 +273,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(actualFallback.name, "HDMI（当前）")
         XCTAssertEqual(fallbackReason, .noSignalOrFallback)
 
-        // Same-category request that stayed on 0x06 is reported as unchanged.
         let unchanged = DDCInputSource.evaluateSwitchVerification(
             requested: .hdmi2,
             previousRawCode: 0x06,
@@ -307,7 +287,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(actualUnchanged.name, "HDMI（当前）")
         XCTAssertEqual(unchangedReason, .unchanged)
 
-        // Switching to another active port on the same host (0x06 -> 0x08 on DP) is confirmed.
         let switchedOnMStar = DDCInputSource.evaluateSwitchVerification(
             requested: .displayPort1,
             previousRawCode: 0x06,
@@ -321,7 +300,6 @@ final class InputAndHotkeyTests: XCTestCase {
         }
         XCTAssertEqual(confirmedMStar.name, "DisplayPort（当前）")
 
-        // Standard MCCS monitor confirms exact code match and detects fallback to USB-C.
         let standardInputs: [DDCInputSource] = [.displayPort1, .hdmi1, .usbC]
         let standardConfirmed = DDCInputSource.evaluateSwitchVerification(
             requested: .hdmi1,
@@ -348,7 +326,6 @@ final class InputAndHotkeyTests: XCTestCase {
         func makeEDID(vsdbPayload: [UInt8]) -> Data {
             var bytes = [UInt8](repeating: 0, count: 256)
             bytes[126] = 1
-            // CEA-861 extension header
             bytes[128] = 0x02
             bytes[129] = 0x03
             let blockLen = vsdbPayload.count
@@ -360,11 +337,10 @@ final class InputAndHotkeyTests: XCTestCase {
             return Data(bytes)
         }
 
-        // Direct HDMI 2 (CEC physical address 2.0.0.0 -> 0x20 0x00)
+        // HDMI VSDB OUI 00-0C-03 (little-endian) + CEC physical address 2.0.0.0.
         let hdmi2EDID = makeEDID(vsdbPayload: [0x03, 0x0C, 0x00, 0x20, 0x00])
         XCTAssertEqual(DDCInputSource.parseEDIDHDMIPortIndex(from: hdmi2EDID), 2)
 
-        // Direct HDMI 1 (1.0.0.0) and AVR on HDMI 3 (3.1.0.0)
         XCTAssertEqual(
             DDCInputSource.parseEDIDHDMIPortIndex(from: makeEDID(vsdbPayload: [0x03, 0x0C, 0x00, 0x10, 0x00])),
             1
@@ -374,7 +350,6 @@ final class InputAndHotkeyTests: XCTestCase {
             3
         )
 
-        // Non-HDMI VSDB (e.g. AMD FreeSync OUI 00-00-1A) and invalid 0.0.0.0 return nil.
         XCTAssertNil(
             DDCInputSource.parseEDIDHDMIPortIndex(from: makeEDID(vsdbPayload: [0x1A, 0x00, 0x00, 0x02, 0x09]))
         )
@@ -382,7 +357,6 @@ final class InputAndHotkeyTests: XCTestCase {
             DDCInputSource.parseEDIDHDMIPortIndex(from: makeEDID(vsdbPayload: [0x03, 0x0C, 0x00, 0x00, 0x00]))
         )
 
-        // MStar readback 0x06 + EDID HDMI port 2 resolves directly to HDMI 2 (0x12).
         let mstarInputs = DDCInputSource.resolveSelectableInputs(
             vendorID: 0x61A9,
             capabilityCodes: [0x11, 0x12, 0x0F, 0x10],
@@ -400,7 +374,6 @@ final class InputAndHotkeyTests: XCTestCase {
         XCTAssertEqual(exact, .hdmi2)
         XCTAssertFalse(exact.isStatusOnly)
 
-        // Trying HDMI 1 while on HDMI 2 and falling back to 0x06 reports noSignalOrFallback to HDMI 2.
         let hdmi1Fallback = DDCInputSource.evaluateSwitchVerification(
             requested: .hdmi1,
             previousRawCode: 0x06,
@@ -412,7 +385,6 @@ final class InputAndHotkeyTests: XCTestCase {
         )
         XCTAssertEqual(hdmi1Fallback, .reverted(actual: .hdmi2, reason: .noSignalOrFallback))
 
-        // Re-selecting HDMI 2 while already on HDMI 2 reports unchanged.
         let hdmi2Unchanged = DDCInputSource.evaluateSwitchVerification(
             requested: .hdmi2,
             previousRawCode: 0x06,

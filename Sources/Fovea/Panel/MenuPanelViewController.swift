@@ -72,7 +72,7 @@ final class MenuPanelViewController: NSViewController {
     private let emptyStateView = NSView()
     nonisolated(unsafe) private var scrollObservers: [NSObjectProtocol] = []
 
-    // Keyed by display UUID to reuse card views across refreshes without interrupting slider drags.
+    // Keyed by UUID so refreshes reuse views without interrupting slider drags.
     private var cardsByUUID: [String: DisplayCardView] = [:]
     private var orderedUUIDs: [String] = []
 
@@ -705,7 +705,6 @@ final class MenuPanelViewController: NSViewController {
             return
         }
 
-        // Keep always-one-expanded rock-solid for multi-display setups; allow toggling a sole display.
         let collapsibleCount = orderedUUIDs.compactMap { cardsByUUID[$0] }.filter(\.hasCollapsibleDetails).count
         if collapsibleCount == 1 {
             let nextExpanded = !card.isExpanded

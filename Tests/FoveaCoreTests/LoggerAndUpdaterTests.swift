@@ -152,11 +152,9 @@ final class LoggerAndUpdaterTests: XCTestCase {
     }
 
     func testUpdaterEligibilitySHA256CodesignAndInstallScript() throws {
-        // Eligibility checks reject translocation, DMG volumes, and raw CLI binaries.
         if case .ineligible = AppUpdater.evaluateInstallEligibility(
             bundleURL: URL(fileURLWithPath: "/private/var/folders/xx/AppTranslocation/ABC/d/Fovea.app")
         ) {
-            // Expected
         } else {
             XCTFail("AppTranslocation bundle must be ineligible")
         }
@@ -164,7 +162,6 @@ final class LoggerAndUpdaterTests: XCTestCase {
         if case .ineligible = AppUpdater.evaluateInstallEligibility(
             bundleURL: URL(fileURLWithPath: "/Volumes/Fovea/Fovea.app")
         ) {
-            // Expected
         } else {
             XCTFail("Read-only /Volumes bundle must be ineligible")
         }
@@ -178,7 +175,6 @@ final class LoggerAndUpdaterTests: XCTestCase {
             .eligible(targetAppURL: URL(fileURLWithPath: "/Applications/Fovea.app"), requiresAdminPrivileges: false)
         )
 
-        // Streaming SHA-256 calculation & SHA256SUMS parsing.
         let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent("fovea-sha-\(UUID().uuidString).bin")
         defer { try? FileManager.default.removeItem(at: tempFile) }
         try "fovea-update-payload".data(using: .utf8)!.write(to: tempFile)
@@ -191,7 +187,6 @@ final class LoggerAndUpdaterTests: XCTestCase {
         XCTAssertEqual(AppUpdater.parseSHA256Sums(sums, matchingFileName: "Fovea-1.3.0-macOS.zip"), digest)
         XCTAssertNil(AppUpdater.parseSHA256Sums(sums, matchingFileName: "Other.zip"))
 
-        // Code sign identity parsing and TCC transition assessment.
         let teamA = AppUpdater.parseCodeSignIdentity(
             codesignDetails: "Authority=Apple Development\nTeamIdentifier=ABC1234567\n",
             designatedRequirement: #"designated => identifier "com.fovea.app" and certificate leaf[subject.OU] = "ABC1234567""#
@@ -205,23 +200,19 @@ final class LoggerAndUpdaterTests: XCTestCase {
         XCTAssertEqual(AppUpdater.assessSignatureTransition(current: teamA, incoming: teamA), .preserved)
         let teamB = CodeSignIdentityKind.appleTeam(teamID: "XYZ9876543")
         if case .rejected = AppUpdater.assessSignatureTransition(current: teamA, incoming: teamB) {
-            // Expected rejection when switching Apple teams.
         } else {
             XCTFail("Expected rejection when transitioning across Apple teams")
         }
         if case .rejected = AppUpdater.assessSignatureTransition(current: teamA, incoming: adHoc) {
-            // Expected rejection when downgrading from Apple team cert to ad-hoc.
         } else {
             XCTFail("Expected rejection when transitioning from stable team cert to ad-hoc")
         }
         let selfSigned = CodeSignIdentityKind.selfSigned(leafHash: "abcdef")
         if case .warning = AppUpdater.assessSignatureTransition(current: selfSigned, incoming: adHoc) {
-            // Expected warning when downgrading from self-signed to ad-hoc.
         } else {
             XCTFail("Expected warning when transitioning from self-signed cert to ad-hoc")
         }
 
-        // Atomic swap script quotes paths safely and preserves backup rollback.
         let script = AppUpdater.buildInstallScript(
             pid: 4242,
             stagedAppPath: "/tmp/staged/Fovea.app",
@@ -260,7 +251,6 @@ final class LoggerAndUpdaterTests: XCTestCase {
         zshCheck.waitUntilExit()
         XCTAssertEqual(zshCheck.terminationStatus, 0, "Outer privileged install script must pass zsh -n")
 
-        // Decode the AppleScript string literal and verify the embedded shell script passes sh -n.
         guard let line = script.split(separator: "\n").first(where: { $0.hasPrefix("do shell script \"") }),
               let suffixRange = line.range(of: "\" with administrator privileges") else {
             XCTFail("Missing AppleScript do shell script line")

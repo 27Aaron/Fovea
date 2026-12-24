@@ -324,11 +324,10 @@ final class MenuPanel: NSPanel {
             guard let eventWindow = event.window else { return event }
 
             if eventWindow === self { return event }
-            // Leave status-item clicks to its button action so mouseDown does not dismiss and mouseUp re-open.
+            // Defer status-item clicks to its button action so mouseUp doesn't immediately reopen.
             if let anchorWindow = self.anchorStatusButton?.window, eventWindow === anchorWindow {
                 return event
             }
-            // Ignore AppKit popup, menu tracking, and multi-display status bar windows.
             let className = NSStringFromClass(type(of: eventWindow))
             if className.contains("Menu")
                 || className.contains("Popup")

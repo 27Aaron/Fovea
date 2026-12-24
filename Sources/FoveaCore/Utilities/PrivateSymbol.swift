@@ -27,7 +27,6 @@ private final class PrivateFrameworkHandleCache: @unchecked Sendable {
     }
 }
 
-/// Looks up a symbol via `dlopen`/`dlsym`; returns `nil` if the framework or symbol is absent.
 public func privateSymbol<T>(_ framework: String, _ name: String, as _: T.Type) -> T? {
     guard let handle = PrivateFrameworkHandleCache.shared.handle(for: framework),
           let symbol = dlsym(handle, name) else {

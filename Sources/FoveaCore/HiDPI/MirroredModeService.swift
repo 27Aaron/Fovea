@@ -407,7 +407,7 @@ public final class MirroredModeService {
         }
     }
 
-    /// Synchronous, idempotent teardown for `applicationWillTerminate`.
+    /// Synchronous and idempotent.
     public func teardownAll() {
         guard !active.isEmpty else { return }
         for physicalID in active.keys {
@@ -553,7 +553,7 @@ public final class MirroredModeService {
         }
     }
 
-    /// Declares both 2x backing and 1x logical modes per stop; WindowServer requires the pair to apply HiDPI modes.
+    // WindowServer requires both 2x backing and 1x logical modes per stop to apply HiDPI.
     internal nonisolated static func buildPairedVirtualModes(
         stops: [LogicalResolution],
         refreshRate: Double

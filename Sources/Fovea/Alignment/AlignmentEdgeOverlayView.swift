@@ -323,7 +323,6 @@ final class AlignmentEdgeOverlayView: NSView {
             ctx.drawLinearGradient(gradient, start: startPt, end: endPt, options: [])
         }
 
-        // Apple-blue edge filament + razor white inner core
         let filament = bezelStripRect(in: segRect, thickness: isDragging ? 2.2 : 1.5)
         let filamentColor = isHighlightedSide
             ? NSColor(calibratedRed: 0.35, green: 0.78, blue: 0.98, alpha: 0.94 * intensity)

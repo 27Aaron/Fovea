@@ -7,7 +7,6 @@ final class HiDPITests: XCTestCase {
     func testEncodeAndDecodeScaledModeBigEndian() {
         let encoded = HiDPIService.encodeScaledMode(backingWidth: 3840, backingHeight: 2160)
         XCTAssertEqual(encoded.count, 8)
-        // 3840 = 0x00000F00, 2160 = 0x00000870
         XCTAssertEqual([UInt8](encoded), [0x00, 0x00, 0x0F, 0x00, 0x00, 0x00, 0x08, 0x70])
 
         let decoded = HiDPIService.decodeScaledMode(encoded)
@@ -151,7 +150,6 @@ final class HiDPITests: XCTestCase {
         let escaped = HiDPIOverrideCommand.appleScriptLiteral("echo \"hi\"\nprintf '\\t'")
         XCTAssertEqual(escaped, "echo \\\"hi\\\"\\nprintf '\\\\t'")
 
-        // Grapheme clusters with combining marks and CRLF must be escaped at scalar granularity.
         let combining = "\"\u{0301}\\\u{0301}\r\n"
         let escapedCombining = HiDPIOverrideCommand.appleScriptLiteral(combining)
         XCTAssertEqual(escapedCombining, "\\\"\u{0301}\\\\\u{0301}\\r\\n")
@@ -934,7 +932,6 @@ final class HiDPITests: XCTestCase {
     }
 
     func testAlignmentThreeDisplayCollisionClampAndSeamAnchoredTicks() {
-        // Inverted-T desk layout: two top displays above a bottom main display.
         let mainBottom = AlignedDisplaySnapshot(
             displayID: 1, uuid: "BUILTIN", name: "Built-in",
             frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 1728, height: 1117),
@@ -958,7 +955,6 @@ final class HiDPITests: XCTestCase {
             return XCTFail("Expected both top vertical seam and bottom horizontal seam")
         }
 
-        // Dragging topLeft downward along topVerticalSeam must stop at y = -1440 (not penetrate mainBottom at y = 0).
         let clampedDown = DisplayAlignmentMath.previewDrag(
             draggingDisplayID: 2,
             along: topVerticalSeam,
@@ -968,7 +964,6 @@ final class HiDPITests: XCTestCase {
         )
         XCTAssertEqual(clampedDown.displays[1].frame.maxY, 0)
 
-        // Dragging topLeft rightward along bottomHorizontalSeam must stop at topRight.minX (2031) without overlap.
         let clampedRight = DisplayAlignmentMath.previewDrag(
             draggingDisplayID: 2,
             along: bottomHorizontalSeam,
@@ -978,7 +973,6 @@ final class HiDPITests: XCTestCase {
         )
         XCTAssertEqual(clampedRight.displays[1].frame.maxX, 2031)
 
-        // Quick-aligning topLeft to center on bottomHorizontalSeam also respects topRight collision limit.
         let alignedCenter = DisplayAlignmentMath.quickAlign(
             seam: bottomHorizontalSeam,
             mode: .center,
@@ -986,7 +980,6 @@ final class HiDPITests: XCTestCase {
         )
         XCTAssertLessThanOrEqual(alignedCenter[1].frame.maxX, 2031)
 
-        // Seam-anchored ticks place 0mm at the exact same world anchor on both sides despite differing PPIs.
         let seamMidX = (bottomHorizontalSeam.passableRange.lowerBound + bottomHorizontalSeam.passableRange.upperBound) * 0.5
         let ticksTop = DisplayAlignmentMath.rulerTicks(
             for: topLeft, along: .bottom, anchorWorldPt: seamMidX, minorStepMM: 10.0, majorEvery: 5

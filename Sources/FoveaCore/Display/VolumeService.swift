@@ -69,7 +69,6 @@ public enum VolumeMath {
         }
     }
 
-    /// Prefers MCCS VCP `0x8D` hardware mute when supported; otherwise falls back to volume-0 emulation.
     public static func resolveMuteToggle(
         supportsMuteVCP: Bool,
         currentVolume: Int,
@@ -95,7 +94,6 @@ public enum VolumeMath {
         )
     }
 
-    /// Toggles mute; unmuting restores `savedPreMuteVolume` if positive, else `defaultRestore`.
     public static func toggleMuteState(
         currentVolume: Int,
         isMuted: Bool,
@@ -150,7 +148,6 @@ public enum VolumeMath {
         }
     }
 
-    /// Returns the DDC candidate owning the default output, or `nil` when system volume handles it.
     public static func resolveTargetDisplayUUID(
         output: AudioOutputDescriptor,
         candidates: [VolumeRouteCandidate]
@@ -183,7 +180,6 @@ public enum VolumeMath {
         return nil
     }
 
-    /// Extracts the Apple Silicon controller segment (e.g. `dispext0`, `disp0`) from an IORegistry path.
     public static func displayController(inRegistryPath path: String) -> String? {
         for segment in path.split(separator: "/") {
             let base = segment.split(separator: "@").first.map(String.init) ?? String(segment)
@@ -497,7 +493,6 @@ public final class VolumeService {
         }
     }
 
-    /// Returns the external DDC display owning macOS default audio output, or `nil` for standard audio.
     public func activeDDCVolumeDisplay(in displays: [DisplayInfo]) -> DisplayInfo? {
         let candidates = displays.filter {
             !$0.isBuiltin && !$0.isVirtual && !$0.ddcDisabledByUser && !$0.volumeDisabled && $0.volumeSupported

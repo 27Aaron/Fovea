@@ -891,7 +891,7 @@ final class ScreenAlignmentController {
             ? Double(currentCG.y - session.startMouseCG.y)
             : Double(currentCG.x - session.startMouseCG.x)
 
-        // Negate pointer delta so the dragged display's optical ticks and laser move 1:1 with the hand.
+        // Negate delta so optical ticks track pointer movement 1:1.
         let preview = DisplayAlignmentMath.previewDrag(
             draggingDisplayID: session.draggingDisplayID,
             along: session.seam,
@@ -959,7 +959,6 @@ final class ScreenAlignmentController {
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         markUserActivity()
-        // Never hijack keys while an app-modal alert or another Fovea window (e.g. Settings) is key.
         if NSApp.modalWindow != nil {
             return false
         }
@@ -1308,7 +1307,6 @@ final class ScreenAlignmentController {
         applyField(fieldA, for: dispA)
         applyField(fieldB, for: dispB)
 
-        // Refresh physical sizes while preserving in-progress frame origins.
         let refreshed = DisplayAlignmentEngine.captureActiveDisplays()
         let sizeByID = Dictionary(uniqueKeysWithValues: refreshed.map { ($0.displayID, $0.physicalSizeMM) })
         func refreshSizes(_ list: inout [AlignedDisplaySnapshot]) {
@@ -1366,7 +1364,7 @@ final class ScreenAlignmentController {
         let targetX = max(newBounds.minX + 2, min(newBounds.maxX - 2, anchor.cursorCG.x + dx))
         let targetY = max(newBounds.minY + 2, min(newBounds.maxY - 2, anchor.cursorCG.y + dy))
         CGWarpMouseCursorPosition(CGPoint(x: targetX, y: targetY))
-        // Re-associate immediately so macOS does not pause pointer motion for 250ms after warping.
+        // Avoids macOS's 250ms post-warp pointer freeze.
         CGAssociateMouseAndMouseCursorPosition(1)
     }
 
@@ -1398,7 +1396,7 @@ final class ScreenAlignmentController {
 
         let cursorAnchor = captureCursorCompensationAnchor(preferredDisplayID: preferredAnchorDisplayID)
 
-        // Commit origins, warp cursor, and reposition overlays in one synchronous frame to prevent release jitter.
+        // Single synchronous transaction prevents release jitter.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
@@ -1583,7 +1581,6 @@ final class ScreenAlignmentController {
         guard crossingTrailSeamID == seam.id, crossingTrailGlobalAxis != nil else { return 0 }
         let elapsed = ProcessInfo.processInfo.systemUptime - crossingTrailTimestamp
         if elapsed >= 0.85 { return 0 }
-        // Hold bright briefly, then fade smoothly.
         let progress = max(0, (elapsed - 0.18) / 0.67)
         return CGFloat(max(0, 1.0 - progress))
     }

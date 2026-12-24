@@ -58,7 +58,6 @@ public final class DisplayColorModeService {
         }
     }
 
-    /// Switches `display` to `mode`, waits for confirmation, and persists `SavedColorMode` when protection is enabled.
     @discardableResult
     public func applyColorMode(_ mode: DisplayColorMode, to display: DisplayInfo) async -> Bool {
         guard !display.isBuiltin, !display.isVirtual,
@@ -96,7 +95,7 @@ public final class DisplayColorModeService {
         return true
     }
 
-    /// Toggles color-mode protection; enabling snapshots the current mode when none is saved.
+    /// Enabling snapshots the current mode when none is saved.
     public func setColorModeProtection(_ enabled: Bool, for display: DisplayInfo) {
         guard !display.isBuiltin, !display.isVirtual else { return }
         settings.setColorModeProtectionEnabled(enabled, for: display.displayUUID)
@@ -112,7 +111,6 @@ public final class DisplayColorModeService {
         FoveaLog.hidpi.info("display \(display.displayID, privacy: .public): color mode protection \(enabled ? "enabled" : "disabled", privacy: .public)")
     }
 
-    /// Clears the saved override and switches to macOS's preferred format at the current timing when available.
     @discardableResult
     public func clearSavedColorMode(for display: DisplayInfo) async -> Bool {
         guard !display.isBuiltin, !display.isVirtual else { return false }
@@ -161,7 +159,7 @@ public final class DisplayColorModeService {
         )
     }
 
-    /// Schedules multi-pass protected restore using live displays; merges deadlines so shorter schedules preserve later passes.
+    /// Merges deadlines so shorter schedules preserve later passes.
     public func scheduleProtectedRestore(
         using displaysProvider: @escaping @MainActor () -> [DisplayInfo],
         delays: [TimeInterval]

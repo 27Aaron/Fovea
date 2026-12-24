@@ -515,7 +515,6 @@ final class DDCAndControlTests: XCTestCase {
         XCTAssertEqual(quartered?.green[2] ?? -1, 0.225, accuracy: 0.0001)
         XCTAssertEqual(quartered?.blue[2] ?? -1, 0.20, accuracy: 0.0001)
 
-        // Simulate macOS installing a new ICC profile, then reapplying dimming.
         let coolerICC = GammaTable(
             red: [0.0, 0.42, 0.84],
             green: [0.0, 0.48, 0.96],
@@ -529,12 +528,10 @@ final class DDCAndControlTests: XCTestCase {
         XCTAssertEqual(reapplied?.red[2] ?? -1, 0.21, accuracy: 0.0001)
         XCTAssertEqual(reapplied?.blue[2] ?? -1, 0.25, accuracy: 0.0001)
 
-        // Restoring to 1.0 writes back the updated ICC baseline instead of a flat identity ramp.
         service.applyDimming(factor: 1.0, for: displayID)
         service.flushSync()
         XCTAssertEqual(hw.liveTables[displayID], coolerICC)
 
-        // Software blanking followed by restoreAllDisplaysSync falls back to ColorSync on failure.
         service.applySoftwareBlanking(for: displayID)
         service.flushSync()
         XCTAssertEqual(hw.liveTables[displayID]?.red, [0.0, 0.0, 0.0])
@@ -598,7 +595,6 @@ final class DDCAndControlTests: XCTestCase {
             resumedExp.fulfill()
         }
 
-        // Releasing only the nested hold must keep queues parked while hold 1 is still active.
         release2()
         Thread.sleep(forTimeInterval: 0.05)
         XCTAssertFalse(flags.isSecondRan(), "Queued work must stay blocked until all holds release")
@@ -665,32 +661,26 @@ final class DDCAndControlTests: XCTestCase {
     func testMediaKeyPolicyKeyUpPairingOptionPassthroughAndHIDDeduplication() {
         var policy = MediaKeyPolicy()
 
-        // Normal keyDown + paired keyUp are both consumed.
         let down = MediaKeyEvent(code: .brightnessDown, phase: .down)
         let up = MediaKeyEvent(code: .brightnessDown, phase: .up)
         XCTAssertEqual(policy.decide(event: down, canCapture: true), .consume(action: .brightnessDown(fine: false), released: nil))
         XCTAssertEqual(policy.decide(event: up, canCapture: false), .consume(action: nil, released: .brightnessDown))
         XCTAssertEqual(policy.decide(event: up, canCapture: false), .passThrough)
 
-        // Bare Option passes through stripping Option on both down and up.
         let optDown = MediaKeyEvent(code: .volumeUp, phase: .down, modifiers: .option)
         let optUp = MediaKeyEvent(code: .volumeUp, phase: .up, modifiers: .option)
         XCTAssertEqual(policy.decide(event: optDown, canCapture: true), .passThroughStrippingOption)
         XCTAssertEqual(policy.decide(event: optUp, canCapture: false), .passThroughStrippingOption)
 
-        // Option+Shift stays captured as fine step.
         let fineDown = MediaKeyEvent(code: .volumeUp, phase: .down, modifiers: [.option, .shift])
         XCTAssertEqual(policy.decide(event: fineDown, canCapture: true), .consume(action: .volumeUp(fine: true), released: nil))
 
-        // Command/Control combinations pass through.
         let cmdDown = MediaKeyEvent(code: .brightnessUp, phase: .down, modifiers: .command)
         XCTAssertEqual(policy.decide(event: cmdDown, canCapture: true), .passThrough)
 
-        // Repeated mute down is consumed silently without toggling again.
         let muteRepeat = MediaKeyEvent(code: .mute, phase: .down, isRepeat: true)
         XCTAssertEqual(policy.decide(event: muteRepeat, canCapture: true), .consume(action: nil, released: nil))
 
-        // Bidirectional 40ms deduplicator between CGEventTap and IOHIDManager.
         var dedup = BrightnessKeyDeduplicator(windowSeconds: 0.040)
         XCTAssertTrue(dedup.recordCGEventAndShouldDispatch(code: .brightnessUp, phase: .down, isRepeat: false, at: 1.000))
         XCTAssertFalse(dedup.shouldAcceptHIDEvent(code: .brightnessUp, phase: .down, at: 1.020))

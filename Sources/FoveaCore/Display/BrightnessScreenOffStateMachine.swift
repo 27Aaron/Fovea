@@ -1,7 +1,6 @@
 import Foundation
 import CoreGraphics
 
-/// Deterministic state machine for hold-brightness-down 3s soft screen blanking and tap-to-wake.
 public struct BrightnessScreenOffStateMachine: Equatable, Sendable {
     public static let defaultHoldDuration: TimeInterval = 3.0
     public static let wakeBrightnessLevel: Int = 10
@@ -119,7 +118,7 @@ public struct BrightnessScreenOffStateMachine: Equatable, Sendable {
             guard let step = nextStep(-1, true), step > 0 else { return .none }
             return .setBrightness(max(1, current - step), showHUD: true)
         case .idle:
-            // Do not start blank countdown or wake on a mid-hold repeat across displays.
+            // Ignore mid-hold repeats that cross onto another display.
             guard current > 1 else { return .none }
             downSession = .dimmingClampedAtOne
             guard let step = nextStep(-1, true), step > 0 else { return .none }
@@ -183,7 +182,6 @@ public final class BrightnessScreenOffController {
         softBlankedDisplayIDs.contains(displayID)
     }
 
-    /// Handles a captured brightness key event; returns `true` if handled by the soft-blank state machine.
     public func handleBrightnessKeyEvent(_ event: MediaKeyEvent) -> Bool {
         let settings = AppSettings.shared
         guard settings.holdBrightnessDownToBlank, !settings.allowSubZeroDimming else {

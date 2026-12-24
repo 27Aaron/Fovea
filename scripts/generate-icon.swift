@@ -45,7 +45,6 @@ func drawIcon(pixelSize: Int) -> NSBitmapImageRep? {
 
     let colorSpace = CGColorSpaceCreateDeviceRGB()
 
-    // macOS app icon inset (~82% canvas inside the 1024px grid).
     let inset = s * 0.09
     let cardRect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
     let cornerRadius = cardRect.width * 0.225

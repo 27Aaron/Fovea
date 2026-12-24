@@ -6,7 +6,6 @@ final class PolishAndSoftBlankTests: XCTestCase {
     func testHoldBrightnessDownStateMachineClampsAtOneBeforeThreeSecondBlankAndWakesToTen() {
         var sm = BrightnessScreenOffStateMachine(holdDuration: 3.0)
 
-        // Single continuous hold down from 10% clamps at 1% and never starts blank countdown.
         let step1 = sm.handle(.downPressed(isRepeat: false), currentBrightness: 10) { _, _ in 6 }
         XCTAssertEqual(step1, .setBrightness(4, showHUD: true))
         let step2 = sm.handle(.downPressed(isRepeat: true), currentBrightness: 4) { _, _ in 6 }
@@ -15,25 +14,20 @@ final class PolishAndSoftBlankTests: XCTestCase {
         XCTAssertEqual(step3, .setBrightness(1, showHUD: true))
         XCTAssertFalse(sm.isHoldingForScreenOff)
 
-        // Release at 1%, then press fresh down -> starts 3.0s hold countdown.
         XCTAssertEqual(sm.handle(.downReleased, currentBrightness: 1), .none)
         XCTAssertEqual(sm.handle(.downPressed(isRepeat: false), currentBrightness: 1), .startHoldCountdown(duration: 3.0))
         XCTAssertTrue(sm.isHoldingForScreenOff)
 
-        // Repeats during countdown maintain hold without restarting.
         XCTAssertEqual(sm.handle(.downPressed(isRepeat: true), currentBrightness: 1), .none)
 
-        // Early release cancels countdown and restores HUD at 1%.
         XCTAssertEqual(sm.handle(.downReleased, currentBrightness: 1), .cancelHoldCountdown(restoreHUDAtOne: true))
         XCTAssertFalse(sm.isHoldingForScreenOff)
 
-        // Fresh press again -> complete 3s timer -> enters screen off and ignores trailing repeats.
         XCTAssertEqual(sm.handle(.downPressed(isRepeat: false), currentBrightness: 1), .startHoldCountdown(duration: 3.0))
         XCTAssertEqual(sm.handle(.holdTimerCompleted, currentBrightness: 1), .enterScreenOff)
         XCTAssertEqual(sm.handle(.downPressed(isRepeat: true), currentBrightness: 0, isSoftBlanked: true), .none)
         XCTAssertEqual(sm.handle(.downReleased, currentBrightness: 0, isSoftBlanked: true), .none)
 
-        // Tapping brightness-up while soft-blanked wakes cleanly to 10% and ignores trailing repeats.
         XCTAssertEqual(
             sm.handle(.upPressed(isRepeat: false), currentBrightness: 0, isSoftBlanked: true),
             .setBrightness(10, showHUD: true)
@@ -41,14 +35,12 @@ final class PolishAndSoftBlankTests: XCTestCase {
         XCTAssertEqual(sm.handle(.upPressed(isRepeat: true), currentBrightness: 10), .none)
         XCTAssertEqual(sm.handle(.upReleased, currentBrightness: 10), .none)
 
-        // Tapping brightness-down while soft-blanked also wakes cleanly to 10%.
         XCTAssertEqual(
             sm.handle(.downPressed(isRepeat: false), currentBrightness: 0, isSoftBlanked: true),
             .setBrightness(10, showHUD: true)
         )
         XCTAssertEqual(sm.handle(.downReleased, currentBrightness: 10), .none)
 
-        // External brightness slider change cancels an active countdown.
         XCTAssertEqual(sm.handle(.downPressed(isRepeat: false), currentBrightness: 1), .startHoldCountdown(duration: 3.0))
         XCTAssertEqual(
             sm.handle(.externalBrightnessChanged(45), currentBrightness: 45),
@@ -66,15 +58,12 @@ final class PolishAndSoftBlankTests: XCTestCase {
         XCTAssertTrue(gate.shouldSuppressTransientMutation(currentDisplayCount: 1, at: 101.0))
 
         gate.beginWake(at: 110.0)
-        // Only 1 of 2 displays awake at t=112s -> suppress destructive reconciliation.
         XCTAssertTrue(gate.shouldSuppressTransientMutation(currentDisplayCount: 1, at: 112.0))
         XCTAssertTrue(gate.isFrozen(at: 112.0))
 
-        // Both displays return at t=114s -> immediately unfreezes.
         XCTAssertFalse(gate.shouldSuppressTransientMutation(currentDisplayCount: 2, at: 114.0))
         XCTAssertFalse(gate.isFrozen(at: 114.5))
 
-        // If the second display stays unplugged, freeze expires cleanly at deadline.
         gate.beginSleep(expectedDisplayCount: 2)
         gate.beginWake(at: 200.0)
         XCTAssertTrue(gate.shouldSuppressTransientMutation(currentDisplayCount: 1, at: 207.9))
@@ -85,7 +74,6 @@ final class PolishAndSoftBlankTests: XCTestCase {
         let landscape27 = DisplayFrame(id: 10, originX: 0, originY: 0, width: 2560, height: 1440)
         let sizeMM = AlignedDisplaySnapshot.physicalSizeMM(forDiagonalInches: 27.0, frame: landscape27)
         XCTAssertNotNil(sizeMM)
-        // 27" 16:9 panel is ~597.7mm x 336.2mm.
         XCTAssertEqual(Double(sizeMM?.width ?? 0), 597.73, accuracy: 0.5)
         XCTAssertEqual(Double(sizeMM?.height ?? 0), 336.22, accuracy: 0.5)
 
@@ -101,7 +89,6 @@ final class PolishAndSoftBlankTests: XCTestCase {
         XCTAssertLessThan(portraitSnap.physicalSizeMM.width, portraitSnap.physicalSizeMM.height)
         XCTAssertEqual(Double(portraitSnap.physicalSizeMM.height), 597.73, accuracy: 0.5)
 
-        // Sidecar / AirPlay extended displays >= 320x240 are calibratable; dummy virtuals and tiny frames are excluded.
         let iPadFrame = DisplayFrame(id: 20, originX: 2560, originY: 0, width: 1194, height: 834)
         XCTAssertTrue(AlignedDisplaySnapshot.isWorkspaceCalibratable(
             isBuiltin: false,
@@ -178,10 +165,8 @@ final class PolishAndSoftBlankTests: XCTestCase {
         settings.saveAlignmentProfile(profile)
         XCTAssertEqual(settings.savedAlignmentProfile(forTopologyKey: profile.topologyKey), profile)
 
-        // Exact match returns nil (no redundant apply).
         XCTAssertNil(DisplayAlignmentMath.applySavedProfile(profile, to: calibrated))
 
-        // Drifted external origins restore cleanly.
         var drifted = calibrated
         drifted[1].frame = DisplayFrame(id: 2, originX: -1200, originY: -1440, width: 3440, height: 1440)
         guard let restored = DisplayAlignmentMath.applySavedProfile(profile, to: drifted) else {
@@ -190,7 +175,6 @@ final class PolishAndSoftBlankTests: XCTestCase {
         XCTAssertEqual(restored[1].frame.originX, -1409)
         XCTAssertEqual(restored[1].frame.originY, -1440)
 
-        // Switching which display is primary preserves relative offsets around the new (0, 0) main display.
         let switchedPrimary: [AlignedDisplaySnapshot] = [
             .init(
                 displayID: 2, uuid: "UUID-A", name: "Mi Monitor",

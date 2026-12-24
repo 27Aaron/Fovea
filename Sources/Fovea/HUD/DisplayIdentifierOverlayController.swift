@@ -22,7 +22,6 @@ final class DisplayIdentifierOverlayController {
 
     private init() {}
 
-    /// Shows non-activating, click-through glass identifier cards simultaneously centered on every active screen.
     func showAllScreens(displays: [DisplayInfo]) {
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }

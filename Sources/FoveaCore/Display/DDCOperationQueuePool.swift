@@ -1,7 +1,6 @@
 import Foundation
 import CoreGraphics
 
-/// One serial queue per display so a slow I2C channel cannot stall other displays.
 public final class DDCOperationQueuePool: @unchecked Sendable {
     private final class HoldEpoch: @unchecked Sendable {
         var depth: Int = 1

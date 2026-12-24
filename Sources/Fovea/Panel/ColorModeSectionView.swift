@@ -473,7 +473,7 @@ final class ColorModeSectionView: NSView {
         }
 
         if expanded && bodyContainer.isHidden {
-            // Reveal and lay out before the animation group so AppKit does not attach an implicit CATransition fade.
+            // Lay out before animating to suppress AppKit's implicit CATransition fade.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             bodyContainer.isHidden = false
@@ -746,7 +746,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         chevronView.setAccessibilityLabel(expanded ? "收起色彩模式" : "展开色彩模式")
         updateBackground()
 
-        // Non-flipped AppKit coordinates: -90 deg rotates chevron.right clockwise to point downward.
+        // Non-flipped coordinates: -90 deg rotates clockwise.
         let targetDegrees: CGFloat = expanded ? -90 : 0
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in

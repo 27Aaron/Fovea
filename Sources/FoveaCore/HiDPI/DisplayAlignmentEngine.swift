@@ -78,7 +78,7 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         )
     }
 
-    /// Computes physical width and height in millimeters from a user-provided diagonal size and desktop aspect ratio.
+    /// Returns `nil` outside `5...120` inches or for degenerate frames.
     public static func physicalSizeMM(forDiagonalInches inches: Double, frame: DisplayFrame) -> CGSize? {
         guard inches.isFinite, inches >= 5.0, inches <= 120.0,
               frame.width > 0, frame.height > 0 else {
@@ -95,7 +95,7 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         )
     }
 
-    /// Includes real physical displays and extended Sidecar/AirPlay screens (`>= 320x240`), excluding virtual placeholders and DFR.
+    /// Includes physical displays and extended Sidecar/AirPlay screens (`>= 320x240`).
     public static func isWorkspaceCalibratable(
         isBuiltin: Bool,
         isVirtual: Bool,
@@ -107,7 +107,6 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         return isAirPlay && !isVirtual && frame.width >= 320 && frame.height >= 240
     }
 
-    /// Normalizes reported physical dimensions to match desktop orientation (swapping landscape EDID size for portrait displays).
     public static func orientedPhysicalSizeMM(
         rawSizeMM: CGSize,
         frame: DisplayFrame,
@@ -486,7 +485,6 @@ public enum DisplayAlignmentMath {
         let thirdPartyContacts: [Double]
     }
 
-    /// Computes collision-free movement limits for `moving` sliding along `seam` against both `anchor` and third-party displays.
     private static func movementBounds(
         moving: AlignedDisplaySnapshot,
         anchor: AlignedDisplaySnapshot,
@@ -731,7 +729,7 @@ public enum DisplayAlignmentMath {
         return ticks
     }
 
-    /// Produces a deterministic key identifying a multi-display physical topology (`count >= 2` unique UUIDs).
+    /// Returns `nil` for fewer than 2 unique UUIDs.
     public static func topologyKey(forUUIDs uuids: [String]) -> String? {
         let cleaned = uuids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let unique = Set(cleaned)
@@ -739,7 +737,6 @@ public enum DisplayAlignmentMath {
         return unique.sorted().joined(separator: "|")
     }
 
-    /// Captures a persistable alignment profile from calibrated display snapshots.
     public static func makeProfile(
         from displays: [AlignedDisplaySnapshot],
         savedAt: Date = Date()
@@ -765,7 +762,6 @@ public enum DisplayAlignmentMath {
             return nil
         }
 
-        // Preserve relative offsets even if the user changed which display is primary in macOS Settings.
         let mainDisplay = displays.first(where: \.isMain)
         let shiftX: Int64
         let shiftY: Int64
@@ -807,7 +803,6 @@ public enum DisplayAlignmentMath {
     }
 }
 
-/// Protects saved display topology and virtual mirrors during brief post-wake partial enumeration windows.
 public struct WakeTopologyFreezeGate: Equatable, Sendable {
     public static let defaultFreezeDuration: TimeInterval = 8.0
 
@@ -898,7 +893,6 @@ public enum DisplayAlignmentEngine {
             calibratableFrames.append((frame: frame, isBuiltin: isBuiltin))
         }
 
-        // Compute spatial tags strictly across calibratable displays so virtual placeholders never skew labels.
         let spatialEntries = calibratableFrames.map { entry in
             DisplaySpatialTagging.DisplayBoundsEntry(
                 displayID: entry.frame.id,
@@ -1047,7 +1041,6 @@ public enum DisplayAlignmentEngine {
                 return false
             }
         }
-        // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
         return CGCompleteDisplayConfiguration(cfg, persistence) == .success
     }
 }

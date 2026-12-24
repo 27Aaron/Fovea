@@ -104,7 +104,6 @@ public struct DisplayColorMode: Identifiable, Equatable, Hashable, Sendable {
             .joined(separator: " ")
     }
 
-    /// Timing-independent format key for deduplicating modes across refresh rates.
     public var formatKey: String {
         "\(bitDepth)|\(colorMode.lowercased())|\(hdrMode.lowercased())"
     }
@@ -137,7 +136,6 @@ public struct DisplayColorMode: Identifiable, Equatable, Hashable, Sendable {
         return hdrMode.caseInsensitiveCompare(other.hdrMode) == .orderedSame
     }
 
-    /// Matches `preferred`'s color format within `modes`, ignoring refresh rate.
     public static func automatic(in modes: [DisplayColorMode], preferred: DisplayColorMode) -> DisplayColorMode? {
         if let exact = modes.first(where: {
             $0.bitDepth == preferred.bitDepth
@@ -205,7 +203,6 @@ public struct DisplayColorMode: Identifiable, Equatable, Hashable, Sendable {
 public struct DisplayColorModeSnapshot: Equatable, Sendable {
     public let current: DisplayColorMode
     public let compatibleModes: [DisplayColorMode]
-    /// Distinct color formats available only at other refresh rates.
     public let otherRefreshModeCount: Int
 
     public var canSet: Bool {
@@ -244,7 +241,7 @@ public struct DisplayTiming: Codable, Equatable, Hashable, Sendable {
         self.refreshRate = refreshRate
     }
 
-    /// Compares logical and pixel dimensions only, ignoring refresh rate.
+    /// Ignores refresh rate.
     public func matches(_ other: DisplayTiming) -> Bool {
         width == other.width
             && height == other.height

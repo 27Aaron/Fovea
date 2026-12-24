@@ -43,7 +43,6 @@ private let _dsUnregisterBrightnessChange = privateSymbol(
     as: (@convention(c) (CGDirectDisplayID, UInt32) -> Int32).self
 )
 
-// Top-level capture-free callback required by DisplayServices C registration.
 private func _foveaNativeBrightnessChanged(
     _ passthrough: UnsafeMutableRawPointer?,
     _ displayID: CGDirectDisplayID,
@@ -186,7 +185,7 @@ public final class BrightnessService: @unchecked Sendable {
 
     private init() {}
 
-    /// `true` for built-in panels and Apple externals controlled via `DisplayServices`.
+    /// Includes built-in panels and Apple external displays.
     public static func hasNativeBrightness(for displayID: CGDirectDisplayID) -> Bool {
         if CGHelpers.isBuiltin(displayID) {
             return true

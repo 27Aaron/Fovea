@@ -158,9 +158,7 @@ public final class DDCService: @unchecked Sendable {
 
     private let readStateLock = NSLock()
     private var readFailStreak: [CGDirectDisplayID: [UInt8: Int]] = [:]
-    // Per-(display, VCP) quarantine so an unsupported VCP never blocks other VCP reads.
     private var perVCPQuarantineUntil: [CGDirectDisplayID: [UInt8: Date]] = [:]
-    // Display-wide quarantine after an I2C bus timeout (>= deafAttemptMs).
     private var deafChannelUntil: [CGDirectDisplayID: Date] = [:]
     private var deafWrites: Set<CGDirectDisplayID> = []
 
@@ -408,7 +406,7 @@ public final class DDCService: @unchecked Sendable {
         cacheLock.withLock { edidCache[displayID] }
     }
 
-    /// Reads the monitor's raw EDID bytes (`IOAVServiceCopyEDID` on arm64, `IODisplayEDID` on Intel).
+    /// Reads the monitor's raw EDID bytes.
     public func readEDID(displayID: CGDirectDisplayID) async -> Data? {
         if let cached = cacheLock.withLock({ edidCache[displayID] }) {
             return cached

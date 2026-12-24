@@ -53,7 +53,6 @@ public enum InputHotkeyAction: String, CaseIterable, Codable, Equatable, Hashabl
         }
     }
 
-    /// Resolves the best VCP `0x60` code for a specific display, honoring vendor USB-C codes and available sources.
     public func resolvedCode(
         forVendorID vendorID: UInt32,
         availableSources: [DDCInputSource]
@@ -294,7 +293,6 @@ public enum InputHotkeyRouting {
         }
     }
 
-    /// Resolves which DDC-capable displays should switch inputs when a global hotkey fires.
     public static func resolveHotkeyTargets(
         target: InputHotkeyTarget,
         candidates: [DisplayCandidate],
@@ -334,12 +332,11 @@ public enum DisplaySpatialTagging {
         }
     }
 
-    /// Computes intuitive 1D or 2D spatial tags (left/right, top/bottom, and corner combinations) across all physical displays with distinct bounds.
     public static func computeTags(for entries: [DisplayBoundsEntry]) -> [CGDirectDisplayID: String] {
         analyzeLayout(for: entries).tags
     }
 
-    /// Computes reading-order spatial sort ranks (top-to-bottom, left-to-right) for ordering physical display cards.
+    /// Reading-order ranks (top-to-bottom, left-to-right).
     public static func computeSortRanks(for entries: [DisplayBoundsEntry]) -> [CGDirectDisplayID: Int] {
         analyzeLayout(for: entries).ranks
     }
@@ -413,7 +410,6 @@ public enum DisplaySpatialTagging {
             return result
         }
 
-        // Fallback for displays with substantial overlap on both axes but distinct centers.
         let isHorizontal = xSpread >= ySpread && effectiveXSpread > 1
         let ordered = peers.sorted { lhs, rhs in
             if isHorizontal {
@@ -577,7 +573,6 @@ public final class GlobalHotkeyService {
         apply(bindings: (settings ?? .shared).inputHotkeyBindings())
     }
 
-    /// Temporarily unregisters active hotkeys while the user records a new key combo.
     public func suspend() {
         guard !isSuspended else { return }
         isSuspended = true

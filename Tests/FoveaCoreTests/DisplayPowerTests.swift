@@ -94,15 +94,12 @@ final class DisplayPowerTests: XCTestCase {
         let airPlay = DisplayPowerSnapshot(id: 3, name: "iPad", isBuiltin: false, isActive: true, isOnline: true, isAirPlay: true)
         let virtual = DisplayPowerSnapshot(id: 4, name: "Dummy", isBuiltin: false, isActive: true, isOnline: true, isVirtual: true)
 
-        // Two physical displays: either may be disabled.
         XCTAssertTrue(DisplayPowerPolicy.canDisable(displayID: 1, among: [builtin, external]))
         XCTAssertTrue(DisplayPowerPolicy.canDisable(displayID: 2, among: [builtin, external]))
 
-        // Sole physical display paired only with AirPlay/virtual displays: physical display cannot be disabled.
         XCTAssertFalse(DisplayPowerPolicy.canDisable(displayID: 1, among: [builtin, airPlay, virtual]))
         XCTAssertTrue(DisplayPowerPolicy.canDisable(displayID: 3, among: [builtin, airPlay]))
 
-        // Already inactive display cannot be disabled again.
         let inactiveExternal = DisplayPowerSnapshot(id: 2, name: "Dell", isBuiltin: false, isActive: false, isOnline: true)
         XCTAssertFalse(DisplayPowerPolicy.canDisable(displayID: 2, among: [builtin, inactiveExternal]))
         XCTAssertFalse(DisplayPowerPolicy.canDisable(displayID: 1, among: [builtin, inactiveExternal]))
@@ -117,7 +114,6 @@ final class DisplayPowerTests: XCTestCase {
 
         let headlessDisplays = [inactiveBuiltin, inactiveOnlineExt, inactiveOfflineExt, activeVirtual, activeAirPlay]
 
-        // Clamshell closed or topology busy suppresses recovery.
         XCTAssertFalse(DisplayPowerPolicy.shouldAutoRecoverHeadless(
             displays: headlessDisplays,
             isTopologyBusy: false,
@@ -129,14 +125,12 @@ final class DisplayPowerTests: XCTestCase {
             isClamshellClosed: false
         ))
 
-        // Open lid with only virtual/AirPlay active triggers recovery.
         XCTAssertTrue(DisplayPowerPolicy.shouldAutoRecoverHeadless(
             displays: headlessDisplays,
             isTopologyBusy: false,
             isClamshellClosed: false
         ))
 
-        // Target order: inactive built-in -> knownBuiltin -> tracked online physical -> other online physical -> tracked offline physical.
         let targets = DisplayPowerPolicy.headlessRecoveryTargets(
             displays: headlessDisplays,
             trackedDisabledIDs: [30, 20, 99, 100],
@@ -144,7 +138,6 @@ final class DisplayPowerTests: XCTestCase {
         )
         XCTAssertEqual(targets, [1, 2, 20, 30])
 
-        // Permanent config restore fallback is strictly gated on open lid AND zero active physical displays.
         XCTAssertTrue(DisplayPowerPolicy.shouldFallbackToRestorePermanentConfig(
             clamshellClosed: false,
             hasLiveActivePhysicalDisplay: false
@@ -171,7 +164,6 @@ final class DisplayPowerTests: XCTestCase {
         ))
         XCTAssertEqual(knownBuiltins, [1])
 
-        // Detached state (-1 / 0xFFFFFFFF) retains previously confirmed built-in identity.
         XCTAssertTrue(DisplayPowerPolicy.resolveBuiltinIdentity(
             id: 1,
             rawCGBuiltin: UInt32.max,
@@ -179,7 +171,6 @@ final class DisplayPowerTests: XCTestCase {
             isActive: false,
             knownBuiltinIDs: &knownBuiltins
         ))
-        // Unknown ID in detached state is never added to knownBuiltins.
         XCTAssertFalse(DisplayPowerPolicy.resolveBuiltinIdentity(
             id: 77,
             rawCGBuiltin: UInt32.max,
@@ -189,7 +180,6 @@ final class DisplayPowerTests: XCTestCase {
         ))
         XCTAssertEqual(knownBuiltins, [1])
 
-        // Reused ID now confirmed non-builtin while online removes stale cached entry.
         XCTAssertFalse(DisplayPowerPolicy.resolveBuiltinIdentity(
             id: 1,
             rawCGBuiltin: Int32(0),
@@ -199,7 +189,6 @@ final class DisplayPowerTests: XCTestCase {
         ))
         XCTAssertTrue(knownBuiltins.isEmpty)
 
-        // Pruning tracked disabled IDs preserves still-inactive entries.
         let pruned = DisplayPowerPolicy.prunedTrackedDisabledIDs([1, 2, 3]) { id in id == 2 }
         XCTAssertEqual(pruned, [1, 3])
     }

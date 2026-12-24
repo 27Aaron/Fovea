@@ -12,7 +12,6 @@ public final class HiDPIService {
     private let overridesRoot: String
     private let owner: String?
 
-    // Serializes privileged AppleScript prompts off the main thread.
     private static let scriptQueue = DispatchQueue(label: "com.fovea.app.privileged-command")
     private static var screenParametersObserver: NSObjectProtocol?
     private var isSoftReconnectInFlight = false
@@ -25,7 +24,6 @@ public final class HiDPIService {
         self.owner = owner
     }
 
-    /// Registers HiDPI, resolution, virtual display, color-mode protection, and dithering hooks on `displayManager`.
     public static func wire(displayManager: DisplayManager) {
         MirroredModeService.shared.recoverStrandedMirrors()
 
@@ -136,7 +134,7 @@ public final class HiDPIService {
         return !modes.isEmpty
     }
 
-    /// Order-independent check against the on-disk `scale-resolutions` array.
+    /// Order-independent.
     public func overridePlistMatches(vendor: UInt32, product: UInt32, scaledModes: [Data]) -> Bool {
         guard vendor != 0, product != 0 else { return false }
         let url = HiDPIOverrideCommand.overrideFileURL(vendor: vendor, product: product, root: overridesRoot)
@@ -159,7 +157,7 @@ public final class HiDPIService {
         return !overridePlistMatches(vendor: vendor, product: product, scaledModes: target)
     }
 
-    /// Installs the HiDPI override plist for `display`; returns `nil` on success or an error message.
+    /// Returns `nil` on success or an error message.
     public func enableSmoothScaling(for display: DisplayInfo, softReconnect shouldReconnect: Bool = false) async -> String? {
         guard !display.isBuiltin else {
             return "内置显示器无需安装 HiDPI 配置文件。"
@@ -189,7 +187,7 @@ public final class HiDPIService {
         return nil
     }
 
-    /// Installs the HiDPI override plist, skipping admin auth when the on-disk plist already matches.
+    /// Skips admin auth when the on-disk plist already matches; returns `nil` on success or an error message.
     public func enableSmoothScaling(
         vendor: UInt32,
         product: UInt32,
@@ -264,7 +262,6 @@ public final class HiDPIService {
         return nil
     }
 
-    /// Runs `shellCommand` with admin privileges off the main thread while suppressing panel auto-dismiss; returns `nil` on success or an error message.
     private func executePrivilegedCommand(_ shellCommand: String) async -> String? {
         let escaped = HiDPIOverrideCommand.appleScriptLiteral(shellCommand)
         let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
@@ -336,7 +333,7 @@ public final class HiDPIService {
         return ok
     }
 
-    /// Toggles `SLSConfigureDisplayEnabled` to re-enumerate modes; refuses built-in or single-display setups.
+    /// Refuses built-in or single-display setups.
     @discardableResult
     public func softReconnect(displayID: CGDirectDisplayID) async -> Bool {
         guard !isSoftReconnectInFlight else {
@@ -554,7 +551,6 @@ public final class HiDPIService {
                 CGCancelDisplayConfiguration(cfg)
                 return false
             }
-            // CGCompleteDisplayConfiguration invalidates `cfg` on return regardless of status.
             return CGCompleteDisplayConfiguration(cfg, .forSession) == .success
         }
     }

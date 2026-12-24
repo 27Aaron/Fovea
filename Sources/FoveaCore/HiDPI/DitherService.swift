@@ -61,7 +61,7 @@ public final class IOKitDitherHardware: DitherHardware {
         return result == KERN_SUCCESS
     }
 
-    /// Caller must release the returned `io_service_t` with `IOObjectRelease`.
+    // Caller must release the returned `io_service_t` with `IOObjectRelease`.
     private func findFramebufferEntry(
         for displayID: CGDirectDisplayID,
         allDisplays: [DisplayInfo]

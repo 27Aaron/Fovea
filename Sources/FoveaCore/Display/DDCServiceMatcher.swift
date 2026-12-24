@@ -61,7 +61,6 @@ public enum DDCServiceMatcher {
         return token.contains("ext") ? "ext:\(number)" : "disp:\(number)"
     }
 
-    /// Counts leading matching `/` segments between two IORegistry paths.
     public static func commonPrefixSegmentCount(_ lhs: String, _ rhs: String) -> Int {
         let segA = stripIOServicePrefix(lhs).split(separator: "/")
         let segB = stripIOServicePrefix(rhs).split(separator: "/")
@@ -84,7 +83,6 @@ public enum DDCServiceMatcher {
         return result
     }
 
-    /// Decodes a 3-letter EISA PNP manufacturer code (e.g. `"DEL"` -> `0x10AC`).
     public static func decodeEISA(manufacturerCode: String) -> UInt32? {
         let trimmed = manufacturerCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let bytes = Array(trimmed.utf8)
@@ -112,7 +110,6 @@ public enum DDCServiceMatcher {
             usedDisplays.insert(displayID)
         }
 
-        // Pass 1: exact or ancestor/descendant IORegistry location match on path-segment boundaries.
         for index in services.indices where !usedServices.contains(index) {
             guard let rawSvcLoc = services[index]?.location?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !rawSvcLoc.isEmpty else { continue }
@@ -131,7 +128,6 @@ public enum DDCServiceMatcher {
             }
         }
 
-        // Pass 2: Apple Silicon pipeline unit token (`dispextN` <-> `dcpextN`).
         for index in services.indices where !usedServices.contains(index) {
             guard let svcLoc = services[index]?.location,
                   let svcUnit = displayUnitToken(from: svcLoc) else { continue }
@@ -153,7 +149,6 @@ public enum DDCServiceMatcher {
             }
         }
 
-        // Pass 3: unique longest common parent subtree (>= 4 segments).
         for index in services.indices where !usedServices.contains(index) {
             guard let svcLoc = services[index]?.location, !svcLoc.isEmpty else { continue }
             let scored = displays.compactMap { candidate -> (CGDirectDisplayID, Int)? in
@@ -169,7 +164,6 @@ public enum DDCServiceMatcher {
             }
         }
 
-        // Pass 4: exact EDID `(vendor, product, serial)` with non-zero serial.
         for index in services.indices where !usedServices.contains(index) {
             guard let svc = services[index],
                   svc.vendor != 0, svc.product != 0, svc.serial != 0 else { continue }
@@ -183,7 +177,6 @@ public enum DDCServiceMatcher {
             }
         }
 
-        // Pass 5: EDID `(vendor, product)` fallback.
         for index in services.indices where !usedServices.contains(index) {
             guard let svc = services[index], svc.vendor != 0, svc.product != 0 else { continue }
             if let matched = displays.first(where: { candidate in
@@ -195,7 +188,6 @@ public enum DDCServiceMatcher {
             }
         }
 
-        // Pass 6: deterministic display-ID order fallback for remaining entries.
         let unmatchedServiceIndices = services.indices.filter { !usedServices.contains($0) }
         let leftoverDisplayIDs = displays.map(\.id)
             .filter { !usedDisplays.contains($0) }

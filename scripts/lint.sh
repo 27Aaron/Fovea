@@ -112,7 +112,6 @@ def lex_swift_or_c(text, is_swift):
     while i < n:
         ch = text[i]
 
-        # Line comment
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
             yield from flush_code()
             start = i
@@ -122,7 +121,6 @@ def lex_swift_or_c(text, is_swift):
             yield ("comment", start_line, text[start:i])
             continue
 
-        # Block comment (nested in Swift)
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             yield from flush_code()
             start = i
@@ -144,7 +142,6 @@ def lex_swift_or_c(text, is_swift):
             yield ("comment", start_line, text[start:i])
             continue
 
-        # Swift raw strings (#"..."# or #"""..."""#)
         if is_swift and ch == "#":
             j = i
             while j < n and text[j] == "#":
@@ -167,7 +164,6 @@ def lex_swift_or_c(text, is_swift):
                 code_buf.append(" ")
                 continue
 
-        # String literal (single or multiline in Swift)
         if ch == '"':
             if is_swift and text[i:i + 3] == '"""':
                 i += 3
@@ -189,7 +185,6 @@ def lex_swift_or_c(text, is_swift):
             while i < n:
                 if text[i] == "\\":
                     if is_swift and i + 1 < n and text[i + 1] == "(":
-                        # Skip string interpolation expression cleanly
                         i += 2
                         pdepth = 1
                         while i < n and pdepth > 0:
@@ -230,7 +225,6 @@ def lex_swift_or_c(text, is_swift):
             code_buf.append(" ")
             continue
 
-        # Character literal in C/ObjC
         if not is_swift and ch == "'":
             i += 1
             while i < n:
@@ -269,7 +263,6 @@ def iter_shell_comments(text):
                 heredoc_end = None
             continue
 
-        # Detect start of heredoc on this line
         hd_match = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
         in_single = False
         in_double = False
@@ -367,7 +360,6 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
             or re.search(rf"\b{re.escape(ident)}\s*(?::[^=]+)?=\s*(?:NSScrollView|FoveaOverlayScrollView)\b", full_code)
         )
 
-    # no-clipview-top-pin: reject .topAnchor pins to unflipped vertical NSClipView
     for m in CLIPVIEW_TOP_PIN_RE.finditer(full_code):
         doc_ident = m.group(1)
         target_expr = m.group(2)
@@ -408,7 +400,6 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
         if not is_clip_target or is_flipped:
             continue
 
-        # Allow height-locked horizontal-only scroll views (hasVerticalScroller = false + explicit height constraint).
         if scroll_ident:
             horizontal_only = bool(
                 re.search(rf"\b{re.escape(scroll_ident)}\.hasVerticalScroller\s*=\s*false\b", full_code)
@@ -424,7 +415,6 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
             f"'{doc_ident}.topAnchor' pinned to unflipped vertical clipView '{target_expr}.topAnchor'",
         )
 
-    # text-field-ime-guard: doCommandBy handling insertNewline must check hasMarkedText()
     for m in DO_COMMAND_BY_RE.finditer(full_code):
         brace_idx = m.end() - 1
         depth = 1
@@ -444,7 +434,6 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
                 "doCommandBy handles insertNewline without checking hasMarkedText() for IME composition",
             )
 
-    # custom-focus-ring-responder: NSTextField subclass disabling focusRingType must override becomeFirstResponder()
     if TEXTFIELD_SUBCLASS_RE.search(full_code):
         focus_match = FOCUS_RING_NONE_RE.search(full_code)
         if focus_match and not BECOME_FIRST_RESPONDER_RE.search(full_code):
@@ -455,7 +444,6 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
                 "Custom NSTextField subclass sets focusRingType = .none without overriding becomeFirstResponder()",
             )
 
-    # popup-expands-width-guard: expandsToFill: false conflicts with equalToConstant widthAnchor
     for m in POPUP_NO_EXPAND_RE.finditer(full_code):
         ident = m.group(1)
         width_re = re.compile(rf"\b{re.escape(ident)}\.widthAnchor\.constraint\(\s*equalToConstant\s*:")
@@ -468,12 +456,10 @@ def check_ui_ergonomic_guards(rel_path, code_segments):
                 f"'{ident}' uses expandsToFill: false with fixed widthAnchor.constraint(equalToConstant:)",
             )
 
-# (a) Storyboard / XIB prohibition
 for subdir in ("Sources", "Resources"):
     for rel_path, _ in iter_files(subdir, (".storyboard", ".xib")):
         add_violation(rel_path, 1, "no-nib", "Storyboards and XIBs are forbidden (pure programmatic AppKit only)")
 
-# Inspect Sources/ and Tests/
 for subdir in ("Sources", "Tests"):
     for rel_path, full_path in iter_files(subdir, (".swift", ".h", ".m")):
         with open(full_path, "r", encoding="utf-8") as fh:
@@ -515,7 +501,6 @@ for subdir in ("Sources", "Tests"):
         if rel_path.startswith("Sources/Fovea/") and is_swift:
             check_ui_ergonomic_guards(rel_path, code_segments)
 
-# Inspect scripts/ comments + bash syntax
 for rel_path, full_path in iter_files("scripts", (".swift", ".sh")):
     with open(full_path, "r", encoding="utf-8") as fh:
         text = fh.read()
@@ -533,7 +518,6 @@ for rel_path, full_path in iter_files("scripts", (".swift", ".sh")):
         if proc.returncode != 0:
             add_violation(rel_path, 1, "bash-syntax", proc.stderr.strip() or "bash -n failed")
 
-# Info.plist checks
 info_plist_rel = "Resources/Info.plist"
 info_plist_path = os.path.join(root, info_plist_rel)
 if not os.path.isfile(info_plist_path):

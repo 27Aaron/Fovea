@@ -1341,7 +1341,7 @@ final class DisplayCardView: NSView {
     private func handleInputSourcePicked(tag idx: Int) {
         guard idx >= 0, idx < displayedInputSources.count else { return }
         let source = displayedInputSources[idx]
-        // Keep the displayed selection truthful until hardware readback confirms the switch.
+        // Defer selection update until hardware readback confirms the switch.
         syncInputSources(from: display)
         actions.onSelectInputSource(display, source)
         showTransientMessage("已发送切源指令：\(source.name)，等待显示器确认…")

@@ -64,7 +64,7 @@ final class FoveaPillSlider: NSControl {
 
     var isUserInteracting: Bool {
         if isDragging { return true }
-        // Brief settle window so delayed DDC readbacks after mouseUp do not snap the slider back.
+        // Prevents delayed DDC readbacks after mouseUp from snapping the slider back.
         if let end = lastDragEndTime, Date().timeIntervalSince(end) < 0.35 {
             return true
         }
@@ -387,7 +387,7 @@ final class FoveaPillSlider: NSControl {
             NSBezierPath(roundedRect: tickRect, xRadius: 0.75, yRadius: 0.75).fill()
         }
 
-        // Clamp minimum width to pill height so the leading symbol remains inside the capsule head.
+        // Keep fill at least one pill-diameter wide so the leading icon stays inside it.
         let fillWidth = max(rect.height, rect.height + CGFloat(fraction) * (rect.width - rect.height))
         let fillRect = NSRect(x: rect.minX, y: rect.minY, width: min(rect.width, fillWidth), height: rect.height)
         let fillPath = NSBezierPath(roundedRect: fillRect, xRadius: radius, yRadius: radius)
@@ -435,7 +435,6 @@ final class FoveaPillSlider: NSControl {
             fillPath.stroke()
         }
 
-        // Tactile circular highlight behind the clickable leading icon zone (e.g. volume mute toggle).
         if onLeadingIconClick != nil && (isLeadingIconHovered || isLeadingIconPressed) {
             let haloInset: CGFloat = 3
             let haloDiameter = rect.height - haloInset * 2
@@ -470,7 +469,6 @@ final class FoveaPillSlider: NSControl {
                 : NSColor.black.withAlphaComponent(isEnabled ? (isDimmedStyle ? 0.58 : 0.76) : 0.45)
         }
 
-        // Draw icon and label twice (full track, then clipped to fill) for split contrast.
         ctx.saveGState()
         trackPath.addClip()
         drawOverlayContent(in: rect, color: overTrackColor)

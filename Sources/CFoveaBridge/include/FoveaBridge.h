@@ -27,7 +27,6 @@ extern CGError CGSGetDisplayModeDescriptionOfLength(CGDirectDisplayID display,
                                                     int32_t index,
                                                     CGSDisplayModeDescription * _Nonnull desc,
                                                     int32_t length);
-// First argument is the CGDisplayConfigRef transaction token.
 extern CGError CGSConfigureDisplayMode(CGDisplayConfigRef _Nonnull config,
                                        CGDirectDisplayID display,
                                        int32_t modeNumber);

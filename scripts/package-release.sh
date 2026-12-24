@@ -76,7 +76,7 @@ echo "==> Creating ${ZIP_PATH}..."
 rm -f "${ZIP_PATH}"
 ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
 
-# Package DMG from the already-built dist/Fovea.app without triggering a second compile.
+# Reuse dist/Fovea.app from build-app.sh.
 "${ROOT_DIR}/scripts/build-dmg.sh"
 mv -f "${DIST_DIR}/${APP_NAME}.dmg" "${DMG_PATH}"
 

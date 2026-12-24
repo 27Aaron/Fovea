@@ -278,22 +278,18 @@ final class AlignmentDisplayStateView: NSView {
         let y0 = rect.minY + inset
         let y1 = rect.maxY - inset
 
-        // Top-left
         path.move(to: CGPoint(x: x0, y: y0 + armLength))
         path.addLine(to: CGPoint(x: x0, y: y0))
         path.addLine(to: CGPoint(x: x0 + armLength, y: y0))
 
-        // Top-right
         path.move(to: CGPoint(x: x1 - armLength, y: y0))
         path.addLine(to: CGPoint(x: x1, y: y0))
         path.addLine(to: CGPoint(x: x1, y: y0 + armLength))
 
-        // Bottom-left
         path.move(to: CGPoint(x: x0, y: y1 - armLength))
         path.addLine(to: CGPoint(x: x0, y: y1))
         path.addLine(to: CGPoint(x: x0 + armLength, y: y1))
 
-        // Bottom-right
         path.move(to: CGPoint(x: x1 - armLength, y: y1))
         path.addLine(to: CGPoint(x: x1, y: y1))
         path.addLine(to: CGPoint(x: x1, y: y1 - armLength))

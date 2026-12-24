@@ -70,20 +70,22 @@ final class MenuPanelViewController: NSViewController {
     private var lastDisabledDisplays: [SoftDisabledDisplaySummary] = []
     private let bottomFadeView = FoveaBottomOverflowFadeView()
     private let emptyStateView = NSView()
-    private var scrollObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var scrollObservers: [NSObjectProtocol] = []
 
     // Keyed by display UUID to reuse card views across refreshes without interrupting slider drags.
     private var cardsByUUID: [String: DisplayCardView] = [:]
     private var orderedUUIDs: [String] = []
 
     private var activeExpandedUUID: String?
+    private var userCollapsedSoleCard = false
     nonisolated(unsafe) private var hoverDwellTimer: Timer?
     private var pendingHoverCardUUID: String?
     private var lastSwitchTimestamp: CFTimeInterval = 0
     private var isAnySliderDragging = false
     private var isPanelSuppressingDismiss = false
     private var isAccordionAnimating = false
-    private var suppressObserverToken: NSObjectProtocol?
+    private var accordionAnimationGeneration: UInt64 = 0
+    nonisolated(unsafe) private var suppressObserverToken: NSObjectProtocol?
 
     private let headerHeight: CGFloat = FoveaGestalt.headerHeight
     private let verticalPadding: CGFloat = FoveaGestalt.panelPadding * 2
@@ -112,6 +114,12 @@ final class MenuPanelViewController: NSViewController {
 
     deinit {
         hoverDwellTimer?.invalidate()
+        if let token = suppressObserverToken {
+            NotificationCenter.default.removeObserver(token)
+        }
+        for token in scrollObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     override func loadView() {
@@ -153,6 +161,7 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func prepareForPanelOpen() {
+        userCollapsedSoleCard = false
         cancelHoverDwellTimer()
         isAnySliderDragging = false
         lastSwitchTimestamp = 0
@@ -602,12 +611,17 @@ final class MenuPanelViewController: NSViewController {
     private func ensureValidActiveCard() {
         guard !orderedUUIDs.isEmpty else {
             activeExpandedUUID = nil
+            userCollapsedSoleCard = false
             return
+        }
+        let collapsibleCount = orderedUUIDs.compactMap { cardsByUUID[$0] }.filter(\.hasCollapsibleDetails).count
+        if collapsibleCount != 1 {
+            userCollapsedSoleCard = false
         }
         if let current = activeExpandedUUID,
            let card = cardsByUUID[current],
            card.hasCollapsibleDetails {
-            if !card.isExpanded {
+            if !card.isExpanded && !(collapsibleCount == 1 && userCollapsedSoleCard) {
                 card.applySteadyExpandedState(true)
             }
             return
@@ -695,6 +709,7 @@ final class MenuPanelViewController: NSViewController {
         let collapsibleCount = orderedUUIDs.compactMap { cardsByUUID[$0] }.filter(\.hasCollapsibleDetails).count
         if collapsibleCount == 1 {
             let nextExpanded = !card.isExpanded
+            userCollapsedSoleCard = !nextExpanded
             animateCardPlans([(card, nextExpanded, card.isExpanded)], animated: true)
         }
     }
@@ -783,6 +798,8 @@ final class MenuPanelViewController: NSViewController {
             return
         }
 
+        accordionAnimationGeneration &+= 1
+        let gen = accordionAnimationGeneration
         isAccordionAnimating = true
         bottomFadeView.isHidden = true
         resetInteractiveStates()
@@ -797,18 +814,17 @@ final class MenuPanelViewController: NSViewController {
             self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
+                guard let self, self.accordionAnimationGeneration == gen else { return }
                 for plan in plans {
                     plan.complete()
                 }
-                self?.isAccordionAnimating = false
-                if let self {
-                    self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
-                    if let newlyExpandedCard {
-                        self.scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: true)
-                    }
+                self.isAccordionAnimating = false
+                self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+                if let newlyExpandedCard {
+                    self.scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: true)
                 }
-                self?.reconcileAllHoverStates()
-                self?.updateBottomOverflowFade()
+                self.reconcileAllHoverStates()
+                self.updateBottomOverflowFade()
             }
         })
     }
@@ -836,6 +852,7 @@ final class MenuPanelViewController: NSViewController {
         let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + delta) + verticalPadding
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            accordionAnimationGeneration &+= 1
             apply()
             finish()
             onPreferredHeightChanged?(targetPanelHeight)
@@ -847,6 +864,8 @@ final class MenuPanelViewController: NSViewController {
             return
         }
 
+        accordionAnimationGeneration &+= 1
+        let gen = accordionAnimationGeneration
         isAccordionAnimating = true
         bottomFadeView.isHidden = true
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -858,16 +877,15 @@ final class MenuPanelViewController: NSViewController {
             self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
+                guard let self, self.accordionAnimationGeneration == gen else { return }
                 finish()
-                self?.isAccordionAnimating = false
-                if let self {
-                    self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
-                    if delta > 0.5 {
-                        self.scrollCardIntoViewIfNeeded(card, animated: true)
-                    }
+                self.isAccordionAnimating = false
+                self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+                if delta > 0.5 {
+                    self.scrollCardIntoViewIfNeeded(card, animated: true)
                 }
-                self?.reconcileAllHoverStates()
-                self?.updateBottomOverflowFade()
+                self.reconcileAllHoverStates()
+                self.updateBottomOverflowFade()
             }
         })
     }

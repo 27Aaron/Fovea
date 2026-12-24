@@ -22,6 +22,17 @@ final class ColorModeSectionView: NSView {
     }
     private var lastRenderedSnapshot: DisplayColorModeSnapshot?
     private var isUpdatingControls = false
+    private var isBusy = false
+
+    func setBusy(_ busy: Bool) {
+        isBusy = busy
+        protectionResetButton.isEnabled = !busy
+        for view in modesStack.arrangedSubviews {
+            if let row = view as? ColorModeOptionRowView {
+                row.isEnabled = !busy
+            }
+        }
+    }
 
     private let outerStack = NSStackView()
     private let headerControl = ColorModeDisclosureHeaderView()
@@ -470,6 +481,27 @@ final class ColorModeSectionView: NSView {
             CATransaction.commit()
         }
 
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !shouldAnimate {
+            expansionAnimationToken &+= 1
+            isAnimatingExpansion = false
+            isExpanded = expanded
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if expanded {
+                bodyContainer.isHidden = false
+                bodyHeightConstraint.constant = measuredBodyHeight()
+            } else {
+                bodyHeightConstraint.constant = 0
+                bodyContainer.isHidden = true
+            }
+            headerControl.setExpanded(expanded, animated: false)
+            CATransaction.commit()
+            reconcileHoverStates()
+            onLayoutHeightChanged?()
+            return
+        }
+
         let targetHeight: CGFloat = expanded ? measuredBodyHeight() : 0
         let delta = targetHeight - bodyHeightConstraint.constant
         expansionAnimationToken &+= 1
@@ -539,9 +571,10 @@ final class ColorModeSectionView: NSView {
                 isSelected: isSelected,
                 isSelectable: snapshot.canSet || !isSelected
             )
+            row.isEnabled = !isBusy
             row.onClick = { [weak self] in
-                guard !isSelected else { return }
-                self?.onSelectColorMode?(mode)
+                guard let self, !self.isBusy, !isSelected else { return }
+                self.onSelectColorMode?(mode)
             }
             modesStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: modesStack.widthAnchor).isActive = true
@@ -709,6 +742,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
 
     func setExpanded(_ expanded: Bool, animated: Bool = false) {
         expandedState = expanded
+        setAccessibilityExpanded(expanded)
         chevronView.setAccessibilityLabel(expanded ? "收起色彩模式" : "展开色彩模式")
         updateBackground()
 
@@ -783,15 +817,39 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         updateBackground()
     }
 
+    override var acceptsFirstResponder: Bool { true }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        let radius = layer?.cornerRadius ?? 6
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onToggle?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onToggle?()
+        return true
+    }
+
     override func mouseDown(with event: NSEvent) {
         isPressed = true
         updateBackground()
     }
 
     override func mouseUp(with event: NSEvent) {
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let wasPressed = isPressed
         isPressed = false
         updateBackground()
+        guard wasPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         if inside {
             onToggle?()
         }
@@ -1082,17 +1140,58 @@ private final class ColorModeOptionRowView: NSControl {
         updateAppearance()
     }
 
+    override var acceptsFirstResponder: Bool {
+        isEnabled && isSelectableMode && !isSelectedMode
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        let radius = layer?.cornerRadius ?? 6
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled, isSelectableMode, !isSelectedMode else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onClick?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, isSelectableMode, !isSelectedMode else { return false }
+        onClick?()
+        return true
+    }
+
+    override var isEnabled: Bool {
+        didSet {
+            alphaValue = isEnabled ? 1.0 : 0.55
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
-        guard isSelectableMode && !isSelectedMode else { return }
+        guard isEnabled, isSelectableMode && !isSelectedMode else { return }
         isPressed = true
         updateAppearance()
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard isSelectableMode && !isSelectedMode else { return }
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let wasPressed = isPressed
         isPressed = false
         updateAppearance()
+        guard isEnabled, wasPressed, isSelectableMode && !isSelectedMode else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         if inside {
             onClick?()
         }
@@ -1228,15 +1327,56 @@ private final class ColorModeMiniResetButton: NSControl {
         updateAppearance()
     }
 
+    override var acceptsFirstResponder: Bool { isEnabled }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        let radius = layer?.cornerRadius ?? FoveaGestalt.badgeRadius
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onClick?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        onClick?()
+        return true
+    }
+
+    override var isEnabled: Bool {
+        didSet {
+            alphaValue = isEnabled ? 1.0 : 0.45
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            }
+            updateAppearance()
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
         isPressed = true
         updateAppearance()
     }
 
     override func mouseUp(with event: NSEvent) {
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let wasPressed = isPressed
         isPressed = false
         updateAppearance()
+        guard isEnabled, wasPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         if inside {
             onClick?()
         }

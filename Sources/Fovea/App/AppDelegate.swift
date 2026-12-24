@@ -635,8 +635,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let uuid = display.displayUUID
         guard !colorModeInFlightUUIDs.contains(uuid) else { return }
         colorModeInFlightUUIDs.insert(uuid)
+        panelViewController?.cardView(forDisplayUUID: uuid)?.setColorModeBusy(true)
         Task { @MainActor [weak self] in
-            defer { self?.colorModeInFlightUUIDs.remove(uuid) }
+            defer {
+                self?.colorModeInFlightUUIDs.remove(uuid)
+                self?.panelViewController?.cardView(forDisplayUUID: uuid)?.setColorModeBusy(false)
+            }
             let ok = await DisplayColorModeService.shared.applyColorMode(mode, to: display)
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
@@ -652,8 +656,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let uuid = display.displayUUID
         guard !colorModeInFlightUUIDs.contains(uuid) else { return }
         colorModeInFlightUUIDs.insert(uuid)
+        panelViewController?.cardView(forDisplayUUID: uuid)?.setColorModeBusy(true)
         Task { @MainActor [weak self] in
-            defer { self?.colorModeInFlightUUIDs.remove(uuid) }
+            defer {
+                self?.colorModeInFlightUUIDs.remove(uuid)
+                self?.panelViewController?.cardView(forDisplayUUID: uuid)?.setColorModeBusy(false)
+            }
             let ok = await DisplayColorModeService.shared.clearSavedColorMode(for: display)
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)

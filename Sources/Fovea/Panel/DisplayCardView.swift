@@ -105,9 +105,10 @@ final class DisplayCardView: NSView {
 
     private let statusBannerContainer = NSView()
     private let statusBannerLabel = NSTextField(wrappingLabelWithString: "")
-    private var statusHideWorkItem: DispatchWorkItem?
+    nonisolated(unsafe) private var statusHideWorkItem: DispatchWorkItem?
 
-    private var observerToken: UUID?
+    nonisolated(unsafe) private var observerToken: UUID?
+    nonisolated(unsafe) private var observedDisplayRef: DisplayInfo?
     private var isUpdatingControls = false
 
     var isSliderInteracting: Bool {
@@ -146,12 +147,22 @@ final class DisplayCardView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        statusHideWorkItem?.cancel()
+        if let token = observerToken, let observed = observedDisplayRef {
+            Task { @MainActor in
+                observed.removeObserver(token)
+            }
+        }
+    }
+
     func tearDown() {
         statusHideWorkItem?.cancel()
         statusHideWorkItem = nil
         if let token = observerToken {
             display.removeObserver(token)
             observerToken = nil
+            observedDisplayRef = nil
         }
     }
 
@@ -159,8 +170,10 @@ final class DisplayCardView: NSView {
         if let token = observerToken {
             display.removeObserver(token)
             observerToken = nil
+            observedDisplayRef = nil
         }
         display = newDisplay
+        observedDisplayRef = newDisplay
         observerToken = display.addObserver { [weak self] updated in
             self?.syncUI(from: updated)
         }
@@ -173,6 +186,10 @@ final class DisplayCardView: NSView {
 
     func setVirtualMirrorBusy(_ busy: Bool) {
         virtualHiDPIButton.isBusy = busy
+    }
+
+    func setColorModeBusy(_ busy: Bool) {
+        colorModeSection.setBusy(busy)
     }
 
     func setColorModeExpanded(_ expanded: Bool, animated: Bool = false) {
@@ -396,10 +413,10 @@ final class DisplayCardView: NSView {
         let headerRow = NSView()
         headerRow.translatesAutoresizingMaskIntoConstraints = false
 
-        let headerTapArea = NSView()
-        headerTapArea.translatesAutoresizingMaskIntoConstraints = false
-        let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handleHeaderToggleCollapse))
-        headerTapArea.addGestureRecognizer(clickGesture)
+        let headerTapArea = CardHeaderTapControl()
+        headerTapArea.onActivate = { [weak self] in
+            self?.handleHeaderToggleCollapse()
+        }
 
         nameLabel.font = FoveaTypography.cardTitle
         nameLabel.textColor = .labelColor
@@ -763,8 +780,8 @@ final class DisplayCardView: NSView {
                 self.detailsHeightConstraint.animator().constant = targetDetailsHeight
             }
             let finishCombined: () -> Void = { [weak self] in
-                finishColorMode()
                 guard let self, self.drawerAnimationToken == cardToken else { return }
+                finishColorMode()
                 self.isAnimatingDrawer = false
                 self.reconcileSettledDrawerHeight(notifyParent: false)
             }
@@ -897,7 +914,9 @@ final class DisplayCardView: NSView {
                 style: .neutral
             )
             volumeSlider.setExternalValue(Double(info.volume))
-            updateVolumeSliderVisuals(volume: info.volume, isMuted: info.isMuted)
+            if !volumeSlider.isUserInteracting {
+                updateVolumeSliderVisuals(volume: info.volume, isMuted: info.isMuted)
+            }
         }
 
         let shouldShowInputs = !info.isBuiltin
@@ -1378,8 +1397,11 @@ final class DisplayCardView: NSView {
         menu.addItem(removeItem)
 
         let token = PanelDismissSuppressor.shared.beginSuppression()
-        defer { PanelDismissSuppressor.shared.endSuppressionImmediately(token) }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: nativeHiDPIButton.bounds.height + 4), in: nativeHiDPIButton)
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            nativeHiDPIButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: nativeHiDPIButton)
     }
 
     @objc private func handleSoftReconnectMenu() {
@@ -1441,8 +1463,11 @@ final class DisplayCardView: NSView {
         }
 
         let token = PanelDismissSuppressor.shared.beginSuppression()
-        defer { PanelDismissSuppressor.shared.endSuppressionImmediately(token) }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: virtualHiDPIButton.bounds.height + 4), in: virtualHiDPIButton)
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            virtualHiDPIButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: virtualHiDPIButton)
     }
 
     @objc private func handleVirtualPresetPicked(_ sender: NSMenuItem) {
@@ -1474,8 +1499,12 @@ final class DisplayCardView: NSView {
         let heightField = NSTextField(string: "\(defaultH)")
         widthField.placeholderString = "宽度"
         heightField.placeholderString = "高度"
-        widthField.frame = NSRect(x: 0, y: 0, width: 88, height: 24)
-        heightField.frame = NSRect(x: 0, y: 0, width: 88, height: 24)
+        widthField.translatesAutoresizingMaskIntoConstraints = false
+        heightField.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthField.widthAnchor.constraint(equalToConstant: 88),
+            heightField.widthAnchor.constraint(equalToConstant: 88)
+        ])
 
         let accessory = NSStackView(views: [widthField, xLabel, heightField])
         accessory.orientation = .horizontal
@@ -1483,6 +1512,7 @@ final class DisplayCardView: NSView {
         accessory.spacing = 8
         accessory.frame = NSRect(x: 0, y: 0, width: 210, height: 28)
         alert.accessoryView = accessory
+        alert.window.initialFirstResponder = widthField
 
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
@@ -1534,5 +1564,57 @@ final class DisplayCardView: NSView {
             VirtualPreset(width: 2304, height: 1296, tag: "均衡"),
             VirtualPreset(width: 2560, height: 1440, tag: "标准 2K")
         ]
+    }
+}
+
+@MainActor
+private final class CardHeaderTapControl: NSControl {
+    var onActivate: (() -> Void)?
+    private var isPressed = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("展开或收起显示器卡片")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        guard wasPressed else { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onActivate?()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onActivate?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onActivate?()
+        return true
     }
 }

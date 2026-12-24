@@ -6,11 +6,12 @@ import FoveaCore
 final class OSDHUDController {
     private let panel: NSPanel
     private let hudView: OSDHUDContentView
-    private var dismissTimer: Timer?
-    private var notificationToken: NSObjectProtocol?
+    nonisolated(unsafe) private var dismissTimer: Timer?
+    nonisolated(unsafe) private var notificationToken: NSObjectProtocol?
     private let settings: AppSettings
     private let notificationCenter: NotificationCenter
     private var visibilityGeneration: UInt64 = 0
+    private var isFadingOut = false
 
     init(settings: AppSettings? = nil, notificationCenter: NotificationCenter = .default) {
         self.settings = settings ?? .shared
@@ -46,8 +47,16 @@ final class OSDHUDController {
         startObserving()
     }
 
+    deinit {
+        dismissTimer?.invalidate()
+        if let token = notificationToken {
+            notificationCenter.removeObserver(token)
+        }
+    }
+
     func tearDown() {
         visibilityGeneration &+= 1
+        isFadingOut = false
         dismissTimer?.invalidate()
         dismissTimer = nil
         if let token = notificationToken {
@@ -55,6 +64,7 @@ final class OSDHUDController {
             notificationToken = nil
         }
         panel.orderOut(nil)
+        panel.alphaValue = 1.0
     }
 
     private func startObserving() {
@@ -85,7 +95,8 @@ final class OSDHUDController {
         dismissTimer?.invalidate()
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if !panel.isVisible || panel.alphaValue < 0.99 {
+        if !panel.isVisible || panel.alphaValue < 0.99 || isFadingOut {
+            isFadingOut = false
             if reduceMotion {
                 panel.alphaValue = 1.0
                 panel.orderFrontRegardless()
@@ -112,9 +123,12 @@ final class OSDHUDController {
     private func fadeOut(expectedGeneration: UInt64) {
         guard visibilityGeneration == expectedGeneration else { return }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            isFadingOut = false
             panel.orderOut(nil)
+            panel.alphaValue = 1.0
             return
         }
+        isFadingOut = true
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.30
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -122,7 +136,9 @@ final class OSDHUDController {
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.visibilityGeneration == expectedGeneration else { return }
+                self.isFadingOut = false
                 self.panel.orderOut(nil)
+                self.panel.alphaValue = 1.0
             }
         })
     }

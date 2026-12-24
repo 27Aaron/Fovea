@@ -123,6 +123,7 @@ public final class DisplayManager {
             }
         }
 
+        DisplayPowerService.shared.start()
         refreshDisplays()
         TemotoLog.display.notice("DisplayManager started (\(self.displays.count, privacy: .public) visible displays)")
     }
@@ -147,14 +148,17 @@ public final class DisplayManager {
         reconfigDebounceTask = nil
         wakeRecoveryTask?.cancel()
         wakeRecoveryTask = nil
+        DisplayPowerService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()
     }
 
-    /// Stops media keys, tears down virtual displays, and synchronously restores gamma tables.
+    /// Stops media keys, restores soft-disabled displays, tears down virtual displays, and synchronously restores gamma tables.
     public func prepareForTermination() {
         MediaKeyService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()
         onWillTerminate?()
+        _ = DisplayPowerService.shared.restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: true)
+        DisplayPowerService.shared.stop()
         GammaService.shared.restoreAllDisplaysSync()
     }
 
@@ -268,6 +272,8 @@ public final class DisplayManager {
         }
 
         displays = updatedList
+        DisplayPowerService.shared.syncActiveDisplays(onlineSet: onlineSet)
+        DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "topology-refresh")
         onTopologyChanged?(onlineSet)
         BrightnessService.shared.startObservingNativeBrightness(for: displays)
 
@@ -346,6 +352,7 @@ public final class DisplayManager {
             guard !Task.isCancelled, let self else { return }
 
             self.refreshDisplays()
+            DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "wake")
             self.onDisplaysDidWake?(self.displays)
 
             // Second probe for monitors that need 3-4s after wake before answering DDC.
@@ -376,7 +383,8 @@ public final class DisplayManager {
             "macOS: \(osVersion)",
             "Arch: \(arch)",
             "Accessibility Trusted: \(MediaKeyService.shared.isAccessibilityTrusted)",
-            "Media Key Tap Running: \(MediaKeyService.shared.isRunning)"
+            "Media Key Tap Running: \(MediaKeyService.shared.isRunning)",
+            DisplayPowerService.shared.diagnosticsSummary()
         ]
 
         if let audio = VolumeService.shared.defaultOutputDevice(matchingCandidates: displays) {

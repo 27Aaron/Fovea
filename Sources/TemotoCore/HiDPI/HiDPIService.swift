@@ -352,6 +352,9 @@ public final class HiDPIService {
             PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 1_000_000_000)
         }
 
+        DisplayPowerService.shared.setTopologyBusy(true)
+        defer { DisplayPowerService.shared.setTopologyBusy(false) }
+
         // Hold DDC queues across disable/re-enable to avoid WindowServer deadlocking behind an Apple Silicon I2C call.
         let releaseDDC = await DDCService.shared.hold()
         defer { releaseDDC() }

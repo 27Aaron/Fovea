@@ -11,6 +11,8 @@ final class MenuPanelViewController: NSViewController {
     var onRefreshRequested: (() -> Void)?
     var onSettingsRequested: (() -> Void)?
     var onQuitRequested: (() -> Void)?
+    var onRestoreDisabledDisplay: ((CGDirectDisplayID) -> Void)?
+    var onRestoreAllDisabledDisplays: (() -> Void)?
     var onPreferredHeightChanged: ((CGFloat) -> Void)?
     var onCoordinatePanelFrameAnimation: ((CGFloat) -> Void)?
 
@@ -54,6 +56,9 @@ final class MenuPanelViewController: NSViewController {
     private let scrollView = TemotoOverlayScrollView()
     private let documentContainer = FlippedStackContainerView()
     private let cardsStack = NSStackView()
+    private let disabledDisplaysCard = TemotoCardContainerView()
+    private let disabledDisplaysStack = NSStackView()
+    private var lastDisabledDisplays: [SoftDisabledDisplaySummary] = []
     private let bottomFadeView = TemotoBottomOverflowFadeView()
     private let emptyStateView = NSView()
     private var scrollObservers: [NSObjectProtocol] = []
@@ -185,10 +190,14 @@ final class MenuPanelViewController: NSViewController {
 
     func updateDisplays(_ displays: [DisplayInfo]) {
         let visibleDisplays = displays.filter { !$0.isVirtual }
-        countBadge.set(
-            text: visibleDisplays.isEmpty ? "无显示器" : "\(visibleDisplays.count) 台显示器",
-            style: .neutral
-        )
+        let disabledDisplays = DisplayPowerService.shared.trackedDisabledDisplays
+        if visibleDisplays.isEmpty && disabledDisplays.isEmpty {
+            countBadge.set(text: "无显示器", style: .neutral)
+        } else if disabledDisplays.isEmpty {
+            countBadge.set(text: "\(visibleDisplays.count) 台显示器", style: .neutral)
+        } else {
+            countBadge.set(text: "\(visibleDisplays.count) 亮 · \(disabledDisplays.count) 关", style: .orange)
+        }
 
         let incomingUUIDs = visibleDisplays.map(\.displayUUID)
         let incomingSet = Set(incomingUUIDs)
@@ -205,6 +214,11 @@ final class MenuPanelViewController: NSViewController {
                 cardsStack.removeArrangedSubview(card)
                 card.removeFromSuperview()
             }
+        }
+
+        if disabledDisplaysCard.superview === cardsStack {
+            cardsStack.removeArrangedSubview(disabledDisplaysCard)
+            disabledDisplaysCard.removeFromSuperview()
         }
 
         for (index, info) in visibleDisplays.enumerated() {
@@ -252,9 +266,16 @@ final class MenuPanelViewController: NSViewController {
             }
         }
 
+        rebuildDisabledDisplaysSection(disabledDisplays)
+        if !disabledDisplays.isEmpty {
+            cardsStack.addArrangedSubview(disabledDisplaysCard)
+            disabledDisplaysCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
+        }
+
         orderedUUIDs = incomingUUIDs
-        emptyStateView.isHidden = !visibleDisplays.isEmpty
-        scrollView.isHidden = visibleDisplays.isEmpty
+        let hasAnyContent = !visibleDisplays.isEmpty || !disabledDisplays.isEmpty
+        emptyStateView.isHidden = hasAnyContent
+        scrollView.isHidden = !hasAnyContent
 
         ensureValidActiveCard()
         notifyPreferredHeightChanged()
@@ -274,22 +295,29 @@ final class MenuPanelViewController: NSViewController {
 
     func presetSteadyPanelHeight() -> CGFloat {
         view.layoutSubtreeIfNeeded()
-        if orderedUUIDs.isEmpty {
+        if orderedUUIDs.isEmpty && lastDisabledDisplays.isEmpty {
             return headerHeight + 132
         }
         let orderedCards = orderedUUIDs.compactMap { cardsByUUID[$0] }
+        let disabledExtra: CGFloat
+        if disabledDisplaysCard.superview === cardsStack {
+            let h = ceil(disabledDisplaysCard.fittingSize.height)
+            disabledExtra = orderedCards.isEmpty ? h : (TemotoGestalt.cardGap + h)
+        } else {
+            disabledExtra = 0
+        }
         guard !orderedCards.isEmpty else {
-            return headerHeight + 132
+            return headerHeight + disabledExtra + verticalPadding + 2
         }
         let gaps = CGFloat(max(0, orderedCards.count - 1)) * TemotoGestalt.cardGap
         let sumCollapsed = orderedCards.reduce(CGFloat(0)) { $0 + $1.measuredCollapsedCardHeight() }
         let maxBaselineDetails = orderedCards.map { $0.measuredBaselineDetailsHeight() }.max() ?? 0
-        return headerHeight + sumCollapsed + gaps + maxBaselineDetails + verticalPadding + 2
+        return headerHeight + sumCollapsed + gaps + maxBaselineDetails + disabledExtra + verticalPadding + 2
     }
 
     func preferredPanelHeight() -> CGFloat {
         view.layoutSubtreeIfNeeded()
-        if orderedUUIDs.isEmpty {
+        if orderedUUIDs.isEmpty && lastDisabledDisplays.isEmpty {
             return headerHeight + 132
         }
         let naturalHeight = headerHeight + ceil(cardsStack.fittingSize.height) + verticalPadding + 2
@@ -416,6 +444,19 @@ final class MenuPanelViewController: NSViewController {
         cardsStack.alignment = .leading
         cardsStack.spacing = TemotoGestalt.cardGap
         cardsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        disabledDisplaysCard.translatesAutoresizingMaskIntoConstraints = false
+        disabledDisplaysStack.orientation = .vertical
+        disabledDisplaysStack.alignment = .leading
+        disabledDisplaysStack.spacing = TemotoGestalt.siblingGap
+        disabledDisplaysStack.translatesAutoresizingMaskIntoConstraints = false
+        disabledDisplaysCard.addSubview(disabledDisplaysStack)
+        NSLayoutConstraint.activate([
+            disabledDisplaysStack.leadingAnchor.constraint(equalTo: disabledDisplaysCard.leadingAnchor, constant: TemotoGestalt.cardPadding),
+            disabledDisplaysStack.trailingAnchor.constraint(equalTo: disabledDisplaysCard.trailingAnchor, constant: -TemotoGestalt.cardPadding),
+            disabledDisplaysStack.topAnchor.constraint(equalTo: disabledDisplaysCard.topAnchor, constant: TemotoGestalt.siblingGap),
+            disabledDisplaysStack.bottomAnchor.constraint(equalTo: disabledDisplaysCard.bottomAnchor, constant: -TemotoGestalt.siblingGap)
+        ])
 
         documentContainer.addSubview(cardsStack)
         scrollView.documentView = documentContainer
@@ -818,6 +859,71 @@ final class MenuPanelViewController: NSViewController {
         let visibleBottom = scrollView.contentView.bounds.origin.y + visibleHeight
         let hasOverflowBelow = (docHeight - visibleBottom) > 6
         bottomFadeView.isHidden = !hasOverflowBelow
+    }
+
+    private func rebuildDisabledDisplaysSection(_ items: [SoftDisabledDisplaySummary]) {
+        guard items != lastDisabledDisplays || disabledDisplaysStack.arrangedSubviews.isEmpty != items.isEmpty else {
+            return
+        }
+        lastDisabledDisplays = items
+        for sub in disabledDisplaysStack.arrangedSubviews {
+            disabledDisplaysStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        guard !items.isEmpty else { return }
+
+        let titleLabel = NSTextField(labelWithString: "已软关闭的屏幕")
+        titleLabel.font = TemotoTypography.caption
+        titleLabel.textColor = .secondaryLabelColor
+
+        let headerRow = NSStackView(views: [titleLabel, NSView()])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        if items.count > 1 {
+            let restoreAll = TemotoActionPillButton(title: "全部开启", symbolName: "power")
+            restoreAll.onClick = { [weak self] in
+                self?.onRestoreAllDisabledDisplays?()
+            }
+            headerRow.addArrangedSubview(restoreAll)
+        }
+        disabledDisplaysStack.addArrangedSubview(headerRow)
+        headerRow.widthAnchor.constraint(equalTo: disabledDisplaysStack.widthAnchor).isActive = true
+
+        for item in items {
+            let icon = NSImageView()
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            let img = NSImage(
+                systemSymbolName: item.isBuiltin ? "laptopcomputer" : "display",
+                accessibilityDescription: item.name
+            )?.withSymbolConfiguration(cfg)
+            img?.isTemplate = true
+            icon.image = img
+            icon.contentTintColor = .tertiaryLabelColor
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                icon.widthAnchor.constraint(equalToConstant: TemotoSpace.x4),
+                icon.heightAnchor.constraint(equalToConstant: TemotoSpace.x4)
+            ])
+
+            let nameLabel = NSTextField(labelWithString: item.name)
+            nameLabel.font = TemotoTypography.settingTitle
+            nameLabel.textColor = .secondaryLabelColor
+            nameLabel.lineBreakMode = .byTruncatingTail
+            nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+            let badge = TemotoBadgeView(text: "已关闭", style: .orange, compact: true)
+            let enableBtn = TemotoActionPillButton(title: "开启", symbolName: "power")
+            enableBtn.onClick = { [weak self] in
+                self?.onRestoreDisabledDisplay?(item.displayID)
+            }
+
+            let row = NSStackView(views: [icon, nameLabel, badge, NSView(), enableBtn])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = TemotoGestalt.siblingGap
+            disabledDisplaysStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: disabledDisplaysStack.widthAnchor).isActive = true
+        }
     }
 
     @objc private func handleAlign() {

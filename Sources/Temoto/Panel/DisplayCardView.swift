@@ -17,6 +17,7 @@ struct DisplayCardActions {
     var onToggleColorModeProtection: (DisplayInfo, Bool) -> Void
     var onResetColorModeToAuto: (DisplayInfo) -> Void
     var onToggleGPUDithering: (DisplayInfo, Bool) -> Void
+    var onDisableDisplay: (DisplayInfo) -> Void
     var onOpenDisplaySettings: (DisplayInfo) -> Void
 }
 
@@ -34,6 +35,14 @@ final class DisplayCardView: NSView {
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let hidpiBadge = TemotoBadgeView(text: "HiDPI", style: .accent, compact: true)
     private let virtualBadge = TemotoBadgeView(text: "虚拟镜像", style: .indigo, compact: true)
+    private let powerButton = TemotoIconButton(
+        symbolName: "power",
+        accessibilityLabel: "软关闭屏幕",
+        tooltip: "软关闭此屏幕（仅当前会话生效，退出或重启自动恢复）",
+        pointSize: 12,
+        weight: .medium,
+        dimension: TemotoGestalt.iconButtonSize
+    )
     private let cardSettingsButton = TemotoIconButton(
         symbolName: "slider.horizontal.3",
         accessibilityLabel: "显示器设置",
@@ -267,6 +276,7 @@ final class DisplayCardView: NSView {
     }
 
     func resetInteractionStates() {
+        powerButton.resetInteractionState()
         cardSettingsButton.resetInteractionState()
         collapseButton.resetInteractionState()
     }
@@ -385,6 +395,10 @@ final class DisplayCardView: NSView {
         let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handleHeaderToggleCollapse))
         headerTapArea.addGestureRecognizer(clickGesture)
 
+        powerButton.onClick = { [weak self] in
+            self?.handleDisableDisplay()
+        }
+
         cardSettingsButton.target = self
         cardSettingsButton.action = #selector(handleOpenCardSettings)
 
@@ -392,7 +406,7 @@ final class DisplayCardView: NSView {
             self?.toggleCollapsed()
         }
 
-        let trailingActions = NSStackView(views: [cardSettingsButton, collapseButton])
+        let trailingActions = NSStackView(views: [powerButton, cardSettingsButton, collapseButton])
         trailingActions.orientation = .horizontal
         trailingActions.alignment = .centerY
         trailingActions.spacing = TemotoGestalt.atomicGap
@@ -701,6 +715,14 @@ final class DisplayCardView: NSView {
 
         virtualBadge.isHidden = !info.isVirtualHiDPIMirrorActive
         cardContainer.isHighlightedBorder = info.isVirtualHiDPIMirrorActive
+        powerButton.isHidden = info.isVirtual
+        if !info.isVirtual {
+            let canDisable = DisplayPowerService.shared.canDisable(displayID: info.displayID)
+            powerButton.isEnabled = canDisable
+            powerButton.toolTip = canDisable
+                ? "软关闭此屏幕（仅当前会话生效，退出或重启自动恢复）"
+                : "仅剩一台活跃物理屏，已锁定以防全黑"
+        }
         cardSettingsButton.isHidden = info.isBuiltin
 
         syncBrightnessControls(from: info)
@@ -1102,6 +1124,10 @@ final class DisplayCardView: NSView {
 
         updateBrightnessVisuals(sliderValue: sliderValue, mode: display.brightnessControlMode)
         actions.onBrightnessChanged(display, hardwareBrightness, gammaFactor, isContinuous)
+    }
+
+    private func handleDisableDisplay() {
+        actions.onDisableDisplay(display)
     }
 
     @objc private func handleOpenCardSettings() {

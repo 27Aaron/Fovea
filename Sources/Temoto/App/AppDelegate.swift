@@ -124,6 +124,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleItem.target = self
         menu.addItem(toggleItem)
 
+        if DisplayPowerService.shared.hasTrackedDisabledDisplays {
+            let restorePowerItem = NSMenuItem(
+                title: "恢复所有已关闭屏幕",
+                action: #selector(handleRestoreAllDisabledDisplays),
+                keyEquivalent: ""
+            )
+            restorePowerItem.target = self
+            menu.addItem(restorePowerItem)
+        }
+
         menu.addItem(.separator())
 
         let alignItem = NSMenuItem(
@@ -216,6 +226,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     among: DisplayManager.shared.displays
                 )
             },
+            onDisableDisplay: { [weak self] display in
+                self?.handleDisableDisplay(display)
+            },
             onOpenDisplaySettings: { [weak self] display in
                 self?.menuPanel?.dismiss(animated: true)
                 self?.openSettings(tab: .displays, focusDisplayUUID: display.displayUUID)
@@ -236,6 +249,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         vc.onQuitRequested = { [weak self] in
             self?.handleQuit()
+        }
+        vc.onRestoreDisabledDisplay = { [weak self] displayID in
+            self?.handleEnableDisabledDisplay(displayID)
+        }
+        vc.onRestoreAllDisabledDisplays = { [weak self] in
+            self?.handleRestoreAllDisabledDisplays()
         }
         vc.onPreferredHeightChanged = { [weak self] desiredHeight in
             self?.menuPanel?.updateContentHeight(desiredHeight, animated: true)
@@ -579,6 +598,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DisplayManager.shared.diagnosticsSummary()
         ]
         return lines.joined(separator: "\n")
+    }
+
+    private func handleDisableDisplay(_ display: DisplayInfo) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await DisplayPowerService.shared.setDisplayEnabled(display.displayID, enabled: false)
+            if !ok {
+                self?.panelViewController?.cardView(forDisplayUUID: uuid)?
+                    .showTransientMessage("无法关闭此屏幕：请确保至少保留一台活跃物理显示器", isError: true)
+            } else {
+                self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
+            }
+        }
+    }
+
+    private func handleEnableDisabledDisplay(_ displayID: CGDirectDisplayID) {
+        Task { @MainActor [weak self] in
+            _ = await DisplayPowerService.shared.setDisplayEnabled(displayID, enabled: true)
+            self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
+        }
+    }
+
+    @objc private func handleRestoreAllDisabledDisplays() {
+        Task { @MainActor [weak self] in
+            _ = await DisplayPowerService.shared.restoreAllTrackedDisabled()
+            self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
+        }
     }
 
     @objc private func handleOpenPanelFromMenu() {

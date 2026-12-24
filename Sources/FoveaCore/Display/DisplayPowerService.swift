@@ -331,18 +331,61 @@ public final class DisplayPowerService {
     private var isStarted = false
     private var lastObservedClamshellClosed: Bool = false
     private var recoveryTask: Task<Void, Never>?
-    private var notificationPort: IONotificationPortRef?
-    private var rootDomainInterestNotifier: io_object_t = 0
+    nonisolated(unsafe) private var notificationPort: IONotificationPortRef?
+    nonisolated(unsafe) private var rootDomainInterestNotifier: io_object_t = 0
 
-    public private(set) var isTopologyBusy = false
+    private var topologyBusyDepth = 0
+    private var isTransitionRunning = false
+    private var transitionWaiters: [CheckedContinuation<Void, Never>] = []
+
+    public var isTopologyBusy: Bool {
+        topologyBusyDepth > 0
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         loadPersistedState()
     }
 
+    deinit {
+        if rootDomainInterestNotifier != 0 {
+            IOObjectRelease(rootDomainInterestNotifier)
+            rootDomainInterestNotifier = 0
+        }
+        if let port = notificationPort {
+            let runLoopSource = IONotificationPortGetRunLoopSource(port).takeUnretainedValue()
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .defaultMode)
+            IONotificationPortDestroy(port)
+            notificationPort = nil
+        }
+    }
+
     public func setTopologyBusy(_ busy: Bool) {
-        isTopologyBusy = busy
+        if busy {
+            topologyBusyDepth += 1
+        } else {
+            topologyBusyDepth = max(0, topologyBusyDepth - 1)
+        }
+    }
+
+    private func withSerializedTransition<T>(_ body: () async -> T) async -> T {
+        if isTransitionRunning {
+            await withCheckedContinuation { continuation in
+                transitionWaiters.append(continuation)
+            }
+        }
+        isTransitionRunning = true
+        setTopologyBusy(true)
+        defer {
+            setTopologyBusy(false)
+            if !transitionWaiters.isEmpty {
+                let next = transitionWaiters.removeFirst()
+                next.resume()
+            } else {
+                isTransitionRunning = false
+            }
+        }
+        return await body()
     }
 
     public var hasTrackedDisabledDisplays: Bool {
@@ -559,68 +602,72 @@ public final class DisplayPowerService {
     /// Enables or disables a single display for the current session only (`.forSession`).
     @discardableResult
     public func setDisplayEnabled(_ displayID: CGDirectDisplayID, enabled: Bool) async -> Bool {
-        let snapshots = currentSnapshots()
-        if !enabled && !DisplayPowerPolicy.canDisable(displayID: displayID, among: snapshots) {
-            FoveaLog.display.notice("Blocked disabling display \(displayID, privacy: .public): last active physical display")
-            return false
-        }
-
-        if !enabled {
-            if let snap = snapshots.first(where: { $0.id == displayID }) {
-                cachedNames[displayID] = snap.name
-            } else if CGHelpers.isOnline(displayID) || CGHelpers.isActive(displayID) {
-                cachedNames[displayID] = CGHelpers.displayName(for: displayID)
+        await withSerializedTransition {
+            let snapshots = currentSnapshots()
+            if !enabled && !DisplayPowerPolicy.canDisable(displayID: displayID, among: snapshots) {
+                FoveaLog.display.notice("Blocked disabling display \(displayID, privacy: .public): last active physical display")
+                return false
             }
-        }
 
-        let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
-        defer {
-            PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 800_000_000)
-        }
+            if !enabled {
+                if let snap = snapshots.first(where: { $0.id == displayID }) {
+                    cachedNames[displayID] = snap.name
+                } else if CGHelpers.isOnline(displayID) || CGHelpers.isActive(displayID) {
+                    cachedNames[displayID] = CGHelpers.displayName(for: displayID)
+                }
+            }
 
-        isTopologyBusy = true
-        defer { isTopologyBusy = false }
+            let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
+            defer {
+                PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 800_000_000)
+            }
 
-        // Pause DDC queues across SkyLight display power transitions to prevent I2C deadlocks.
-        let releaseDDC = await DDCService.shared.hold()
-        defer { releaseDDC() }
+            // Pause DDC queues across SkyLight display power transitions to prevent I2C deadlocks.
+            let releaseDDC = await DDCService.shared.hold()
+            defer { releaseDDC() }
 
-        let ok = Self.commitDisplayEnabled(displayID, enabled: enabled, option: .forSession)
-        if ok {
-            var nextTracked = trackedDisabledIDs
-            if enabled {
-                nextTracked.remove(displayID)
+            // Re-validate after awaiting DDC hold in case topology changed while draining.
+            if !enabled && !DisplayPowerPolicy.canDisable(displayID: displayID, among: currentSnapshots()) {
+                FoveaLog.display.notice("Blocked disabling display \(displayID, privacy: .public) after DDC drain: last active physical display")
+                return false
+            }
+
+            let ok = Self.commitDisplayEnabled(displayID, enabled: enabled, option: .forSession)
+            if ok {
+                var nextTracked = trackedDisabledIDs
+                if enabled {
+                    nextTracked.remove(displayID)
+                } else {
+                    nextTracked.insert(displayID)
+                }
+                updatePersistedState(tracked: nextTracked, knownBuiltin: knownBuiltinIDs)
+                FoveaLog.display.notice("Display soft power updated: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
+                DisplayManager.shared.refreshDisplays()
             } else {
-                nextTracked.insert(displayID)
+                FoveaLog.display.error("Display soft power failed: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
             }
-            updatePersistedState(tracked: nextTracked, knownBuiltin: knownBuiltinIDs)
-            FoveaLog.display.notice("Display soft power updated: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
-            DisplayManager.shared.refreshDisplays()
-        } else {
-            FoveaLog.display.error("Display soft power failed: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
+            return ok
         }
-        return ok
     }
 
     @discardableResult
     public func restoreAllTrackedDisabled() async -> Bool {
-        let pending = trackedDisabledDisplays
-        guard !pending.isEmpty else { return true }
+        await withSerializedTransition {
+            let pending = trackedDisabledDisplays
+            guard !pending.isEmpty else { return true }
 
-        let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
-        defer {
-            PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 800_000_000)
+            let suppressToken = PanelDismissSuppressor.shared.beginSuppression()
+            defer {
+                PanelDismissSuppressor.shared.endSuppression(suppressToken, lingerNanoseconds: 800_000_000)
+            }
+
+            let releaseDDC = await DDCService.shared.hold()
+            defer { releaseDDC() }
+
+            let ok = restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: false)
+            DisplayManager.shared.refreshDisplays()
+            return ok
         }
-
-        isTopologyBusy = true
-        defer { isTopologyBusy = false }
-
-        let releaseDDC = await DDCService.shared.hold()
-        defer { releaseDDC() }
-
-        let ok = restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: false)
-        DisplayManager.shared.refreshDisplays()
-        return ok
     }
 
     public func scheduleHeadlessRecoveryCheck(reason: String) {
@@ -665,18 +712,33 @@ public final class DisplayPowerService {
         currentSnapshots: [DisplayPowerSnapshot]? = nil,
         allowPermanentBuiltinFallback: Bool = false
     ) async -> HeadlessRecoveryReport {
-        let snapshots = currentSnapshots ?? self.currentSnapshots()
-        let targets = DisplayPowerPolicy.headlessRecoveryTargets(
-            displays: snapshots,
-            trackedDisabledIDs: trackedDisabledIDs,
-            knownBuiltinIDs: knownBuiltinIDs
-        )
-        guard !targets.isEmpty else {
-            return HeadlessRecoveryReport(targets: [], attempts: [], activatedDisplayID: nil)
-        }
+        await withSerializedTransition {
+            let snapshots = currentSnapshots ?? self.currentSnapshots()
+            let targets = DisplayPowerPolicy.headlessRecoveryTargets(
+                displays: snapshots,
+                trackedDisabledIDs: trackedDisabledIDs,
+                knownBuiltinIDs: knownBuiltinIDs
+            )
+            guard !targets.isEmpty else {
+                return HeadlessRecoveryReport(targets: [], attempts: [], activatedDisplayID: nil)
+            }
 
-        let releaseDDC = await DDCService.shared.hold()
-        defer { releaseDDC() }
+            let releaseDDC = await DDCService.shared.hold()
+            defer { releaseDDC() }
+
+            return await performHeadlessRecoveryLocked(
+                snapshots: snapshots,
+                targets: targets,
+                allowPermanentBuiltinFallback: allowPermanentBuiltinFallback
+            )
+        }
+    }
+
+    private func performHeadlessRecoveryLocked(
+        snapshots: [DisplayPowerSnapshot],
+        targets: [CGDirectDisplayID],
+        allowPermanentBuiltinFallback: Bool
+    ) async -> HeadlessRecoveryReport {
 
         let clamshellClosed = Self.isClamshellClosed()
         let snapshotByID = Dictionary(snapshots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -865,7 +927,7 @@ public final class DisplayPowerService {
                 nextTracked.remove(id)
             } else {
                 allSucceeded = false
-                if !isBuiltin {
+                if !isBuiltin && !knownIDs.contains(id) {
                     nextTracked.remove(id)
                 }
             }

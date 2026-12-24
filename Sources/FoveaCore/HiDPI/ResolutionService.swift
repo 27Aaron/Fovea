@@ -480,7 +480,9 @@ public final class ResolutionService: @unchecked Sendable {
             if lhs.width != rhs.width { return lhs.width > rhs.width }
             if lhs.height != rhs.height { return lhs.height > rhs.height }
             if lhs.isHiDPI != rhs.isHiDPI { return lhs.isHiDPI }
-            if abs(lhs.refreshRate - rhs.refreshRate) >= 0.05 { return lhs.refreshRate > rhs.refreshRate }
+            let lRate = Int((lhs.refreshRate * 20.0).rounded())
+            let rRate = Int((rhs.refreshRate * 20.0).rounded())
+            if lRate != rRate { return lRate > rRate }
             if lhs.isVariableRefresh != rhs.isVariableRefresh { return lhs.isVariableRefresh }
             if lhs.isNative != rhs.isNative { return lhs.isNative }
             return lhs.id < rhs.id
@@ -514,9 +516,9 @@ public final class ResolutionService: @unchecked Sendable {
             guard let candidates = groups[key] else { return nil }
             if let preferred = preferredRefreshRate, preferred > 0 {
                 return candidates.min { lhs, rhs in
-                    let dl = abs(lhs.refreshRate - preferred)
-                    let dr = abs(rhs.refreshRate - preferred)
-                    if abs(dl - dr) >= 0.05 { return dl < dr }
+                    let dl = Int((abs(lhs.refreshRate - preferred) * 20.0).rounded())
+                    let dr = Int((abs(rhs.refreshRate - preferred) * 20.0).rounded())
+                    if dl != dr { return dl < dr }
                     if lhs.refreshRate != rhs.refreshRate { return lhs.refreshRate > rhs.refreshRate }
                     if lhs.isVariableRefresh != rhs.isVariableRefresh { return lhs.isVariableRefresh }
                     return lhs.id < rhs.id
@@ -552,10 +554,12 @@ public final class ResolutionService: @unchecked Sendable {
 
         if let targetRate = preferredRefreshRate, targetRate > 0 {
             return pool.min { lhs, rhs in
-                let dl = abs(lhs.refreshRate - targetRate)
-                let dr = abs(rhs.refreshRate - targetRate)
-                if abs(dl - dr) >= 0.05 { return dl < dr }
-                if abs(lhs.refreshRate - rhs.refreshRate) >= 0.05 { return lhs.refreshRate > rhs.refreshRate }
+                let dl = Int((abs(lhs.refreshRate - targetRate) * 20.0).rounded())
+                let dr = Int((abs(rhs.refreshRate - targetRate) * 20.0).rounded())
+                if dl != dr { return dl < dr }
+                let lRate = Int((lhs.refreshRate * 20.0).rounded())
+                let rRate = Int((rhs.refreshRate * 20.0).rounded())
+                if lRate != rRate { return lRate > rRate }
                 if lhs.isNative != rhs.isNative { return lhs.isNative }
                 return lhs.id < rhs.id
             }

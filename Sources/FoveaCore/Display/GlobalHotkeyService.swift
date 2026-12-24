@@ -417,13 +417,25 @@ public enum DisplaySpatialTagging {
         let isHorizontal = xSpread >= ySpread && effectiveXSpread > 1
         let ordered = peers.sorted { lhs, rhs in
             if isHorizontal {
-                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 { return lhs.bounds.midX < rhs.bounds.midX }
-                if abs(lhs.bounds.minX - rhs.bounds.minX) > 1 { return lhs.bounds.minX < rhs.bounds.minX }
-                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 { return lhs.bounds.midY < rhs.bounds.midY }
+                let lMidX = Int(lhs.bounds.midX.rounded())
+                let rMidX = Int(rhs.bounds.midX.rounded())
+                if lMidX != rMidX { return lMidX < rMidX }
+                let lMinX = Int(lhs.bounds.minX.rounded())
+                let rMinX = Int(rhs.bounds.minX.rounded())
+                if lMinX != rMinX { return lMinX < rMinX }
+                let lMidY = Int(lhs.bounds.midY.rounded())
+                let rMidY = Int(rhs.bounds.midY.rounded())
+                if lMidY != rMidY { return lMidY < rMidY }
             } else {
-                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 { return lhs.bounds.midY < rhs.bounds.midY }
-                if abs(lhs.bounds.minY - rhs.bounds.minY) > 1 { return lhs.bounds.minY < rhs.bounds.minY }
-                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 { return lhs.bounds.midX < rhs.bounds.midX }
+                let lMidY = Int(lhs.bounds.midY.rounded())
+                let rMidY = Int(rhs.bounds.midY.rounded())
+                if lMidY != rMidY { return lMidY < rMidY }
+                let lMinY = Int(lhs.bounds.minY.rounded())
+                let rMinY = Int(rhs.bounds.minY.rounded())
+                if lMinY != rMinY { return lMinY < rMinY }
+                let lMidX = Int(lhs.bounds.midX.rounded())
+                let rMidX = Int(rhs.bounds.midX.rounded())
+                if lMidX != rMidX { return lMidX < rMidX }
             }
             return lhs.displayID < rhs.displayID
         }
@@ -472,15 +484,15 @@ public enum DisplaySpatialTagging {
         secondaryMidValue: (CGRect) -> CGFloat
     ) -> [[DisplayBoundsEntry]] {
         let sorted = items.sorted { lhs, rhs in
-            let lMin = minValue(lhs.bounds)
-            let rMin = minValue(rhs.bounds)
-            if abs(lMin - rMin) > 1 { return lMin < rMin }
-            let lMid = midValue(lhs.bounds)
-            let rMid = midValue(rhs.bounds)
-            if abs(lMid - rMid) > 1 { return lMid < rMid }
-            let lSec = secondaryMidValue(lhs.bounds)
-            let rSec = secondaryMidValue(rhs.bounds)
-            if abs(lSec - rSec) > 1 { return lSec < rSec }
+            let lMin = Int(minValue(lhs.bounds).rounded())
+            let rMin = Int(minValue(rhs.bounds).rounded())
+            if lMin != rMin { return lMin < rMin }
+            let lMid = Int(midValue(lhs.bounds).rounded())
+            let rMid = Int(midValue(rhs.bounds).rounded())
+            if lMid != rMid { return lMid < rMid }
+            let lSec = Int(secondaryMidValue(lhs.bounds).rounded())
+            let rSec = Int(secondaryMidValue(rhs.bounds).rounded())
+            if lSec != rSec { return lSec < rSec }
             return lhs.displayID < rhs.displayID
         }
 
@@ -506,9 +518,9 @@ public enum DisplaySpatialTagging {
 
         return bands.map { band in
             band.items.sorted { lhs, rhs in
-                let lSec = secondaryMidValue(lhs.bounds)
-                let rSec = secondaryMidValue(rhs.bounds)
-                if abs(lSec - rSec) > 1 { return lSec < rSec }
+                let lSec = Int(secondaryMidValue(lhs.bounds).rounded())
+                let rSec = Int(secondaryMidValue(rhs.bounds).rounded())
+                if lSec != rSec { return lSec < rSec }
                 return lhs.displayID < rhs.displayID
             }
         }

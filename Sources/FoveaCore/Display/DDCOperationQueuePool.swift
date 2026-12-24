@@ -3,10 +3,24 @@ import CoreGraphics
 
 /// One serial queue per display so a slow I2C channel cannot stall other displays.
 public final class DDCOperationQueuePool: @unchecked Sendable {
+    private final class HoldEpoch: @unchecked Sendable {
+        var depth: Int = 1
+        var isDrained: Bool = false
+        var barrierSemaphores: [DispatchSemaphore] = []
+        var drainedWaiters: [@Sendable () -> Void] = []
+        let drainedGroup = DispatchGroup()
+        let timeout: TimeInterval
+        var expiryWorkItem: DispatchWorkItem?
+
+        init(timeout: TimeInterval, initialWaiter: @escaping @Sendable () -> Void) {
+            self.timeout = timeout
+            self.drainedWaiters = [initialWaiter]
+        }
+    }
+
     private let lock = NSLock()
     private var queues: [CGDirectDisplayID: DispatchQueue] = [:]
-    private var activeHoldReleaseSemaphore: DispatchSemaphore?
-    private var activeHoldTimeout: TimeInterval = 0
+    private var activeEpoch: HoldEpoch?
 
     public init() {}
 
@@ -21,8 +35,10 @@ public final class DDCOperationQueuePool: @unchecked Sendable {
             qos: .userInitiated
         )
         queues[displayID] = q
-        if let sem = activeHoldReleaseSemaphore {
-            let timeout = activeHoldTimeout
+        if let epoch = activeEpoch {
+            let sem = DispatchSemaphore(value: 0)
+            epoch.barrierSemaphores.append(sem)
+            let timeout = epoch.timeout
             q.async {
                 _ = sem.wait(timeout: .now() + timeout)
             }
@@ -45,52 +61,120 @@ public final class DDCOperationQueuePool: @unchecked Sendable {
         let clampedTimeout = max(0.1, timeout)
         let releaseGate = HoldReleaseGate()
 
-        let snapshot: [DispatchQueue]
         lock.lock()
-        snapshot = Array(queues.values)
-        let newQueueSem = DispatchSemaphore(value: 0)
-        activeHoldReleaseSemaphore = newQueueSem
-        activeHoldTimeout = clampedTimeout
-        lock.unlock()
+        if let existing = activeEpoch {
+            existing.depth += 1
+            let alreadyDrained = existing.isDrained
+            if !alreadyDrained {
+                existing.drainedWaiters.append(onDrained)
+            }
+            lock.unlock()
 
-        let drainedGroup = DispatchGroup()
-        var perQueueSemaphores: [DispatchSemaphore] = []
-        perQueueSemaphores.reserveCapacity(snapshot.count)
+            if alreadyDrained {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    onDrained()
+                }
+            }
+            return makeReleaseBlock(for: existing, gate: releaseGate)
+        }
 
+        let epoch = HoldEpoch(timeout: clampedTimeout, initialWaiter: onDrained)
+        activeEpoch = epoch
+        let snapshot = Array(queues.values)
+        epoch.barrierSemaphores.reserveCapacity(snapshot.count)
+
+        var pairs: [(DispatchQueue, DispatchSemaphore)] = []
+        pairs.reserveCapacity(snapshot.count)
         for q in snapshot {
             let sem = DispatchSemaphore(value: 0)
-            perQueueSemaphores.append(sem)
-            drainedGroup.enter()
+            epoch.barrierSemaphores.append(sem)
+            epoch.drainedGroup.enter()
+            pairs.append((q, sem))
+        }
+
+        let expiryItem = DispatchWorkItem { [weak self, weak epoch] in
+            guard let self, let epoch else { return }
+            self.expireEpochIfActive(epoch)
+        }
+        epoch.expiryWorkItem = expiryItem
+        lock.unlock()
+
+        for (q, sem) in pairs {
             q.async {
-                drainedGroup.leave()
+                epoch.drainedGroup.leave()
                 _ = sem.wait(timeout: .now() + clampedTimeout)
             }
         }
 
-        let allSemaphores = perQueueSemaphores
-        let releaseBlock: @Sendable () -> Void = { [weak self] in
-            guard releaseGate.claim() else { return }
-            self?.lock.lock()
-            if self?.activeHoldReleaseSemaphore === newQueueSem {
-                self?.activeHoldReleaseSemaphore = nil
-                self?.activeHoldTimeout = 0
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(
+            deadline: .now() + clampedTimeout,
+            execute: expiryItem
+        )
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = epoch.drainedGroup.wait(timeout: .now() + clampedTimeout)
+            guard let self else {
+                onDrained()
+                return
             }
-            self?.lock.unlock()
-            for sem in allSemaphores {
+            let waiters: [@Sendable () -> Void]
+            self.lock.lock()
+            epoch.isDrained = true
+            waiters = epoch.drainedWaiters
+            epoch.drainedWaiters.removeAll()
+            self.lock.unlock()
+            for waiter in waiters {
+                waiter()
+            }
+        }
+
+        return makeReleaseBlock(for: epoch, gate: releaseGate)
+    }
+
+    private func makeReleaseBlock(
+        for epoch: HoldEpoch,
+        gate: HoldReleaseGate
+    ) -> @Sendable () -> Void {
+        { [weak self] in
+            guard gate.claim(), let self else { return }
+            var semaphoresToSignal: [DispatchSemaphore] = []
+            var expiryToCancel: DispatchWorkItem?
+
+            self.lock.lock()
+            if epoch.depth > 0 {
+                epoch.depth -= 1
+            }
+            if epoch.depth == 0 {
+                if self.activeEpoch === epoch {
+                    self.activeEpoch = nil
+                }
+                semaphoresToSignal = epoch.barrierSemaphores
+                epoch.barrierSemaphores.removeAll()
+                expiryToCancel = epoch.expiryWorkItem
+                epoch.expiryWorkItem = nil
+            }
+            self.lock.unlock()
+
+            expiryToCancel?.cancel()
+            for sem in semaphoresToSignal {
                 sem.signal()
             }
-            // Unblock queues created while the hold was active.
-            for _ in 0..<16 {
-                newQueueSem.signal()
-            }
         }
+    }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            _ = drainedGroup.wait(timeout: .now() + clampedTimeout)
-            onDrained()
+    private func expireEpochIfActive(_ epoch: HoldEpoch) {
+        var semaphoresToSignal: [DispatchSemaphore] = []
+        lock.lock()
+        if activeEpoch === epoch {
+            activeEpoch = nil
+            semaphoresToSignal = epoch.barrierSemaphores
+            epoch.barrierSemaphores.removeAll()
+            epoch.expiryWorkItem = nil
         }
-
-        return releaseBlock
+        lock.unlock()
+        for sem in semaphoresToSignal {
+            sem.signal()
+        }
     }
 }
 

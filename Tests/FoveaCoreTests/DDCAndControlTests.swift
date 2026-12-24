@@ -559,23 +559,53 @@ final class DDCAndControlTests: XCTestCase {
         XCTAssertFalse(gen.isCurrentTopology(t2, for: 1))
         XCTAssertFalse(gen.isLatestRequest(t2, for: 1))
 
+        final class SyncFlags: @unchecked Sendable {
+            private let lock = NSLock()
+            private var firstDone = false
+            private var secondRan = false
+            func markFirstDone() { lock.withLock { firstDone = true } }
+            func isFirstDone() -> Bool { lock.withLock { firstDone } }
+            func markSecondRan() { lock.withLock { secondRan = true } }
+            func isSecondRan() -> Bool { lock.withLock { secondRan } }
+        }
+
         let pool = DDCOperationQueuePool()
+        let flags = SyncFlags()
+
         let drainedExp = expectation(description: "pool drained")
+        let nestedDrainedExp = expectation(description: "nested hold drained")
         let resumedExp = expectation(description: "work resumed after release")
 
         let q = pool.queue(for: 42)
-        q.async { Thread.sleep(forTimeInterval: 0.02) }
+        q.async {
+            Thread.sleep(forTimeInterval: 0.03)
+            flags.markFirstDone()
+        }
 
-        let release = pool.hold(timeout: 2.0) {
+        let release1 = pool.hold(timeout: 2.0) {
+            XCTAssertTrue(flags.isFirstDone(), "First work item must complete before hold signals drained")
             drainedExp.fulfill()
         }
         wait(for: [drainedExp], timeout: 2.0)
 
+        let release2 = pool.hold(timeout: 2.0) {
+            nestedDrainedExp.fulfill()
+        }
+        wait(for: [nestedDrainedExp], timeout: 2.0)
+
         q.async {
+            flags.markSecondRan()
             resumedExp.fulfill()
         }
-        release()
+
+        // Releasing only the nested hold must keep queues parked while hold 1 is still active.
+        release2()
+        Thread.sleep(forTimeInterval: 0.05)
+        XCTAssertFalse(flags.isSecondRan(), "Queued work must stay blocked until all holds release")
+
+        release1()
         wait(for: [resumedExp], timeout: 2.0)
+        XCTAssertTrue(flags.isSecondRan())
     }
 
     func testMediaKeyParserDecoding() {

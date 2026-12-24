@@ -449,6 +449,7 @@ public final class DDCService: @unchecked Sendable {
         #if arch(arm64)
         invalidateAVServiceCache(for: displayID)
         #endif
+        operationQueues.removeQueue(for: displayID)
     }
 
     /// Clears write-timeout suppression and read quarantines for `displayID`.

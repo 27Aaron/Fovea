@@ -910,6 +910,75 @@ final class HiDPITests: XCTestCase {
         XCTAssertEqual(fineTicks.first(where: { $0.worldMM == 10 })?.isMajor, true)
     }
 
+    func testAlignmentThreeDisplayCollisionClampAndSeamAnchoredTicks() {
+        // Inverted-T desk layout: two top displays above a bottom main display.
+        let mainBottom = AlignedDisplaySnapshot(
+            displayID: 1, uuid: "BUILTIN", name: "Built-in",
+            frame: DisplayFrame(id: 1, originX: 0, originY: 0, width: 1728, height: 1117),
+            physicalSizeMM: CGSize(width: 345, height: 223)
+        )
+        let topLeft = AlignedDisplaySnapshot(
+            displayID: 2, uuid: "MI", name: "Mi Monitor",
+            frame: DisplayFrame(id: 2, originX: -1409, originY: -1440, width: 3440, height: 1440),
+            physicalSizeMM: CGSize(width: 800, height: 335)
+        )
+        let topRight = AlignedDisplaySnapshot(
+            displayID: 3, uuid: "G7S", name: "27G7S-PRO",
+            frame: DisplayFrame(id: 3, originX: 2031, originY: -1440, width: 1920, height: 1080),
+            physicalSizeMM: CGSize(width: 597, height: 336)
+        )
+        let displays = [mainBottom, topLeft, topRight]
+        let seams = DisplayAlignmentMath.detectSeams(in: displays)
+
+        guard let topVerticalSeam = seams.first(where: { $0.isVerticalSeam }),
+              let bottomHorizontalSeam = seams.first(where: { !$0.isVerticalSeam }) else {
+            return XCTFail("Expected both top vertical seam and bottom horizontal seam")
+        }
+
+        // Dragging topLeft downward along topVerticalSeam must stop at y = -1440 (not penetrate mainBottom at y = 0).
+        let clampedDown = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 2,
+            along: topVerticalSeam,
+            deltaPoints: 500,
+            snapEnabled: false,
+            in: displays
+        )
+        XCTAssertEqual(clampedDown.displays[1].frame.maxY, 0)
+
+        // Dragging topLeft rightward along bottomHorizontalSeam must stop at topRight.minX (2031) without overlap.
+        let clampedRight = DisplayAlignmentMath.previewDrag(
+            draggingDisplayID: 2,
+            along: bottomHorizontalSeam,
+            deltaPoints: 600,
+            snapEnabled: false,
+            in: displays
+        )
+        XCTAssertEqual(clampedRight.displays[1].frame.maxX, 2031)
+
+        // Quick-aligning topLeft to center on bottomHorizontalSeam also respects topRight collision limit.
+        let alignedCenter = DisplayAlignmentMath.quickAlign(
+            seam: bottomHorizontalSeam,
+            mode: .center,
+            in: displays
+        )
+        XCTAssertLessThanOrEqual(alignedCenter[1].frame.maxX, 2031)
+
+        // Seam-anchored ticks place 0mm at the exact same world anchor on both sides despite differing PPIs.
+        let seamMidX = (bottomHorizontalSeam.passableRange.lowerBound + bottomHorizontalSeam.passableRange.upperBound) * 0.5
+        let ticksTop = DisplayAlignmentMath.rulerTicks(
+            for: topLeft, along: .bottom, anchorWorldPt: seamMidX, minorStepMM: 10.0, majorEvery: 5
+        )
+        let ticksBottom = DisplayAlignmentMath.rulerTicks(
+            for: mainBottom, along: .top, anchorWorldPt: seamMidX, minorStepMM: 10.0, majorEvery: 5
+        )
+        let zeroTop = ticksTop.first { $0.worldMM == 0 }
+        let zeroBottom = ticksBottom.first { $0.worldMM == 0 }
+        XCTAssertNotNil(zeroTop)
+        XCTAssertNotNil(zeroBottom)
+        XCTAssertEqual(Double(topLeft.frame.minX) + Double(zeroTop!.localOffsetPt), seamMidX, accuracy: 0.5)
+        XCTAssertEqual(Double(mainBottom.frame.minX) + Double(zeroBottom!.localOffsetPt), seamMidX, accuracy: 0.5)
+    }
+
     func testSignedCGBooleanAndPortraitPhysicalSizeNormalization() {
         XCTAssertFalse(CGHelpers.isCGBooleanTrue(Int32(0)))
         XCTAssertTrue(CGHelpers.isCGBooleanTrue(Int32(1)))

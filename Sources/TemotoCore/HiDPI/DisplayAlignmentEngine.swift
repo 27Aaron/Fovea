@@ -34,7 +34,9 @@ public enum QuickAlignMode: Sendable {
 public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
     public var id: CGDirectDisplayID { displayID }
     public let displayID: CGDirectDisplayID
+    public let uuid: String
     public let name: String
+    public let spatialTag: String?
     public var frame: DisplayFrame
     public let physicalSizeMM: CGSize
 
@@ -42,16 +44,31 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         frame.originX == 0 && frame.originY == 0
     }
 
+    public var diagonalInches: Double {
+        hypot(Double(physicalSizeMM.width), Double(physicalSizeMM.height)) / 25.4
+    }
+
+    public var displayTitleWithTag: String {
+        if let spatialTag, !spatialTag.isEmpty {
+            return "\(name)（\(spatialTag)）"
+        }
+        return name
+    }
+
     public init(
         displayID: CGDirectDisplayID,
+        uuid: String = "",
         name: String,
+        spatialTag: String? = nil,
         frame: DisplayFrame,
         physicalSizeMM: CGSize,
         rotationDegrees: Int = 0,
         manualDiagonalInches: Double? = nil
     ) {
         self.displayID = displayID
+        self.uuid = uuid
         self.name = name
+        self.spatialTag = spatialTag
         self.frame = frame
         self.physicalSizeMM = Self.orientedPhysicalSizeMM(
             rawSizeMM: physicalSizeMM,
@@ -322,25 +339,32 @@ public enum DisplayAlignmentMath {
         let movingStart = seam.isVerticalSeam ? moving.frame.minY : moving.frame.minX
         let movingSize = seam.isVerticalSeam ? moving.frame.height : moving.frame.width
 
-        let effectiveOverlap = max(1.0, min(minOverlap, Double(min(anchorSize, movingSize))))
-        let minStart = Double(anchorStart) - Double(movingSize) + effectiveOverlap
-        let maxStart = Double(anchorStart + anchorSize) - effectiveOverlap
+        let bounds = movementBounds(
+            moving: moving,
+            anchor: anchor,
+            seam: seam,
+            minOverlap: minOverlap,
+            in: displays
+        )
         let proposed = Double(movingStart) + rawShift
-        let clamped = max(minStart, min(maxStart, proposed))
+        let clamped = max(bounds.minStart, min(bounds.maxStart, proposed))
 
         var finalStart = Int32(clamped.rounded())
         var snapLabel: String?
 
         if snapEnabled, snapThreshold > 0 {
-            let candidates: [(target: Double, label: String)] = [
+            var candidates: [(target: Double, label: String)] = [
                 (Double(anchorStart), seam.isVerticalSeam ? "顶对齐" : "左对齐"),
                 (Double(anchorStart) + (Double(anchorSize) - Double(movingSize)) / 2.0, "居中对齐"),
                 (Double(anchorStart + anchorSize - movingSize), seam.isVerticalSeam ? "底对齐" : "右对齐")
             ]
+            for contact in bounds.thirdPartyContacts {
+                candidates.append((contact, "贴合屏幕"))
+            }
 
             var best: (target: Double, label: String, distance: Double)?
             for item in candidates {
-                guard item.target >= minStart - 0.5 && item.target <= maxStart + 0.5 else { continue }
+                guard item.target >= bounds.minStart - 0.5 && item.target <= bounds.maxStart + 0.5 else { continue }
                 let dist = abs(clamped - item.target)
                 if dist <= snapThreshold {
                     if best == nil || dist < best!.distance {
@@ -404,15 +428,24 @@ public enum DisplayAlignmentMath {
         let anchorSize = seam.isVerticalSeam ? anchor.height : anchor.width
         let movingSize = seam.isVerticalSeam ? moving.height : moving.width
 
-        let newStart: Int32
+        let rawStart: Double
         switch mode {
         case .leading:
-            newStart = anchorStart
+            rawStart = Double(anchorStart)
         case .center:
-            newStart = Int32((Double(anchorStart) + (Double(anchorSize) - Double(movingSize)) / 2.0).rounded())
+            rawStart = Double(anchorStart) + (Double(anchorSize) - Double(movingSize)) / 2.0
         case .trailing:
-            newStart = anchorStart + anchorSize - movingSize
+            rawStart = Double(anchorStart + anchorSize - movingSize)
         }
+
+        let bounds = movementBounds(
+            moving: displays[movingIndex],
+            anchor: displays[anchorIndex],
+            seam: seam,
+            minOverlap: 48.0,
+            in: displays
+        )
+        let newStart = Int32(max(bounds.minStart, min(bounds.maxStart, rawStart)).rounded())
 
         var updated = displays
         updated[movingIndex].frame = DisplayFrame(
@@ -423,6 +456,59 @@ public enum DisplayAlignmentMath {
             height: moving.height
         )
         return updated
+    }
+
+    private struct AxisMovementBounds {
+        let minStart: Double
+        let maxStart: Double
+        let thirdPartyContacts: [Double]
+    }
+
+    /// Computes collision-free movement limits for `moving` sliding along `seam` against both `anchor` and third-party displays.
+    private static func movementBounds(
+        moving: AlignedDisplaySnapshot,
+        anchor: AlignedDisplaySnapshot,
+        seam: DisplaySeam,
+        minOverlap: Double,
+        in displays: [AlignedDisplaySnapshot]
+    ) -> AxisMovementBounds {
+        let anchorStart = seam.isVerticalSeam ? anchor.frame.minY : anchor.frame.minX
+        let anchorSize = seam.isVerticalSeam ? anchor.frame.height : anchor.frame.width
+        let movingStart = Double(seam.isVerticalSeam ? moving.frame.minY : moving.frame.minX)
+        let movingSize = Double(seam.isVerticalSeam ? moving.frame.height : moving.frame.width)
+
+        let effectiveOverlap = max(1.0, min(minOverlap, Double(min(anchorSize, Int32(movingSize)))))
+        var minStart = Double(anchorStart) - movingSize + effectiveOverlap
+        var maxStart = Double(anchorStart + anchorSize) - effectiveOverlap
+        var contacts: [Double] = []
+
+        for other in displays where other.displayID != moving.displayID && other.displayID != anchor.displayID {
+            let perpOverlap: Int32
+            if seam.isVerticalSeam {
+                perpOverlap = min(moving.frame.maxX, other.frame.maxX) - max(moving.frame.minX, other.frame.minX)
+            } else {
+                perpOverlap = min(moving.frame.maxY, other.frame.maxY) - max(moving.frame.minY, other.frame.minY)
+            }
+            guard Double(perpOverlap) > 0.5 else { continue }
+
+            let otherStart = Double(seam.isVerticalSeam ? other.frame.minY : other.frame.minX)
+            let otherEnd = Double(seam.isVerticalSeam ? other.frame.maxY : other.frame.maxX)
+            let movingEnd = movingStart + movingSize
+
+            if movingEnd <= otherStart + 0.5 {
+                let limit = otherStart - movingSize
+                maxStart = min(maxStart, limit)
+                contacts.append(limit)
+            } else if movingStart >= otherEnd - 0.5 {
+                minStart = max(minStart, otherEnd)
+                contacts.append(otherEnd)
+            }
+        }
+
+        if minStart > maxStart {
+            return AxisMovementBounds(minStart: movingStart, maxStart: movingStart, thirdPartyContacts: [])
+        }
+        return AxisMovementBounds(minStart: minStart, maxStart: maxStart, thirdPartyContacts: contacts)
     }
 
     public static func swapSides(
@@ -512,10 +598,11 @@ public enum DisplayAlignmentMath {
         return updated
     }
 
-    /// Generates physical millimeter ruler ticks anchored to global coordinate 0 so ticks align across bezels.
+    /// Generates physical millimeter ruler ticks anchored to `anchorWorldPt` so 0 mm aligns across bezels regardless of PPI differences.
     public static func rulerTicks(
         for display: AlignedDisplaySnapshot,
         along edge: AlignmentEdge,
+        anchorWorldPt: Double = 0.0,
         minorStepMM: Double = 2.0,
         majorEvery: Int = 5
     ) -> [(localOffsetPt: CGFloat, isMajor: Bool, isMedium: Bool, worldMM: Int)] {
@@ -527,10 +614,10 @@ public enum DisplayAlignmentMath {
         let edgeLengthPt = edge.isVertical ? Double(display.frame.height) : Double(display.frame.width)
         guard edgeLengthPt > 0 else { return [] }
 
-        let worldStartMM = worldStartPt / ppm
-        let worldEndMM = (worldStartPt + edgeLengthPt) / ppm
-        let firstIndex = Int(ceil((worldStartMM / minorStepMM) - 1e-9))
-        let lastIndex = Int(floor((worldEndMM / minorStepMM) + 1e-9))
+        let relativeStartMM = (worldStartPt - anchorWorldPt) / ppm
+        let relativeEndMM = (worldStartPt + edgeLengthPt - anchorWorldPt) / ppm
+        let firstIndex = Int(ceil((relativeStartMM / minorStepMM) - 1e-9))
+        let lastIndex = Int(floor((relativeEndMM / minorStepMM) + 1e-9))
         guard firstIndex <= lastIndex else { return [] }
 
         var ticks: [(localOffsetPt: CGFloat, isMajor: Bool, isMedium: Bool, worldMM: Int)] = []
@@ -538,7 +625,7 @@ public enum DisplayAlignmentMath {
 
         for idx in firstIndex...lastIndex {
             let tickMM = Double(idx) * minorStepMM
-            let localPt = (tickMM * ppm) - worldStartPt
+            let localPt = (anchorWorldPt + tickMM * ppm) - worldStartPt
             guard localPt >= -0.01 && localPt <= edgeLengthPt + 0.01 else { continue }
             let clampedLocal = CGFloat(max(0.0, min(edgeLengthPt, localPt)))
             let absIdx = abs(idx)
@@ -613,6 +700,20 @@ public enum DisplayAlignmentEngine {
     @MainActor
     public static func captureActiveDisplays() -> [AlignedDisplaySnapshot] {
         let frames = DisplayArrangementMath.captureActiveFrames()
+        let spatialEntries = frames.map { frame in
+            DisplaySpatialTagging.DisplayBoundsEntry(
+                displayID: frame.id,
+                isBuiltin: CGHelpers.isBuiltin(frame.id),
+                bounds: CGRect(
+                    x: CGFloat(frame.originX),
+                    y: CGFloat(frame.originY),
+                    width: CGFloat(frame.width),
+                    height: CGFloat(frame.height)
+                )
+            )
+        }
+        let spatialTags = DisplaySpatialTagging.computeTags(for: spatialEntries)
+
         let snapshots: [AlignedDisplaySnapshot] = frames.compactMap { frame in
             let isBuiltin = CGHelpers.isBuiltin(frame.id)
             let infoDict = CGHelpers.displayInfoDictionary(for: frame.id)
@@ -646,7 +747,9 @@ public enum DisplayAlignmentEngine {
             let manualInches = AppSettings.shared.manualDiagonalInches(for: uuid)
             return AlignedDisplaySnapshot(
                 displayID: frame.id,
+                uuid: uuid,
                 name: CGHelpers.displayName(for: frame.id),
+                spatialTag: spatialTags[frame.id],
                 frame: frame,
                 physicalSizeMM: CGDisplayScreenSize(frame.id),
                 rotationDegrees: CGHelpers.rotationDegrees(for: frame.id),

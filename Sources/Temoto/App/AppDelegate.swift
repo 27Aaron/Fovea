@@ -197,10 +197,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitItem.target = self
         menu.addItem(quitItem)
 
-        // Detach immediately after performClick so left-clicks keep invoking button.action.
-        statusItem?.menu = menu
-        button.performClick(nil)
-        statusItem?.menu = nil
+        // Pop up in global screen coordinates on the exact screen under the cursor so multi-display
+        // secondary menu bars never open the context menu on another screen's active menu bar.
+        let mouseLocation = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) })
+            ?? button.window?.screen
+            ?? NSScreen.main
+
+        let anchorX: CGFloat
+        if let buttonWindow = button.window,
+           let targetScreen,
+           targetScreen.frame.contains(
+               NSPoint(
+                   x: buttonWindow.convertToScreen(button.convert(button.bounds, to: nil)).midX,
+                   y: buttonWindow.convertToScreen(button.convert(button.bounds, to: nil)).midY
+               )
+           ) {
+            anchorX = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil)).minX
+        } else {
+            anchorX = round(mouseLocation.x - 10)
+        }
+        let anchorY = (targetScreen?.visibleFrame.maxY ?? mouseLocation.y) - 2
+
+        button.highlight(true)
+        menu.popUp(positioning: nil, at: NSPoint(x: anchorX, y: anchorY), in: nil)
+        button.highlight(false)
     }
 
     private func setupMenuPanel() {

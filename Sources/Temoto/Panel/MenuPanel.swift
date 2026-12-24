@@ -136,7 +136,7 @@ final class MenuPanel: NSPanel {
     }
 
     private func targetFrameKeepingTopAnchor(forDesiredHeight desiredHeight: CGFloat) -> NSRect {
-        let targetScreen = screenForAnchor(anchorStatusButton) ?? screen ?? NSScreen.main
+        let targetScreen = screen ?? screenForAnchor(anchorStatusButton) ?? NSScreen.main
         let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let clampedHeight = clampHeight(desiredHeight, in: visibleFrame)
         let topY = min(visibleFrame.maxY - Self.statusBarGap, frame.maxY)
@@ -191,6 +191,17 @@ final class MenuPanel: NSPanel {
     }
 
     private func screenForAnchor(_ button: NSStatusBarButton?) -> NSScreen? {
+        let mouseLocation = NSEvent.mouseLocation
+        if let mouseScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) {
+            if let button, let buttonWindow = button.window {
+                let screenRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+                let anchorMid = NSPoint(x: screenRect.midX, y: screenRect.midY)
+                if mouseScreen.frame.contains(anchorMid) {
+                    return mouseScreen
+                }
+            }
+            return mouseScreen
+        }
         guard let button, let buttonWindow = button.window else { return NSScreen.main }
         let screenRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let anchorMid = NSPoint(x: screenRect.midX, y: screenRect.midY)
@@ -212,7 +223,14 @@ final class MenuPanel: NSPanel {
 
         let buttonScreenRect: NSRect
         if let buttonWindow = button.window {
-            buttonScreenRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            let converted = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            let anchorMid = NSPoint(x: converted.midX, y: converted.midY)
+            if let targetScreen, targetScreen.frame.contains(anchorMid) {
+                buttonScreenRect = converted
+            } else {
+                let mouseLocation = NSEvent.mouseLocation
+                buttonScreenRect = NSRect(x: mouseLocation.x - 14, y: visibleFrame.maxY, width: 28, height: 24)
+            }
         } else {
             buttonScreenRect = NSRect(x: visibleFrame.maxX - 40, y: visibleFrame.maxY, width: 28, height: 24)
         }

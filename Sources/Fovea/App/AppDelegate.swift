@@ -11,8 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowController: SettingsWindowController?
 
     private var notificationTokens: [NSObjectProtocol] = []
-    private var workspaceWakeToken: NSObjectProtocol?
+    private var workspaceWakeTokens: [NSObjectProtocol] = []
     private var capabilitiesProbeInFlight: Set<String> = []
+    private var colorModeInFlightUUIDs: Set<String> = []
     private var lastAutoRestoredTopologyKey: String?
     private var alignmentAutoRestoreTask: Task<Void, Never>?
 
@@ -37,12 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MediaKeyService.shared.syncWithSettings()
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
+        scheduleAlignmentProfileAutoRestoreIfNeeded()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         FoveaLog.ui.notice("Fovea terminating — restoring gamma & tearing down virtual displays")
         FoveaFileLogger.shared.info("Fovea terminating", category: .app)
-        FoveaFileLogger.shared.flush()
 
         ScreenAlignmentController.shared.cancelIfActive()
         alignmentAutoRestoreTask?.cancel()
@@ -56,15 +57,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.removeObserver(token)
         }
         notificationTokens.removeAll()
-        if let wakeToken = workspaceWakeToken {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeToken)
-            workspaceWakeToken = nil
+        for token in workspaceWakeTokens {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
         }
+        workspaceWakeTokens.removeAll()
 
         osdController?.tearDown()
         menuPanel?.tearDown()
         panelViewController?.tearDown()
         settingsWindowController?.tearDown()
+        FoveaFileLogger.shared.flush()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -221,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         button.highlight(true)
         menu.popUp(positioning: nil, at: NSPoint(x: anchorX, y: anchorY), in: nil)
-        button.highlight(false)
+        button.highlight(menuPanel?.isEffectivelyVisible == true)
     }
 
     private func setupMenuPanel() {
@@ -328,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let panel = menuPanel, let vc = panelViewController, let button = statusItem?.button else {
             return
         }
-        if panel.isVisible {
+        if panel.isEffectivelyVisible {
             panel.dismiss(animated: true)
         } else {
             openMenuPanel(panel: panel, vc: vc, button: button)
@@ -381,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        workspaceWakeToken = NSWorkspace.shared.notificationCenter.addObserver(
+        let screensWakeToken = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.screensDidWakeNotification,
             object: nil,
             queue: .main
@@ -392,12 +394,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        let systemWakeToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.lastAutoRestoredTopologyKey = nil
+            }
+        }
+        workspaceWakeTokens = [screensWakeToken, systemWakeToken]
+
         let settingsToken = NotificationCenter.default.addObserver(
             forName: .foveaSettingsDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                if !AppSettings.shared.allowSubZeroDimming {
+                    for display in DisplayManager.shared.displays
+                    where display.brightnessControlMode != .software && display.softwareDimmingFactor < 0.999 {
+                        BrightnessService.shared.setSoftwareDimming(1.0, for: display)
+                    }
+                }
+                if AppSettings.shared.autoRestoreAlignmentLayout {
+                    self?.scheduleAlignmentProfileAutoRestoreIfNeeded()
+                }
                 self?.panelViewController?.refreshAllCards()
             }
         }
@@ -410,6 +432,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               !DisplayManager.shared.isWakeTopologyFrozen else {
             return
         }
+        guard AppSettings.shared.autoRestoreAlignmentLayout else {
+            return
+        }
         let physicalUUIDs = DisplayManager.shared.displays.filter { !$0.isVirtual }.map(\.displayUUID)
         guard let currentKey = DisplayAlignmentMath.topologyKey(forUUIDs: physicalUUIDs) else {
             lastAutoRestoredTopologyKey = nil
@@ -418,8 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard currentKey != lastAutoRestoredTopologyKey else { return }
-        guard AppSettings.shared.autoRestoreAlignmentLayout,
-              AppSettings.shared.savedAlignmentProfile(forTopologyKey: currentKey) != nil else {
+        guard AppSettings.shared.savedAlignmentProfile(forTopologyKey: currentKey) != nil else {
             lastAutoRestoredTopologyKey = currentKey
             return
         }
@@ -609,7 +633,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleSelectColorMode(display: DisplayInfo, mode: DisplayColorMode) {
         let uuid = display.displayUUID
+        guard !colorModeInFlightUUIDs.contains(uuid) else { return }
+        colorModeInFlightUUIDs.insert(uuid)
         Task { @MainActor [weak self] in
+            defer { self?.colorModeInFlightUUIDs.remove(uuid) }
             let ok = await DisplayColorModeService.shared.applyColorMode(mode, to: display)
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
@@ -623,7 +650,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleResetColorModeToAuto(display: DisplayInfo) {
         let uuid = display.displayUUID
+        guard !colorModeInFlightUUIDs.contains(uuid) else { return }
+        colorModeInFlightUUIDs.insert(uuid)
         Task { @MainActor [weak self] in
+            defer { self?.colorModeInFlightUUIDs.remove(uuid) }
             let ok = await DisplayColorModeService.shared.clearSavedColorMode(for: display)
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)

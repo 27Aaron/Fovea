@@ -220,6 +220,13 @@ final class DisplayCardView: NSView {
         collapseNestedColorMode: Bool = false
     ) -> DrawerTransitionPlan {
         let targetExpanded = hasCollapsibleDetails && expanded
+        if (targetExpanded || detailsHeightConstraint.constant > 0.5) && detailsContentView.isHidden {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            detailsContentView.isHidden = false
+            detailsClipView.layoutSubtreeIfNeeded()
+            CATransaction.commit()
+        }
         let targetHeight: CGFloat = targetExpanded ? measuredDetailsHeight() : 0
         let delta = targetHeight - detailsHeightConstraint.constant
         drawerAnimationToken &+= 1
@@ -236,15 +243,15 @@ final class DisplayCardView: NSView {
                 activeExpanded: targetExpanded,
                 animated: animated
             )
-            if targetExpanded || self.detailsHeightConstraint.constant > 0.5 {
-                self.detailsContentView.isHidden = false
-            }
 
             if animated {
                 self.detailsHeightConstraint.animator().constant = targetHeight
             } else {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
                 self.detailsHeightConstraint.constant = targetHeight
                 self.detailsContentView.isHidden = !targetExpanded
+                CATransaction.commit()
             }
         }
 
@@ -254,8 +261,11 @@ final class DisplayCardView: NSView {
             if collapseNestedColorMode && !self.isExpanded {
                 self.colorModeSection.setExpanded(false, animated: false)
             }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             self.detailsContentView.isHidden = !(self.isExpanded && self.hasCollapsibleDetails)
             self.reconcileSettledDrawerHeight(notifyParent: false)
+            CATransaction.commit()
             self.reconcileHoverStates()
         }
 
@@ -545,6 +555,7 @@ final class DisplayCardView: NSView {
     private func buildDetailsDrawer() {
         detailsClipView.translatesAutoresizingMaskIntoConstraints = false
         detailsClipView.wantsLayer = true
+        detailsClipView.clipsToBounds = true
         detailsClipView.layer?.masksToBounds = true
         detailsHeightConstraint = detailsClipView.heightAnchor.constraint(equalToConstant: 0)
         detailsHeightConstraint.isActive = true
@@ -760,12 +771,12 @@ final class DisplayCardView: NSView {
                 NSAnimationContext.runAnimationGroup({ ctx in
                     ctx.duration = duration
                     ctx.timingFunction = TemotoMotion.silkyDeceleration
-                    ctx.allowsImplicitAnimation = true
+                    ctx.allowsImplicitAnimation = false
                     applyCombined()
-                }, completionHandler: {
-                    Task { @MainActor in
+                }, completionHandler: { [weak self] in
+                    MainActor.assumeIsolated {
                         finishCombined()
-                        self.onLayoutHeightMayHaveChanged?()
+                        self?.onLayoutHeightMayHaveChanged?()
                     }
                 })
             }

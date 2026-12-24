@@ -802,14 +802,14 @@ final class MenuPanelViewController: NSViewController {
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = TemotoMotion.cardExpandDuration
             ctx.timingFunction = TemotoMotion.silkyDeceleration
-            ctx.allowsImplicitAnimation = true
+            ctx.allowsImplicitAnimation = false
 
             for plan in plans {
                 plan.applyInContext(true)
             }
             self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
         }, completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 for plan in plans {
                     plan.complete()
                 }
@@ -857,14 +857,15 @@ final class MenuPanelViewController: NSViewController {
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = duration
             ctx.timingFunction = TemotoMotion.silkyDeceleration
-            ctx.allowsImplicitAnimation = true
+            ctx.allowsImplicitAnimation = false
 
             apply()
             self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
         }, completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 finish()
                 self?.isAccordionAnimating = false
+                self?.reconcileAllHoverStates()
                 self?.updateBottomOverflowFade()
             }
         })

@@ -83,6 +83,7 @@ final class ColorModeSectionView: NSView {
 
         bodyClipView.translatesAutoresizingMaskIntoConstraints = false
         bodyClipView.wantsLayer = true
+        bodyClipView.clipsToBounds = true
         bodyClipView.layer?.masksToBounds = true
         bodyHeightConstraint = bodyClipView.heightAnchor.constraint(equalToConstant: 0)
         bodyHeightConstraint.isActive = true
@@ -444,11 +445,18 @@ final class ColorModeSectionView: NSView {
             expansionAnimationToken &+= 1
             isAnimatingExpansion = false
             let shouldExpand = expanded && !headerControl.isHidden
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if shouldExpand && bodyContainer.isHidden {
+                bodyContainer.isHidden = false
+                bodyClipView.layoutSubtreeIfNeeded()
+            }
             let targetHeight: CGFloat = shouldExpand ? measuredBodyHeight() : 0
             let stateChanged = (isExpanded != shouldExpand) || abs(bodyHeightConstraint.constant - targetHeight) > 0.5
             isExpanded = shouldExpand
             bodyHeightConstraint.constant = targetHeight
             bodyContainer.isHidden = !shouldExpand
+            CATransaction.commit()
             headerControl.setExpanded(shouldExpand, animated: false)
             if stateChanged {
                 onLayoutHeightChanged?()
@@ -466,6 +474,15 @@ final class ColorModeSectionView: NSView {
             return
         }
 
+        if expanded && bodyContainer.isHidden {
+            // Reveal and lay out before the animation group so AppKit does not attach an implicit CATransition fade.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bodyContainer.isHidden = false
+            bodyClipView.layoutSubtreeIfNeeded()
+            CATransaction.commit()
+        }
+
         let targetHeight: CGFloat = expanded ? measuredBodyHeight() : 0
         let delta = targetHeight - bodyHeightConstraint.constant
         expansionAnimationToken &+= 1
@@ -475,15 +492,14 @@ final class ColorModeSectionView: NSView {
             guard let self, self.expansionAnimationToken == token else { return }
             self.isExpanded = expanded
             self.isAnimatingExpansion = true
-            if expanded || self.bodyHeightConstraint.constant > 0.5 {
-                self.bodyContainer.isHidden = false
-            }
             self.bodyHeightConstraint.animator().constant = targetHeight
             self.headerControl.setExpanded(expanded, animated: true)
         }
         let finishAnimations: () -> Void = { [weak self] in
             guard let self, self.expansionAnimationToken == token else { return }
             self.isAnimatingExpansion = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             if self.isExpanded {
                 self.bodyHeightConstraint.constant = self.measuredBodyHeight()
                 self.bodyContainer.isHidden = false
@@ -491,6 +507,7 @@ final class ColorModeSectionView: NSView {
                 self.bodyHeightConstraint.constant = 0
                 self.bodyContainer.isHidden = true
             }
+            CATransaction.commit()
             self.reconcileHoverStates()
         }
 
@@ -500,12 +517,12 @@ final class ColorModeSectionView: NSView {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = TemotoMotion.colorModeExpandDuration
                 ctx.timingFunction = TemotoMotion.silkyDeceleration
-                ctx.allowsImplicitAnimation = true
+                ctx.allowsImplicitAnimation = false
                 applyAnimations()
-            }, completionHandler: {
-                Task { @MainActor in
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
                     finishAnimations()
-                    self.onLayoutHeightChanged?()
+                    self?.onLayoutHeightChanged?()
                 }
             })
         }
@@ -516,6 +533,7 @@ final class ColorModeSectionView: NSView {
     }
 
     private func measuredBodyHeight() -> CGFloat {
+        bodyClipView.layoutSubtreeIfNeeded()
         bodyContainer.layoutSubtreeIfNeeded()
         return ceil(bodyContainer.fittingSize.height)
     }
@@ -646,12 +664,12 @@ private final class ColorModeDisclosureHeaderView: NSControl {
 
         chevronContainer.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            chevronContainer.widthAnchor.constraint(equalToConstant: 9),
+            chevronContainer.widthAnchor.constraint(equalToConstant: 10),
             chevronContainer.heightAnchor.constraint(equalToConstant: 10)
         ])
 
         chevronView.translatesAutoresizingMaskIntoConstraints = true
-        chevronView.frame = NSRect(x: 0, y: 0, width: 9, height: 10)
+        chevronView.frame = NSRect(x: 0, y: 0, width: 10, height: 10)
         chevronView.imageScaling = .scaleProportionallyDown
         chevronView.image = chevronImg
         chevronView.contentTintColor = TemotoColor.subtleIcon
@@ -803,6 +821,8 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
             let base: NSColor = isDark ? .white : .black
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             if self.isPressed {
                 self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.11 : 0.075).cgColor
             } else if self.isHovered {
@@ -812,6 +832,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             } else {
                 self.layer?.backgroundColor = NSColor.clear.cgColor
             }
+            CATransaction.commit()
 
             if self.isHDRSummary {
                 self.summaryLabel.textColor = isDark
@@ -1087,6 +1108,8 @@ private final class ColorModeOptionRowView: NSControl {
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             if self.isSelectedMode {
                 self.layer?.backgroundColor = NSColor.controlAccentColor
                     .withAlphaComponent(isDark ? 0.18 : 0.11).cgColor
@@ -1100,6 +1123,7 @@ private final class ColorModeOptionRowView: NSControl {
                     self.layer?.backgroundColor = NSColor.clear.cgColor
                 }
             }
+            CATransaction.commit()
         }
     }
 }
@@ -1230,8 +1254,11 @@ private final class ColorModeMiniResetButton: NSControl {
             let isDark = self.temotoIsDarkAppearance
             let base: NSColor = isDark ? .white : .black
             let alpha: CGFloat = self.isPressed ? (isDark ? 0.18 : 0.13) : (self.isHovered ? (isDark ? 0.12 : 0.08) : (isDark ? 0.06 : 0.04))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             self.layer?.backgroundColor = base.withAlphaComponent(alpha).cgColor
             self.layer?.borderColor = base.withAlphaComponent(isDark ? 0.14 : 0.10).cgColor
+            CATransaction.commit()
             self.label.textColor = self.isHovered ? .labelColor : .secondaryLabelColor
         }
     }

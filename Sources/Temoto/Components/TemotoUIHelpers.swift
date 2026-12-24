@@ -177,6 +177,72 @@ final class TemotoIconTileView: NSView {
 }
 
 @MainActor
+final class TemotoNeutralIconWellView: NSView {
+    private let iconView = NSImageView()
+    private let dimension: CGFloat
+
+    init(dimension: CGFloat = 32) {
+        self.dimension = dimension
+        super.init(frame: NSRect(x: 0, y: 0, width: dimension, height: dimension))
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = TemotoGestalt.controlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.5
+
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconView)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: dimension),
+            heightAnchor.constraint(equalToConstant: dimension),
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 17),
+            iconView.heightAnchor.constraint(equalToConstant: 17)
+        ])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+        updateAppearance()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: dimension, height: dimension)
+    }
+
+    func setSymbol(_ symbolName: String, accessibilityDescription: String? = nil) {
+        let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityDescription)?
+            .withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        iconView.image = img
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.temotoIsDarkAppearance
+            let base: NSColor = isDark ? .white : .black
+            self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.075 : 0.045).cgColor
+            self.layer?.borderColor = base.withAlphaComponent(isDark ? 0.09 : 0.06).cgColor
+            self.iconView.contentTintColor = base.withAlphaComponent(isDark ? 0.78 : 0.64)
+        }
+    }
+}
+
+@MainActor
 final class TemotoCardContainerView: NSView {
     var cornerRadius: CGFloat = TemotoGestalt.cardRadius {
         didSet { layer?.cornerRadius = cornerRadius }
@@ -236,7 +302,7 @@ final class TemotoCardContainerView: NSView {
         wantsLayer = true
         layer?.cornerRadius = cornerRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1.0
+        layer?.borderWidth = 0.5
         updateAppearanceColors(animated: false)
     }
 
@@ -255,19 +321,19 @@ final class TemotoCardContainerView: NSView {
                 let bgAlpha: CGFloat
                 let borderAlpha: CGFloat
                 if self.isActiveExpanded {
-                    bgAlpha = 0.095
-                    borderAlpha = 0.22
+                    bgAlpha = 0.085
+                    borderAlpha = 0.14
                 } else if self.isHoveredHighlight {
-                    bgAlpha = 0.080
-                    borderAlpha = 0.16
+                    bgAlpha = 0.072
+                    borderAlpha = 0.105
                 } else {
-                    bgAlpha = 0.055
-                    borderAlpha = 0.085
+                    bgAlpha = 0.048
+                    borderAlpha = 0.065
                 }
                 targetBg = NSColor.white.withAlphaComponent(bgAlpha).cgColor
                 if self.isHighlightedBorder {
                     targetBorder = NSColor.controlAccentColor
-                        .withAlphaComponent(self.isActiveExpanded || self.isHoveredHighlight ? 0.62 : 0.48).cgColor
+                        .withAlphaComponent(self.isActiveExpanded || self.isHoveredHighlight ? 0.52 : 0.38).cgColor
                 } else {
                     targetBorder = NSColor.white.withAlphaComponent(borderAlpha).cgColor
                 }
@@ -275,19 +341,19 @@ final class TemotoCardContainerView: NSView {
                 let bgAlpha: CGFloat
                 let borderAlpha: CGFloat
                 if self.isActiveExpanded {
-                    bgAlpha = 0.88
-                    borderAlpha = 0.14
-                } else if self.isHoveredHighlight {
-                    bgAlpha = 0.78
+                    bgAlpha = 0.86
                     borderAlpha = 0.11
+                } else if self.isHoveredHighlight {
+                    bgAlpha = 0.76
+                    borderAlpha = 0.085
                 } else {
-                    bgAlpha = 0.64
-                    borderAlpha = 0.065
+                    bgAlpha = 0.62
+                    borderAlpha = 0.055
                 }
                 targetBg = NSColor.white.withAlphaComponent(bgAlpha).cgColor
                 if self.isHighlightedBorder {
                     targetBorder = NSColor.controlAccentColor
-                        .withAlphaComponent(self.isActiveExpanded || self.isHoveredHighlight ? 0.58 : 0.45).cgColor
+                        .withAlphaComponent(self.isActiveExpanded || self.isHoveredHighlight ? 0.48 : 0.36).cgColor
                 } else {
                     targetBorder = NSColor.black.withAlphaComponent(borderAlpha).cgColor
                 }
@@ -384,19 +450,21 @@ final class TemotoBadgeView: NSView {
     private func configure(text: String) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = TemotoGestalt.badgeRadius
+        layer?.cornerRadius = isCompact ? TemotoGestalt.badgeRadius : 6
         layer?.cornerCurve = .continuous
 
         label.stringValue = text
         label.font = isCompact ? TemotoTypography.badgeCompact : TemotoTypography.badge
         label.alignment = .center
+        label.usesSingleLineMode = true
+        label.cell?.wraps = false
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        let hPad: CGFloat = isCompact ? TemotoSpace.x1 : 6
+        let hPad: CGFloat = 5
         let vPad: CGFloat = isCompact ? 2 : 3
         addSubview(label)
         NSLayoutConstraint.activate([
@@ -422,10 +490,10 @@ final class TemotoBadgeView: NSView {
             switch self.style {
             case .neutral:
                 self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.11 : 0.065).cgColor
+                    .withAlphaComponent(isDark ? 0.085 : 0.055).cgColor
                 self.label.textColor = isDark
-                    ? NSColor.white.withAlphaComponent(0.78)
-                    : NSColor.black.withAlphaComponent(0.62)
+                    ? NSColor.white.withAlphaComponent(0.68)
+                    : NSColor.black.withAlphaComponent(0.56)
             case .accent:
                 self.layer?.backgroundColor = NSColor.controlAccentColor
                     .withAlphaComponent(isDark ? 0.24 : 0.14).cgColor
@@ -752,7 +820,7 @@ final class TemotoActionPillButton: NSControl {
         wantsLayer = true
         layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1
+        layer?.borderWidth = 0.5
 
         iconView.imageScaling = .scaleProportionallyDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
@@ -870,7 +938,11 @@ final class TemotoActionPillButton: NSControl {
                     bgAlpha = isDark ? 0.07 : 0.045
                 }
                 self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
-                self.layer?.borderColor = base.withAlphaComponent(isDark ? 0.12 : 0.09).cgColor
+                self.layer?.borderColor = base.withAlphaComponent(
+                    self.isHovered || self.isPressed
+                        ? (isDark ? 0.16 : 0.12)
+                        : (isDark ? 0.09 : 0.075)
+                ).cgColor
                 self.titleLabel.textColor = .labelColor
                 self.iconView.contentTintColor = .secondaryLabelColor
             }
@@ -985,7 +1057,7 @@ final class TemotoPopUpButton: NSControl {
         wantsLayer = true
         layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1.0
+        layer?.borderWidth = 0.5
         setAccessibilityRole(.popUpButton)
 
         titleLabel.font = monospacedDigits ? TemotoTypography.controlMono : TemotoTypography.control
@@ -1111,8 +1183,8 @@ final class TemotoPopUpButton: NSControl {
             self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
             self.layer?.borderColor = base.withAlphaComponent(
                 self.isHovered || self.isPressed
-                    ? (isDark ? 0.18 : 0.13)
-                    : (isDark ? 0.11 : 0.085)
+                    ? (isDark ? 0.16 : 0.12)
+                    : (isDark ? 0.09 : 0.075)
             ).cgColor
             self.titleLabel.textColor = self.isPlaceholderSelection ? .secondaryLabelColor : .labelColor
             self.chevronView.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor

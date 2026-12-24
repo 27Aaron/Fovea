@@ -90,30 +90,41 @@ final class InputAndHotkeyTests: XCTestCase {
     }
 
     func testDisplaySpatialTaggingHorizontalVerticalAndEdgeCases() {
-        let horizontal = DisplaySpatialTagging.computeTags(for: [
+        let horizontalEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 1, isBuiltin: true, bounds: CGRect(x: 0, y: 1440, width: 1512, height: 982)),
             .init(displayID: 2, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440)),
             .init(displayID: 3, isBuiltin: false, bounds: CGRect(x: 2560, y: 0, width: 2560, height: 1440)),
             .init(displayID: 4, isBuiltin: false, bounds: CGRect(x: 5120, y: 0, width: 2560, height: 1440))
-        ])
+        ]
+        let horizontal = DisplaySpatialTagging.computeTags(for: horizontalEntries)
+        let horizontalRanks = DisplaySpatialTagging.computeSortRanks(for: horizontalEntries)
         XCTAssertNil(horizontal[1])
         XCTAssertEqual(horizontal[2], "左屏")
         XCTAssertEqual(horizontal[3], "中屏")
         XCTAssertEqual(horizontal[4], "右屏")
+        XCTAssertNil(horizontalRanks[1])
+        XCTAssertEqual(horizontalRanks[2], 0)
+        XCTAssertEqual(horizontalRanks[3], 1)
+        XCTAssertEqual(horizontalRanks[4], 2)
 
-        let vertical = DisplaySpatialTagging.computeTags(for: [
+        let verticalEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 10, isBuiltin: false, bounds: CGRect(x: 0, y: -1440, width: 2560, height: 1440)),
             .init(displayID: 11, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440))
-        ])
+        ]
+        let vertical = DisplaySpatialTagging.computeTags(for: verticalEntries)
+        let verticalRanks = DisplaySpatialTagging.computeSortRanks(for: verticalEntries)
         XCTAssertEqual(vertical[10], "上屏")
         XCTAssertEqual(vertical[11], "下屏")
+        XCTAssertEqual(verticalRanks[10], 0)
+        XCTAssertEqual(verticalRanks[11], 1)
 
-        // Single external or mirrored overlapping bounds return no spatial tags.
-        let mirrored = DisplaySpatialTagging.computeTags(for: [
+        // Single external or mirrored overlapping bounds return no spatial tags or ranks.
+        let mirroredEntries: [DisplaySpatialTagging.DisplayBoundsEntry] = [
             .init(displayID: 20, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440)),
             .init(displayID: 21, isBuiltin: false, bounds: CGRect(x: 0, y: 0, width: 2560, height: 1440))
-        ])
-        XCTAssertTrue(mirrored.isEmpty)
+        ]
+        XCTAssertTrue(DisplaySpatialTagging.computeTags(for: mirroredEntries).isEmpty)
+        XCTAssertTrue(DisplaySpatialTagging.computeSortRanks(for: mirroredEntries).isEmpty)
     }
 
     @MainActor

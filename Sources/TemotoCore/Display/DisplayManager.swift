@@ -303,6 +303,7 @@ public final class DisplayManager {
             )
         }
         let spatialTags = DisplaySpatialTagging.computeTags(for: spatialEntries)
+        let spatialRanks = DisplaySpatialTagging.computeSortRanks(for: spatialEntries)
         for info in updatedList {
             let tag = spatialTags[info.displayID]
             if info.spatialTag != tag {
@@ -313,6 +314,11 @@ public final class DisplayManager {
         updatedList.sort { lhs, rhs in
             if lhs.isBuiltin != rhs.isBuiltin { return lhs.isBuiltin }
             if lhs.isVirtual != rhs.isVirtual { return !lhs.isVirtual }
+            let lhsRank = spatialRanks[lhs.displayID]
+            let rhsRank = spatialRanks[rhs.displayID]
+            if let lhsRank, let rhsRank, lhsRank != rhsRank {
+                return lhsRank < rhsRank
+            }
             if lhs.name != rhs.name {
                 return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
             }

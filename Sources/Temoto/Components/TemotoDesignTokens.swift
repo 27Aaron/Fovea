@@ -17,15 +17,15 @@ enum TemotoGestalt {
     static let cardGap: CGFloat = TemotoSpace.x3
     static let sectionGap: CGFloat = TemotoSpace.x4
 
-    static let panelWidth: CGFloat = 368
+    static let panelWidth: CGFloat = 388
     static let panelPadding: CGFloat = TemotoSpace.x3
     static let panelRadius: CGFloat = TemotoSpace.x4
     static let cardPadding: CGFloat = TemotoSpace.x3
-    static let cardRadius: CGFloat = TemotoSpace.x3
+    static let cardRadius: CGFloat = 14
     static let subSurfacePadding: CGFloat = TemotoSpace.x2
     static let subSurfaceRadius: CGFloat = TemotoSpace.x2
     static let controlRadius: CGFloat = TemotoSpace.x2
-    static let badgeRadius: CGFloat = TemotoSpace.x1
+    static let badgeRadius: CGFloat = 5
     static let windowPadding: CGFloat = TemotoSpace.x5
 
     static let headerHeight: CGFloat = 48
@@ -40,8 +40,8 @@ enum TemotoGestalt {
 
 enum TemotoTypography {
     static let panelTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
-    static let cardTitle = NSFont.systemFont(ofSize: 14, weight: .semibold)
-    static let cardSubtitle = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    static let cardTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+    static let cardSubtitle = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
     static let formLabel = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     static let control = NSFont.systemFont(ofSize: 12, weight: .medium)
     static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)

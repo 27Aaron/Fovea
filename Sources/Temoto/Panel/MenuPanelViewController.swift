@@ -342,7 +342,7 @@ final class MenuPanelViewController: NSViewController {
         visualEffectView.wantsLayer = true
         visualEffectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         visualEffectView.layer?.cornerCurve = .continuous
-        visualEffectView.layer?.borderWidth = 1.0
+        visualEffectView.layer?.borderWidth = 0.5
         visualEffectView.layer?.masksToBounds = true
         visualEffectView.translatesAutoresizingMaskIntoConstraints = false
 

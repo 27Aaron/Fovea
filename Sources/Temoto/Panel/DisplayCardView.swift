@@ -30,12 +30,13 @@ final class DisplayCardView: NSView {
     private let cardContainer = TemotoCardContainerView()
     private let mainStack = NSStackView()
 
-    private let displayIconView = NSImageView()
+    private let displayIconWell = TemotoNeutralIconWellView(dimension: 32)
     private let nameLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
-    private let spatialTagBadge = TemotoBadgeView(text: "", style: .teal, compact: true)
-    private let hidpiBadge = TemotoBadgeView(text: "HiDPI", style: .accent, compact: true)
+    private let spatialTagBadge = TemotoBadgeView(text: "", style: .neutral, compact: true)
     private let virtualBadge = TemotoBadgeView(text: "虚拟镜像", style: .indigo, compact: true)
+    private var spatialTagTrailingConstraint: NSLayoutConstraint?
+    private var virtualBadgeTrailingConstraint: NSLayoutConstraint?
     private let powerButton = TemotoIconButton(
         symbolName: "power",
         accessibilityLabel: "软关闭屏幕",
@@ -357,44 +358,66 @@ final class DisplayCardView: NSView {
     }
 
     private func buildHeaderRow() {
-        displayIconView.imageScaling = .scaleProportionallyDown
-        displayIconView.contentTintColor = .secondaryLabelColor
-        displayIconView.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            displayIconView.widthAnchor.constraint(equalToConstant: TemotoSpace.x5),
-            displayIconView.heightAnchor.constraint(equalToConstant: TemotoSpace.x5)
-        ])
+        let headerRow = NSView()
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+
+        let headerTapArea = NSView()
+        headerTapArea.translatesAutoresizingMaskIntoConstraints = false
+        let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handleHeaderToggleCollapse))
+        headerTapArea.addGestureRecognizer(clickGesture)
 
         nameLabel.font = TemotoTypography.cardTitle
         nameLabel.textColor = .labelColor
+        nameLabel.usesSingleLineMode = true
+        nameLabel.cell?.wraps = false
+        nameLabel.cell?.truncatesLastVisibleLine = true
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.maximumNumberOfLines = 1
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         subtitleLabel.font = TemotoTypography.cardSubtitle
         subtitleLabel.textColor = TemotoColor.subtleSubtitle
+        subtitleLabel.usesSingleLineMode = true
+        subtitleLabel.cell?.wraps = false
+        subtitleLabel.cell?.truncatesLastVisibleLine = true
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
+        subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        subtitleLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let subtitleRow = NSStackView(views: [subtitleLabel, spatialTagBadge, hidpiBadge, virtualBadge])
-        subtitleRow.orientation = .horizontal
-        subtitleRow.alignment = .centerY
-        subtitleRow.spacing = TemotoGestalt.atomicGap
+        headerTapArea.addSubview(displayIconWell)
+        headerTapArea.addSubview(nameLabel)
+        headerTapArea.addSubview(spatialTagBadge)
+        headerTapArea.addSubview(subtitleLabel)
+        headerTapArea.addSubview(virtualBadge)
 
-        let titleColumn = NSStackView(views: [nameLabel, subtitleRow])
-        titleColumn.orientation = .vertical
-        titleColumn.alignment = .leading
-        titleColumn.spacing = TemotoGestalt.atomicGap
-        titleColumn.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let spatialTrailing = spatialTagBadge.trailingAnchor.constraint(lessThanOrEqualTo: headerTapArea.trailingAnchor)
+        let virtualTrailing = virtualBadge.trailingAnchor.constraint(lessThanOrEqualTo: headerTapArea.trailingAnchor)
+        spatialTagTrailingConstraint = spatialTrailing
+        virtualBadgeTrailingConstraint = virtualTrailing
 
-        let headerTapArea = NSStackView(views: [displayIconView, titleColumn])
-        headerTapArea.orientation = .horizontal
-        headerTapArea.alignment = .centerY
-        headerTapArea.spacing = TemotoGestalt.siblingGap
-        headerTapArea.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let clickGesture = NSClickGestureRecognizer(target: self, action: #selector(handleHeaderToggleCollapse))
-        headerTapArea.addGestureRecognizer(clickGesture)
+        NSLayoutConstraint.activate([
+            displayIconWell.leadingAnchor.constraint(equalTo: headerTapArea.leadingAnchor),
+            displayIconWell.centerYAnchor.constraint(equalTo: headerTapArea.centerYAnchor),
+
+            nameLabel.leadingAnchor.constraint(equalTo: displayIconWell.trailingAnchor, constant: TemotoGestalt.siblingGap + 2),
+            nameLabel.topAnchor.constraint(equalTo: headerTapArea.topAnchor, constant: 1),
+            nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerTapArea.trailingAnchor),
+
+            spatialTagBadge.leadingAnchor.constraint(equalTo: nameLabel.trailingAnchor, constant: TemotoSpace.x1 + 2),
+            spatialTagBadge.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
+
+            subtitleLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
+            subtitleLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 2),
+            subtitleLabel.bottomAnchor.constraint(equalTo: headerTapArea.bottomAnchor, constant: -1),
+            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerTapArea.trailingAnchor),
+
+            virtualBadge.leadingAnchor.constraint(equalTo: subtitleLabel.trailingAnchor, constant: TemotoSpace.x1 + 2),
+            virtualBadge.centerYAnchor.constraint(equalTo: subtitleLabel.centerYAnchor)
+        ])
 
         powerButton.onClick = { [weak self] in
             self?.handleDisableDisplay()
@@ -411,12 +434,26 @@ final class DisplayCardView: NSView {
         trailingActions.orientation = .horizontal
         trailingActions.alignment = .centerY
         trailingActions.spacing = TemotoGestalt.atomicGap
+        trailingActions.detachesHiddenViews = true
+        trailingActions.translatesAutoresizingMaskIntoConstraints = false
+        trailingActions.setHuggingPriority(.required, for: .horizontal)
+        trailingActions.setContentHuggingPriority(.required, for: .horizontal)
+        trailingActions.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let headerRow = NSStackView(views: [headerTapArea, NSView(), trailingActions])
-        headerRow.orientation = .horizontal
-        headerRow.alignment = .centerY
-        headerRow.spacing = TemotoGestalt.siblingGap
-        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        headerRow.addSubview(headerTapArea)
+        headerRow.addSubview(trailingActions)
+
+        NSLayoutConstraint.activate([
+            headerRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
+
+            headerTapArea.leadingAnchor.constraint(equalTo: headerRow.leadingAnchor),
+            headerTapArea.topAnchor.constraint(equalTo: headerRow.topAnchor),
+            headerTapArea.bottomAnchor.constraint(equalTo: headerRow.bottomAnchor),
+            headerTapArea.trailingAnchor.constraint(equalTo: trailingActions.leadingAnchor, constant: -TemotoGestalt.siblingGap),
+
+            trailingActions.trailingAnchor.constraint(equalTo: headerRow.trailingAnchor),
+            trailingActions.centerYAnchor.constraint(equalTo: headerRow.centerYAnchor)
+        ])
 
         mainStack.addArrangedSubview(headerRow)
         headerRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor).isActive = true
@@ -532,6 +569,7 @@ final class DisplayCardView: NSView {
 
         inputRowStack.orientation = .horizontal
         inputRowStack.alignment = .centerY
+        inputRowStack.distribution = .fill
         inputRowStack.spacing = TemotoGestalt.siblingGap
         inputRowStack.translatesAutoresizingMaskIntoConstraints = false
         inputRowStack.addArrangedSubview(inputLabel)
@@ -549,6 +587,7 @@ final class DisplayCardView: NSView {
 
         resolutionRowStack.orientation = .horizontal
         resolutionRowStack.alignment = .centerY
+        resolutionRowStack.distribution = .fill
         resolutionRowStack.spacing = TemotoGestalt.siblingGap
         resolutionRowStack.translatesAutoresizingMaskIntoConstraints = false
         resolutionRowStack.addArrangedSubview(resLabel)
@@ -695,32 +734,36 @@ final class DisplayCardView: NSView {
         } else {
             iconName = "display"
         }
-        let iconConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        let img = NSImage(systemSymbolName: iconName, accessibilityDescription: info.name)?
-            .withSymbolConfiguration(iconConfig)
-        img?.isTemplate = true
-        displayIconView.image = img
+        displayIconWell.setSymbol(iconName, accessibilityDescription: info.name)
         nameLabel.stringValue = info.name
 
         if let mode = info.currentMode {
-            let refresh = mode.refreshLabel
-            subtitleLabel.stringValue = refresh.isEmpty ? mode.displayLabel : "\(mode.displayLabel) · \(refresh)"
-            hidpiBadge.isHidden = !mode.isHiDPI
+            var parts = [mode.displayLabel]
+            let compactRefresh = mode.refreshLabel.replacingOccurrences(of: " Hz", with: "Hz")
+            if !compactRefresh.isEmpty {
+                parts.append(compactRefresh)
+            }
+            if mode.isHiDPI && !info.isVirtualHiDPIMirrorActive {
+                parts.append("HiDPI")
+            }
+            subtitleLabel.stringValue = parts.joined(separator: " · ")
         } else if info.nativeWidth > 0 && info.nativeHeight > 0 {
             subtitleLabel.stringValue = "\(info.nativeWidth)×\(info.nativeHeight)"
-            hidpiBadge.isHidden = true
         } else {
             subtitleLabel.stringValue = info.isBuiltin ? "内置显示器" : "外接显示器"
-            hidpiBadge.isHidden = true
         }
 
         if let tag = info.spatialTag, !tag.isEmpty {
-            spatialTagBadge.set(text: tag, style: .teal)
+            spatialTagBadge.set(text: tag, style: .neutral)
             spatialTagBadge.isHidden = false
+            spatialTagTrailingConstraint?.isActive = true
         } else {
+            spatialTagTrailingConstraint?.isActive = false
             spatialTagBadge.isHidden = true
         }
-        virtualBadge.isHidden = !info.isVirtualHiDPIMirrorActive
+        let showVirtualBadge = info.isVirtualHiDPIMirrorActive
+        virtualBadge.isHidden = !showVirtualBadge
+        virtualBadgeTrailingConstraint?.isActive = showVirtualBadge
         cardContainer.isHighlightedBorder = info.isVirtualHiDPIMirrorActive
         powerButton.isHidden = info.isVirtual
         if !info.isVirtual {

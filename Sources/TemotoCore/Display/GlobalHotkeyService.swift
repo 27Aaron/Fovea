@@ -336,8 +336,45 @@ public enum DisplaySpatialTagging {
 
     /// Computes intuitive spatial tags (left/center/right or top/center/bottom) when 2+ external displays have distinct bounds.
     public static func computeTags(for entries: [DisplayBoundsEntry]) -> [CGDirectDisplayID: String] {
+        guard let ordered = orderedExternalPeers(from: entries) else { return [:] }
+        var result: [CGDirectDisplayID: String] = [:]
+        for (index, item) in ordered.peers.enumerated() {
+            if ordered.isHorizontal {
+                if index == 0 {
+                    result[item.displayID] = "左屏"
+                } else if index == ordered.peers.count - 1 {
+                    result[item.displayID] = "右屏"
+                } else if ordered.peers.count == 3 && index == 1 {
+                    result[item.displayID] = "中屏"
+                }
+            } else {
+                if index == 0 {
+                    result[item.displayID] = "上屏"
+                } else if index == ordered.peers.count - 1 {
+                    result[item.displayID] = "下屏"
+                } else if ordered.peers.count == 3 && index == 1 {
+                    result[item.displayID] = "中屏"
+                }
+            }
+        }
+        return result
+    }
+
+    /// Computes spatial display sort ranks (left-to-right or top-to-bottom) for ordering external display cards.
+    public static func computeSortRanks(for entries: [DisplayBoundsEntry]) -> [CGDirectDisplayID: Int] {
+        guard let ordered = orderedExternalPeers(from: entries) else { return [:] }
+        var ranks: [CGDirectDisplayID: Int] = [:]
+        for (index, item) in ordered.peers.enumerated() {
+            ranks[item.displayID] = index
+        }
+        return ranks
+    }
+
+    private static func orderedExternalPeers(
+        from entries: [DisplayBoundsEntry]
+    ) -> (peers: [DisplayBoundsEntry], isHorizontal: Bool)? {
         let peers = entries.filter { !$0.isBuiltin && $0.bounds.width > 0 && $0.bounds.height > 0 }
-        guard peers.count >= 2 else { return [:] }
+        guard peers.count >= 2 else { return nil }
 
         let midXs = peers.map(\.bounds.midX)
         let midYs = peers.map(\.bounds.midY)
@@ -348,9 +385,8 @@ public enum DisplaySpatialTagging {
         let minYs = peers.map(\.bounds.minY)
         let effectiveXSpread = max(xSpread, (minXs.max() ?? 0) - (minXs.min() ?? 0))
         let effectiveYSpread = max(ySpread, (minYs.max() ?? 0) - (minYs.min() ?? 0))
-        guard effectiveXSpread > 1 || effectiveYSpread > 1 else { return [:] }
+        guard effectiveXSpread > 1 || effectiveYSpread > 1 else { return nil }
 
-        var result: [CGDirectDisplayID: String] = [:]
         if xSpread >= ySpread && effectiveXSpread > 1 {
             let ordered = peers.sorted { lhs, rhs in
                 if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 {
@@ -359,18 +395,12 @@ public enum DisplaySpatialTagging {
                 if abs(lhs.bounds.minX - rhs.bounds.minX) > 1 {
                     return lhs.bounds.minX < rhs.bounds.minX
                 }
+                if abs(lhs.bounds.midY - rhs.bounds.midY) > 1 {
+                    return lhs.bounds.midY < rhs.bounds.midY
+                }
                 return lhs.displayID < rhs.displayID
             }
-            for (index, item) in ordered.enumerated() {
-                if index == 0 {
-                    result[item.displayID] = "左屏"
-                } else if index == ordered.count - 1 {
-                    result[item.displayID] = "右屏"
-                } else if ordered.count == 3 && index == 1 {
-                    result[item.displayID] = "中屏"
-                }
-            }
-            return result
+            return (ordered, true)
         }
 
         if effectiveYSpread > 1 {
@@ -381,20 +411,15 @@ public enum DisplaySpatialTagging {
                 if abs(lhs.bounds.minY - rhs.bounds.minY) > 1 {
                     return lhs.bounds.minY < rhs.bounds.minY
                 }
+                if abs(lhs.bounds.midX - rhs.bounds.midX) > 1 {
+                    return lhs.bounds.midX < rhs.bounds.midX
+                }
                 return lhs.displayID < rhs.displayID
             }
-            for (index, item) in ordered.enumerated() {
-                if index == 0 {
-                    result[item.displayID] = "上屏"
-                } else if index == ordered.count - 1 {
-                    result[item.displayID] = "下屏"
-                } else if ordered.count == 3 && index == 1 {
-                    result[item.displayID] = "中屏"
-                }
-            }
+            return (ordered, false)
         }
 
-        return result
+        return nil
     }
 }
 

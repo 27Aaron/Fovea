@@ -575,7 +575,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         wantsLayer = true
         layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1.0
+        layer?.borderWidth = 0.5
         setAccessibilityRole(.disclosureTriangle)
         setAccessibilityLabel("色彩模式")
 
@@ -767,7 +767,7 @@ private final class ColorModeInlineSurfaceView: NSView {
         wantsLayer = true
         layer?.cornerRadius = TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1.0
+        layer?.borderWidth = 0.5
         updateColors()
     }
 
@@ -798,7 +798,7 @@ private final class ColorModeBodyContainerView: NSView {
         wantsLayer = true
         layer?.cornerRadius = TemotoGestalt.subSurfaceRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 1.0
+        layer?.borderWidth = 0.5
         updateColors()
     }
 

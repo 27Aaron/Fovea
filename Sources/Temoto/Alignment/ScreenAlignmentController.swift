@@ -42,6 +42,10 @@ final class ScreenAlignmentController {
     private var focusedDisplayID: CGDirectDisplayID?
     private var lastLaserGlobalAxis: Double?
     private var lastPolledMouseAppKit: NSPoint?
+    private var crossingTrailSeamID: String?
+    private var crossingTrailGlobalAxis: Double?
+    private var crossingTrailTimestamp: TimeInterval = 0
+    private var crossingTrailTimer: Timer?
 
     private var stateOverlays: [CGDirectDisplayID: (panel: AlignmentOverlayPanel, view: AlignmentDisplayStateView)] = [:]
     private var edgeOverlays: [EdgeKey: (panel: AlignmentOverlayPanel, view: AlignmentEdgeOverlayView)] = [:]
@@ -228,6 +232,11 @@ final class ScreenAlignmentController {
         cancelPendingNudgeDebounce()
         readoutClearTimer?.invalidate()
         readoutClearTimer = nil
+        crossingTrailTimer?.invalidate()
+        crossingTrailTimer = nil
+        crossingTrailSeamID = nil
+        crossingTrailGlobalAxis = nil
+        crossingTrailTimestamp = 0
         focusPollTimer?.invalidate()
         focusPollTimer = nil
 
@@ -318,7 +327,12 @@ final class ScreenAlignmentController {
                 let stripRect = edgeStripRect(in: screenRect, edge: edge, interactive: !segments.isEmpty)
                 edgeEntry.panel.setFrame(stripRect, display: true)
                 edgeEntry.view.frame = NSRect(origin: .zero, size: stripRect.size)
-                edgeEntry.view.update(display: displayState, passableSegments: segments, isFocusedDisplay: isFocused)
+                edgeEntry.view.update(
+                    display: displayState,
+                    passableSegments: segments,
+                    isFocusedDisplay: isFocused,
+                    isOnActiveSeam: activeSeam?.contains(committed.displayID) ?? false
+                )
             }
         }
 
@@ -356,7 +370,7 @@ final class ScreenAlignmentController {
                 displayName: displayState.name
             )
             stateView.setDisplayState(
-                isFocused: isFocused,
+                role: focusRole(for: committed.displayID),
                 isDragging: dragSession?.draggingDisplayID == committed.displayID,
                 animated: false
             )
@@ -392,7 +406,12 @@ final class ScreenAlignmentController {
                 edgeView.onSeamDragEnded = { [weak self] dispID, _ in
                     self?.handleDragEnded(draggedDisplayID: dispID)
                 }
-                edgeView.update(display: displayState, passableSegments: segments, isFocusedDisplay: isFocused)
+                edgeView.update(
+                    display: displayState,
+                    passableSegments: segments,
+                    isFocusedDisplay: isFocused,
+                    isOnActiveSeam: activeSeam?.contains(committed.displayID) ?? false
+                )
                 edgePanel.contentView = edgeView
                 edgePanel.orderFrontRegardless()
                 edgeOverlays[EdgeKey(displayID: committed.displayID, edge: edge)] = (edgePanel, edgeView)
@@ -432,7 +451,8 @@ final class ScreenAlignmentController {
             entry.view.update(
                 display: displayState,
                 passableSegments: segments,
-                isFocusedDisplay: key.displayID == focusedDisplayID
+                isFocusedDisplay: key.displayID == focusedDisplayID,
+                isOnActiveSeam: activeSeam?.contains(key.displayID) ?? false
             )
         }
         controlPill?.update(
@@ -443,12 +463,22 @@ final class ScreenAlignmentController {
         )
     }
 
+    private func focusRole(for displayID: CGDirectDisplayID) -> AlignmentDisplayFocusRole {
+        if displayID == focusedDisplayID {
+            return .focused
+        }
+        if let seam = activeSeam, seam.contains(displayID) {
+            return .seamPartner
+        }
+        return .inactive
+    }
+
     private func syncDisplayFocusStates(animated: Bool) {
         let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let draggingID = dragSession?.draggingDisplayID
         for (displayID, entry) in stateOverlays {
             entry.view.setDisplayState(
-                isFocused: displayID == focusedDisplayID,
+                role: focusRole(for: displayID),
                 isDragging: displayID == draggingID,
                 animated: shouldAnimate
             )
@@ -488,7 +518,22 @@ final class ScreenAlignmentController {
         }
 
         if targetFocusedID != focusedDisplayID {
+            let previousID = focusedDisplayID
             focusedDisplayID = targetFocusedID
+            if dragSession == nil,
+               let previousID,
+               let newID = targetFocusedID,
+               let crossedSeam = seams.first(where: { $0.contains(previousID) && $0.contains(newID) }) {
+                let mouseCG = cgPoint(fromAppKit: mouseAppKit)
+                let axis = clampAxis(
+                    crossedSeam.isVerticalSeam ? Double(mouseCG.y) : Double(mouseCG.x),
+                    into: crossedSeam.passableRange
+                )
+                activeSeamID = crossedSeam.id
+                lastLaserGlobalAxis = axis
+                triggerCrossingTrail(for: crossedSeam, globalAxis: axis)
+                updateControlPillAndPosition()
+            }
             syncDisplayFocusStates(animated: true)
             refreshEdgeVisualsInPlace()
         }
@@ -521,6 +566,7 @@ final class ScreenAlignmentController {
         guard let match = nearestSeam else { return }
         if activeSeamID != match.seam.id {
             activeSeamID = match.seam.id
+            syncDisplayFocusStates(animated: true)
             refreshEdgeVisualsInPlace()
             updateControlPillAndPosition()
         }
@@ -603,7 +649,8 @@ final class ScreenAlignmentController {
                     AlignmentEdgeSegment(
                         seamID: seam.id,
                         localRange: clampedLo...clampedHi,
-                        isActive: seam.id == activeSeam?.id
+                        isActive: seam.id == activeSeam?.id,
+                        anchorWorldPt: (seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5
                     )
                 )
             }
@@ -624,6 +671,7 @@ final class ScreenAlignmentController {
         }
         if activeSeamID != seam.id {
             activeSeamID = seam.id
+            syncDisplayFocusStates(animated: true)
             refreshEdgeVisualsInPlace()
             updateControlPillAndPosition()
         }
@@ -837,13 +885,14 @@ final class ScreenAlignmentController {
             readoutDisplayID: targetDisplayID,
             readoutText: readout,
             snapBadge: nil,
-            pointerCG: nil
+            pointerCG: nil,
+            isPendingCommit: true
         )
 
         pendingNudgeReadout = readout
         pendingNudgeTargetDisplayID = targetDisplayID
         nudgeDebounceTimer?.invalidate()
-        nudgeDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in
+        nudgeDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.40, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.flushPendingNudgeCommit()
             }
@@ -884,6 +933,7 @@ final class ScreenAlignmentController {
         if let seam = activeSeam {
             lastLaserGlobalAxis = (seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5
         }
+        syncDisplayFocusStates(animated: true)
         refreshEdgeVisualsInPlace()
         updateControlPillAndPosition()
         showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: nil, snapBadge: nil)
@@ -1082,6 +1132,71 @@ final class ScreenAlignmentController {
         )
     }
 
+    private func triggerCrossingTrail(for seam: DisplaySeam, globalAxis: Double) {
+        crossingTrailSeamID = seam.id
+        crossingTrailGlobalAxis = globalAxis
+        crossingTrailTimestamp = ProcessInfo.processInfo.systemUptime
+        renderCurrentCrossingTrail()
+
+        crossingTrailTimer?.invalidate()
+        crossingTrailTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickCrossingTrailFade()
+            }
+        }
+    }
+
+    private func tickCrossingTrailFade() {
+        guard isActive else {
+            crossingTrailTimer?.invalidate()
+            crossingTrailTimer = nil
+            return
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - crossingTrailTimestamp
+        if elapsed >= 0.85 {
+            crossingTrailTimer?.invalidate()
+            crossingTrailTimer = nil
+            crossingTrailSeamID = nil
+            crossingTrailGlobalAxis = nil
+            if let seam = activeSeam {
+                updateLasers(
+                    for: seam,
+                    globalAxisCoord: lastLaserGlobalAxis ?? ((seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5),
+                    emphasized: false,
+                    readoutDisplayID: focusedDisplayID ?? seam.displayA,
+                    readoutText: nil,
+                    snapBadge: nil,
+                    pointerCG: nil
+                )
+            }
+            return
+        }
+        renderCurrentCrossingTrail()
+    }
+
+    private func renderCurrentCrossingTrail() {
+        guard let seam = activeSeam else { return }
+        let axis = lastLaserGlobalAxis ?? ((seam.passableRange.lowerBound + seam.passableRange.upperBound) * 0.5)
+        updateLasers(
+            for: seam,
+            globalAxisCoord: axis,
+            emphasized: false,
+            readoutDisplayID: focusedDisplayID ?? seam.displayA,
+            readoutText: nil,
+            snapBadge: nil,
+            pointerCG: nil
+        )
+    }
+
+    private func currentCrossingTrailAlpha(for seam: DisplaySeam) -> CGFloat {
+        guard crossingTrailSeamID == seam.id, crossingTrailGlobalAxis != nil else { return 0 }
+        let elapsed = ProcessInfo.processInfo.systemUptime - crossingTrailTimestamp
+        if elapsed >= 0.85 { return 0 }
+        // Hold bright briefly, then fade smoothly.
+        let progress = max(0, (elapsed - 0.18) / 0.67)
+        return CGFloat(max(0, 1.0 - progress))
+    }
+
     private func updateLasers(
         for seam: DisplaySeam,
         globalAxisCoord: Double,
@@ -1089,10 +1204,12 @@ final class ScreenAlignmentController {
         readoutDisplayID: CGDirectDisplayID,
         readoutText: String?,
         snapBadge: String?,
-        pointerCG: CGPoint?
+        pointerCG: CGPoint?,
+        isPendingCommit: Bool = false
     ) {
         let workingByID = Dictionary(uniqueKeysWithValues: workingSnapshot.map { ($0.displayID, $0) })
         let committedByID = Dictionary(uniqueKeysWithValues: committedSnapshot.map { ($0.displayID, $0) })
+        let trailAlpha = currentCrossingTrailAlpha(for: seam)
 
         for (displayID, entry) in laserOverlays {
             guard seam.contains(displayID),
@@ -1104,6 +1221,9 @@ final class ScreenAlignmentController {
 
             let dispOriginAxis = Double(seam.isVerticalSeam ? disp.frame.minY : disp.frame.minX)
             let localCoord = CGFloat(globalAxisCoord - dispOriginAxis)
+            let trailCoord: CGFloat? = (trailAlpha > 0.01 && crossingTrailGlobalAxis != nil)
+                ? CGFloat(crossingTrailGlobalAxis! - dispOriginAxis)
+                : nil
 
             let showReadout = (displayID == readoutDisplayID) ? readoutText : nil
             let showSnap = (displayID == readoutDisplayID) ? snapBadge : nil
@@ -1128,7 +1248,10 @@ final class ScreenAlignmentController {
                     emphasized: emphasized,
                     readoutText: showReadout,
                     snapBadge: showSnap,
-                    readoutAnchor: anchor
+                    readoutAnchor: anchor,
+                    isPendingCommit: isPendingCommit,
+                    crossingTrailCoord: trailCoord,
+                    crossingTrailAlpha: trailAlpha
                 )
             )
         }

@@ -39,11 +39,12 @@ struct AlignmentEdgeSegment: Equatable {
     let seamID: String
     let localRange: ClosedRange<CGFloat>
     let isActive: Bool
+    let anchorWorldPt: Double
 }
 
 @MainActor
 final class AlignmentEdgeOverlayView: NSView {
-    static let interactiveStripThickness: CGFloat = 36
+    static let interactiveStripThickness: CGFloat = 26
     static let wallStripThickness: CGFloat = 6
 
     let displayID: CGDirectDisplayID
@@ -57,6 +58,7 @@ final class AlignmentEdgeOverlayView: NSView {
     private var displaySnapshot: AlignedDisplaySnapshot
     private var passableSegments: [AlignmentEdgeSegment] = []
     private var isFocusedDisplay = true
+    private var isOnActiveSeam = true
     private var hoveredSeamID: String?
     private var draggingSeamID: String?
     private var trackingAreaRef: NSTrackingArea?
@@ -76,10 +78,16 @@ final class AlignmentEdgeOverlayView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(display: AlignedDisplaySnapshot, passableSegments: [AlignmentEdgeSegment], isFocusedDisplay: Bool = true) {
+    func update(
+        display: AlignedDisplaySnapshot,
+        passableSegments: [AlignmentEdgeSegment],
+        isFocusedDisplay: Bool = true,
+        isOnActiveSeam: Bool = true
+    ) {
         self.displaySnapshot = display
         self.passableSegments = passableSegments
         self.isFocusedDisplay = isFocusedDisplay
+        self.isOnActiveSeam = isOnActiveSeam
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
@@ -195,14 +203,14 @@ final class AlignmentEdgeOverlayView: NSView {
             drawBlockedSegment(span, in: ctx)
         }
 
-        let ticks = DisplayAlignmentMath.rulerTicks(
-            for: displaySnapshot,
-            along: edge,
-            minorStepMM: 2.0,
-            majorEvery: 10
-        )
-
         for segment in passableSegments {
+            let ticks = DisplayAlignmentMath.rulerTicks(
+                for: displaySnapshot,
+                along: edge,
+                anchorWorldPt: segment.anchorWorldPt,
+                minorStepMM: 2.0,
+                majorEvery: 5
+            )
             drawPassableSegment(segment, ticks: ticks, in: ctx)
         }
     }
@@ -272,8 +280,11 @@ final class AlignmentEdgeOverlayView: NSView {
 
         let isDragging = (draggingSeamID == segment.seamID)
         let isHovered = (hoveredSeamID == segment.seamID)
-        let activeBase: CGFloat = isDragging ? 1.0 : (isHovered ? 0.94 : (segment.isActive ? 0.85 : 0.48))
-        let intensity: CGFloat = isFocusedDisplay ? activeBase : (segment.isActive ? 0.50 : 0.30)
+        let isHighlightedSide = isFocusedDisplay || (isOnActiveSeam && segment.isActive)
+        let activeBase: CGFloat = isDragging ? 1.0 : (isHovered ? 0.94 : (segment.isActive ? 0.88 : 0.48))
+        let intensity: CGFloat = isFocusedDisplay
+            ? activeBase
+            : (isHighlightedSide ? 0.78 : (segment.isActive ? 0.50 : 0.30))
 
         ctx.saveGState()
         ctx.clip(to: segRect)
@@ -281,7 +292,7 @@ final class AlignmentEdgeOverlayView: NSView {
         let washDepth = min(14, edge.isVertical ? bounds.width : bounds.height)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let colors: CFArray
-        if isFocusedDisplay {
+        if isHighlightedSide {
             colors = [
                 NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 0.28 * intensity).cgColor,
                 NSColor(calibratedRed: 0.35, green: 0.78, blue: 0.98, alpha: 0.09 * intensity).cgColor,
@@ -293,7 +304,7 @@ final class AlignmentEdgeOverlayView: NSView {
                 NSColor(calibratedRed: 0.35, green: 0.78, blue: 0.98, alpha: 0.0).cgColor
             ] as CFArray
         }
-        let locs: [CGFloat] = isFocusedDisplay ? [0.0, 0.45, 1.0] : [0.0, 1.0]
+        let locs: [CGFloat] = isHighlightedSide ? [0.0, 0.45, 1.0] : [0.0, 1.0]
         if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locs) {
             let (startPt, endPt) = inwardGradientPoints(in: segRect, depth: washDepth)
             ctx.drawLinearGradient(gradient, start: startPt, end: endPt, options: [])
@@ -301,13 +312,13 @@ final class AlignmentEdgeOverlayView: NSView {
 
         // Apple-blue edge filament + razor white inner core
         let filament = bezelStripRect(in: segRect, thickness: isDragging ? 2.2 : 1.5)
-        let filamentColor = isFocusedDisplay
+        let filamentColor = isHighlightedSide
             ? NSColor(calibratedRed: 0.35, green: 0.78, blue: 0.98, alpha: 0.94 * intensity)
             : NSColor(calibratedRed: 0.76, green: 0.86, blue: 0.96, alpha: 0.46 * intensity)
         ctx.setFillColor(filamentColor.cgColor)
         ctx.fill(filament)
 
-        if isFocusedDisplay {
+        if isHighlightedSide {
             let whiteCore = bezelStripRect(in: segRect, thickness: 0.75)
             ctx.setFillColor(NSColor.white.withAlphaComponent(0.70 * intensity).cgColor)
             ctx.fill(whiteCore)
@@ -315,26 +326,48 @@ final class AlignmentEdgeOverlayView: NSView {
 
         let lo = segment.localRange.lowerBound
         let hi = segment.localRange.upperBound
+        let showCentimeterLabels = isHighlightedSide && (hi - lo) >= 90
         for tick in ticks {
             let offset = tick.localOffsetPt
             guard offset >= lo + 2 && offset <= hi - 2 else { continue }
+            let isFiveCM = tick.isMajor && (tick.worldMM % 50 == 0)
+            let isZero = (tick.worldMM == 0)
             let tickLen: CGFloat
             let tickAlpha: CGFloat
             let lineWidth: CGFloat
-            if tick.isMajor {
-                tickLen = 12.5
-                tickAlpha = isFocusedDisplay ? (0.85 * intensity) : 0.45
+            if isZero {
+                tickLen = 11.5
+                tickAlpha = isHighlightedSide ? 0.95 : 0.55
+                lineWidth = 1.4
+            } else if isFiveCM {
+                tickLen = 10.5
+                tickAlpha = isHighlightedSide ? (0.86 * intensity) : 0.45
                 lineWidth = 1.15
-            } else if tick.isMedium {
-                tickLen = 8.5
-                tickAlpha = isFocusedDisplay ? (0.64 * intensity) : 0.32
-                lineWidth = 1.0
+            } else if tick.isMajor {
+                tickLen = 7.5
+                tickAlpha = isHighlightedSide ? (0.64 * intensity) : 0.32
+                lineWidth = 0.95
             } else {
-                tickLen = 4.5
-                tickAlpha = isFocusedDisplay ? (0.45 * intensity) : 0.22
-                lineWidth = 0.75
+                tickLen = 4.0
+                tickAlpha = isHighlightedSide ? (0.38 * intensity) : 0.20
+                lineWidth = 0.70
             }
-            drawInwardTick(at: offset, length: tickLen, lineWidth: lineWidth, alpha: tickAlpha, in: ctx)
+            drawInwardTick(
+                at: offset,
+                length: tickLen,
+                lineWidth: lineWidth,
+                alpha: tickAlpha,
+                tinted: isZero,
+                in: ctx
+            )
+            if showCentimeterLabels && isFiveCM && offset >= lo + 18 && offset <= hi - 18 {
+                let cm = abs(tick.worldMM) / 10
+                drawCentimeterLabel(text: "\(cm)", at: offset, isZero: isZero, intensity: intensity)
+            }
+        }
+
+        if (hi - lo) >= 44 {
+            drawCenterDragGrip(at: (lo + hi) * 0.5, intensity: intensity, isHovered: isHovered || isDragging, in: ctx)
         }
 
         drawEndBracket(at: lo + 1.0, intensity: intensity, in: ctx)
@@ -369,7 +402,14 @@ final class AlignmentEdgeOverlayView: NSView {
         }
     }
 
-    private func drawInwardTick(at offset: CGFloat, length: CGFloat, lineWidth: CGFloat, alpha: CGFloat, in ctx: CGContext) {
+    private func drawInwardTick(
+        at offset: CGFloat,
+        length: CGFloat,
+        lineWidth: CGFloat,
+        alpha: CGFloat,
+        tinted: Bool = false,
+        in ctx: CGContext
+    ) {
         let p0: CGPoint
         let p1: CGPoint
         let snapped = round(offset) + 0.5
@@ -387,11 +427,72 @@ final class AlignmentEdgeOverlayView: NSView {
             p0 = CGPoint(x: snapped, y: bounds.height - 2)
             p1 = CGPoint(x: snapped, y: bounds.height - 2 - length)
         }
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(alpha).cgColor)
+        let color = tinted
+            ? NSColor(calibratedRed: 0.45, green: 0.86, blue: 1.0, alpha: alpha)
+            : NSColor.white.withAlphaComponent(alpha)
+        ctx.setStrokeColor(color.cgColor)
         ctx.setLineWidth(lineWidth)
         ctx.move(to: p0)
         ctx.addLine(to: p1)
         ctx.strokePath()
+    }
+
+    private func drawCentimeterLabel(text: String, at offset: CGFloat, isZero: Bool, intensity: CGFloat) {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: isZero ? .bold : .medium)
+        let color = isZero
+            ? NSColor(calibratedRed: 0.58, green: 0.90, blue: 1.0, alpha: 0.95)
+            : NSColor.white.withAlphaComponent(0.72 * intensity)
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.65)
+        shadow.shadowOffset = .zero
+        shadow.shadowBlurRadius = 2.0
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .shadow: shadow
+        ]
+        let nsStr = text as NSString
+        let size = nsStr.size(withAttributes: attrs)
+
+        let point: NSPoint
+        switch edge {
+        case .left:
+            point = NSPoint(x: 13.5, y: round(offset - size.height * 0.5))
+        case .right:
+            point = NSPoint(x: bounds.width - 13.5 - size.width, y: round(offset - size.height * 0.5))
+        case .top:
+            point = NSPoint(x: round(offset - size.width * 0.5), y: 12.5)
+        case .bottom:
+            point = NSPoint(x: round(offset - size.width * 0.5), y: bounds.height - 12.5 - size.height)
+        }
+        nsStr.draw(at: point, withAttributes: attrs)
+    }
+
+    private func drawCenterDragGrip(at midpoint: CGFloat, intensity: CGFloat, isHovered: Bool, in ctx: CGContext) {
+        let dotRadius: CGFloat = isHovered ? 1.5 : 1.2
+        let spacing: CGFloat = 5.0
+        let alpha: CGFloat = isHovered ? 0.95 : (0.65 * intensity)
+        ctx.setFillColor(NSColor.white.withAlphaComponent(alpha).cgColor)
+        for idx in -1...1 {
+            let pos = midpoint + CGFloat(idx) * spacing
+            let cx: CGFloat
+            let cy: CGFloat
+            switch edge {
+            case .left:
+                cx = 5.0
+                cy = pos
+            case .right:
+                cx = bounds.width - 5.0
+                cy = pos
+            case .top:
+                cx = pos
+                cy = 5.0
+            case .bottom:
+                cx = pos
+                cy = bounds.height - 5.0
+            }
+            ctx.fillEllipse(in: CGRect(x: cx - dotRadius, y: cy - dotRadius, width: dotRadius * 2, height: dotRadius * 2))
+        }
     }
 
     private func drawEndBracket(at offset: CGFloat, intensity: CGFloat, in ctx: CGContext) {

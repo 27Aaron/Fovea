@@ -1,6 +1,12 @@
 import AppKit
 import QuartzCore
 
+enum AlignmentDisplayFocusRole: Equatable {
+    case focused
+    case seamPartner
+    case inactive
+}
+
 @MainActor
 final class AlignmentDisplayStateView: NSView {
     private static let breathingAnimationKey = "temoto.viewfinder.breathing"
@@ -16,7 +22,7 @@ final class AlignmentDisplayStateView: NSView {
     private let statusLabel = NSTextField(labelWithString: "")
 
     private var displayName: String
-    private var isFocusedState = false
+    private var focusRole: AlignmentDisplayFocusRole = .inactive
     private var isDraggingState = false
     private var isBreathing = false
 
@@ -41,9 +47,9 @@ final class AlignmentDisplayStateView: NSView {
         updateStatusPillContent()
     }
 
-    func setDisplayState(isFocused: Bool, isDragging: Bool, animated: Bool = true) {
-        let changed = (isFocused != isFocusedState) || (isDragging != isDraggingState)
-        isFocusedState = isFocused
+    func setDisplayState(role: AlignmentDisplayFocusRole, isDragging: Bool, animated: Bool = true) {
+        let changed = (role != focusRole) || (isDragging != isDraggingState)
+        focusRole = role
         isDraggingState = isDragging
         guard changed || !animated else { return }
         applyVisualState(animated: animated)
@@ -156,9 +162,9 @@ final class AlignmentDisplayStateView: NSView {
         let shouldAnimate = animated && !reduceMotion
         updateStatusPillContent()
 
-        if isFocusedState && !isDraggingState && !reduceMotion {
+        if focusRole == .focused && !isDraggingState && !reduceMotion {
             startBreathingIfNeeded()
-        } else if isFocusedState {
+        } else if focusRole == .focused {
             stopAnimations()
             bracketsLayer.opacity = 1.0
         } else if !shouldAnimate {
@@ -173,12 +179,13 @@ final class AlignmentDisplayStateView: NSView {
         }
         CATransaction.setCompletionBlock { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, !self.isFocusedState else { return }
+                guard let self, self.focusRole != .focused else { return }
                 self.stopAnimations()
             }
         }
 
-        if isFocusedState {
+        switch focusRole {
+        case .focused:
             frozenVeilLayer.opacity = 0.0
             perimeterLayer.lineWidth = 1.5
             perimeterLayer.strokeColor = NSColor.white.withAlphaComponent(isDraggingState ? 0.62 : 0.42).cgColor
@@ -186,7 +193,12 @@ final class AlignmentDisplayStateView: NSView {
             bracketsLayer.strokeColor = isDraggingState
                 ? NSColor(calibratedRed: 0.78, green: 0.92, blue: 1.0, alpha: 0.98).cgColor
                 : NSColor.white.withAlphaComponent(0.90).cgColor
-        } else {
+        case .seamPartner:
+            frozenVeilLayer.opacity = 0.0
+            perimeterLayer.lineWidth = 1.25
+            perimeterLayer.strokeColor = NSColor(calibratedRed: 0.50, green: 0.82, blue: 1.0, alpha: 0.34).cgColor
+            bracketsContainer.opacity = 0.0
+        case .inactive:
             frozenVeilLayer.opacity = 1.0
             perimeterLayer.lineWidth = 1.0
             perimeterLayer.strokeColor = NSColor.white.withAlphaComponent(0.14).cgColor
@@ -198,17 +210,29 @@ final class AlignmentDisplayStateView: NSView {
 
     private func updateStatusPillContent() {
         temotoWithoutImplicitLayerActions {
-            if isFocusedState {
+            switch focusRole {
+            case .focused:
                 activeDot.isHidden = false
+                activeDot.layer?.backgroundColor = NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 1.0).cgColor
+                activeDot.layer?.shadowColor = NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.85).cgColor
                 lockIconView.isHidden = true
                 statusLabel.stringValue = "当前活动 · \(displayName)"
                 statusLabel.textColor = NSColor.white.withAlphaComponent(0.94)
                 statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.11, alpha: 0.78).cgColor
                 statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
-            } else {
+            case .seamPartner:
+                activeDot.isHidden = false
+                activeDot.layer?.backgroundColor = NSColor(calibratedRed: 0.32, green: 0.80, blue: 0.96, alpha: 0.90).cgColor
+                activeDot.layer?.shadowColor = NSColor(calibratedRed: 0.32, green: 0.80, blue: 0.96, alpha: 0.55).cgColor
+                lockIconView.isHidden = true
+                statusLabel.stringValue = "接缝配对 · \(displayName)"
+                statusLabel.textColor = NSColor.white.withAlphaComponent(0.84)
+                statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.11, alpha: 0.72).cgColor
+                statusPill.layer?.borderColor = NSColor(calibratedRed: 0.45, green: 0.82, blue: 1.0, alpha: 0.22).cgColor
+            case .inactive:
                 activeDot.isHidden = true
                 lockIconView.isHidden = false
-                statusLabel.stringValue = "已冻结 · \(displayName)"
+                statusLabel.stringValue = "未激活 · \(displayName)"
                 statusLabel.textColor = NSColor.white.withAlphaComponent(0.62)
                 statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.10, alpha: 0.68).cgColor
                 statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.09).cgColor

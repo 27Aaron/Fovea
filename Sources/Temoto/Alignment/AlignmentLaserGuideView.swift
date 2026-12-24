@@ -10,6 +10,9 @@ struct AlignmentLaserState: Equatable {
     let readoutText: String?
     let snapBadge: String?
     let readoutAnchor: CGPoint?
+    var isPendingCommit: Bool = false
+    var crossingTrailCoord: CGFloat?
+    var crossingTrailAlpha: CGFloat = 0
 }
 
 @MainActor
@@ -71,16 +74,108 @@ final class AlignmentLaserGuideView: NSView {
         ctx.strokePath()
 
         drawBezelReticle(state: state, snapped: snapped, in: ctx)
+
+        if let trailCoord = state.crossingTrailCoord, state.crossingTrailAlpha > 0.01 {
+            drawCrossingTrail(
+                at: trailCoord,
+                alpha: state.crossingTrailAlpha,
+                isHorizontal: state.isHorizontalLine,
+                edge: state.seamEdge,
+                in: ctx
+            )
+        }
         ctx.restoreGState()
 
         if let text = state.readoutText, !text.isEmpty {
+            let effectiveBadge = state.snapBadge ?? (state.isPendingCommit ? "预览" : nil)
             drawReadoutPill(
                 text: text,
-                snapBadge: state.snapBadge,
+                snapBadge: effectiveBadge,
+                badgeIsAmber: state.snapBadge == nil && state.isPendingCommit,
                 anchor: state.readoutAnchor ?? defaultReadoutAnchor(for: state, coord: snapped),
                 in: ctx
             )
         }
+    }
+
+    private func drawCrossingTrail(
+        at coord: CGFloat,
+        alpha: CGFloat,
+        isHorizontal: Bool,
+        edge: AlignmentEdge,
+        in ctx: CGContext
+    ) {
+        let limit = isHorizontal ? bounds.height : bounds.width
+        guard coord >= -2 && coord <= limit + 2 else { return }
+        let snapped = round(coord) + 0.5
+        let beamLength = min(130.0, (isHorizontal ? bounds.width : bounds.height) * 0.25)
+
+        let startPt: CGPoint
+        let endPt: CGPoint
+        switch edge {
+        case .left:
+            startPt = CGPoint(x: 0, y: snapped)
+            endPt = CGPoint(x: beamLength, y: snapped)
+        case .right:
+            startPt = CGPoint(x: bounds.width, y: snapped)
+            endPt = CGPoint(x: bounds.width - beamLength, y: snapped)
+        case .top:
+            startPt = CGPoint(x: snapped, y: 0)
+            endPt = CGPoint(x: snapped, y: beamLength)
+        case .bottom:
+            startPt = CGPoint(x: snapped, y: bounds.height)
+            endPt = CGPoint(x: snapped, y: bounds.height - beamLength)
+        }
+
+        ctx.saveGState()
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let glowColors = [
+            NSColor(calibratedRed: 0.20, green: 0.90, blue: 0.72, alpha: 0.85 * alpha).cgColor,
+            NSColor(calibratedRed: 0.20, green: 0.90, blue: 0.72, alpha: 0.0).cgColor
+        ] as CFArray
+        let coreColors = [
+            NSColor.white.withAlphaComponent(0.95 * alpha).cgColor,
+            NSColor.white.withAlphaComponent(0.0).cgColor
+        ] as CFArray
+        let locs: [CGFloat] = [0.0, 1.0]
+
+        let glowRect: CGRect
+        let coreRect: CGRect
+        if isHorizontal {
+            let minX = min(startPt.x, endPt.x)
+            glowRect = CGRect(x: minX, y: snapped - 2.5, width: beamLength, height: 5.0)
+            coreRect = CGRect(x: minX, y: snapped - 0.75, width: beamLength, height: 1.5)
+        } else {
+            let minY = min(startPt.y, endPt.y)
+            glowRect = CGRect(x: snapped - 2.5, y: minY, width: 5.0, height: beamLength)
+            coreRect = CGRect(x: snapped - 0.75, y: minY, width: 1.5, height: beamLength)
+        }
+
+        if let glowGrad = CGGradient(colorsSpace: colorSpace, colors: glowColors, locations: locs) {
+            ctx.saveGState()
+            ctx.clip(to: glowRect)
+            ctx.drawLinearGradient(glowGrad, start: startPt, end: endPt, options: [])
+            ctx.restoreGState()
+        }
+        if let coreGrad = CGGradient(colorsSpace: colorSpace, colors: coreColors, locations: locs) {
+            ctx.saveGState()
+            ctx.clip(to: coreRect)
+            ctx.drawLinearGradient(coreGrad, start: startPt, end: endPt, options: [])
+            ctx.restoreGState()
+        }
+
+        // Sharp bezel-edge crossing pip so users can compare alignment across both sides at a glance.
+        let pipCenter: CGPoint
+        switch edge {
+        case .left: pipCenter = CGPoint(x: 6, y: snapped)
+        case .right: pipCenter = CGPoint(x: bounds.width - 6, y: snapped)
+        case .top: pipCenter = CGPoint(x: snapped, y: 6)
+        case .bottom: pipCenter = CGPoint(x: snapped, y: bounds.height - 6)
+        }
+        let pipRect = CGRect(x: pipCenter.x - 3.5, y: pipCenter.y - 3.5, width: 7, height: 7)
+        ctx.setFillColor(NSColor(calibratedRed: 0.20, green: 0.90, blue: 0.72, alpha: 0.95 * alpha).cgColor)
+        ctx.fillEllipse(in: pipRect)
+        ctx.restoreGState()
     }
 
     private func drawBezelReticle(state: AlignmentLaserState, snapped: CGFloat, in ctx: CGContext) {
@@ -117,7 +212,13 @@ final class AlignmentLaserGuideView: NSView {
         }
     }
 
-    private func drawReadoutPill(text: String, snapBadge: String?, anchor: CGPoint, in ctx: CGContext) {
+    private func drawReadoutPill(
+        text: String,
+        snapBadge: String?,
+        badgeIsAmber: Bool = false,
+        anchor: CGPoint,
+        in ctx: CGContext
+    ) {
         let mainFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         let mainAttrs: [NSAttributedString.Key: Any] = [
             .font: mainFont,
@@ -127,9 +228,12 @@ final class AlignmentLaserGuideView: NSView {
         let mainSize = mainStr.size(withAttributes: mainAttrs)
 
         let badgeFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
+        let badgeColor = badgeIsAmber
+            ? NSColor(calibratedRed: 1.0, green: 0.78, blue: 0.34, alpha: 1.0)
+            : NSColor(calibratedRed: 0.45, green: 0.82, blue: 1.0, alpha: 1.0)
         let badgeAttrs: [NSAttributedString.Key: Any] = [
             .font: badgeFont,
-            .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.82, blue: 1.0, alpha: 1.0)
+            .foregroundColor: badgeColor
         ]
         let badgeSize = (snapBadge as NSString?)?.size(withAttributes: badgeAttrs) ?? .zero
 
@@ -183,7 +287,10 @@ final class AlignmentLaserGuideView: NSView {
             )
             let bPath = CGPath(roundedRect: bRect, cornerWidth: 5, cornerHeight: 5, transform: nil)
             ctx.addPath(bPath)
-            ctx.setFillColor(NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 0.26).cgColor)
+            let badgeFill = badgeIsAmber
+                ? NSColor(calibratedRed: 1.0, green: 0.65, blue: 0.12, alpha: 0.24)
+                : NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 0.26)
+            ctx.setFillColor(badgeFill.cgColor)
             ctx.fillPath()
 
             (snapBadge as NSString).draw(

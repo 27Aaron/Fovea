@@ -101,13 +101,161 @@ if [[ "${UNIVERSAL}" -eq 1 ]]; then
 fi
 
 cp "${INFO_PLIST}" "${APP_BUNDLE}/Contents/Info.plist"
+GIT_SHA="$(git -C "${ROOT_DIR}" rev-parse --short=7 HEAD 2>/dev/null || echo dev)"
+/usr/libexec/PlistBuddy -c "Delete :TemotoGitCommit" "${APP_BUNDLE}/Contents/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :TemotoGitCommit string ${GIT_SHA}" "${APP_BUNDLE}/Contents/Info.plist"
+
 cp "${ICON_FILE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 
-echo "==> Ad-hoc signing ${APP_BUNDLE}..."
-codesign --force --deep --sign - "${APP_BUNDLE}"
+KEYCHAIN_ARGS=()
+if [[ -n "${CODESIGN_KEYCHAIN:-}" ]]; then
+    KEYCHAIN_ARGS=(--keychain "${CODESIGN_KEYCHAIN}")
+fi
+
+pick_valid_identity() {
+    local pattern="$1"
+    local identities_output=""
+    if [[ -n "${CODESIGN_KEYCHAIN:-}" ]]; then
+        identities_output="$(security find-identity -v -p codesigning "${CODESIGN_KEYCHAIN}" 2>/dev/null || true)"
+    else
+        identities_output="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    fi
+    printf '%s\n' "${identities_output}" | python3 -c '
+import re, sys
+pat = re.compile(sys.argv[1])
+for line in sys.stdin:
+    if "CSSMERR_" in line:
+        continue
+    m = re.match(r"^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+\"([^\"]+)\"", line)
+    if m and pat.search(m.group(2)):
+        print(f"{m.group(1).upper()}|{m.group(2)}")
+        sys.exit(0)
+' "${pattern}"
+}
+
+extract_cert_ou() {
+    local identity="$1"
+    local cert_query_args=()
+    if [[ -n "${CODESIGN_KEYCHAIN:-}" ]]; then
+        cert_query_args=("${CODESIGN_KEYCHAIN}")
+    fi
+    python3 - "${identity}" "${cert_query_args[@]+"${cert_query_args[@]}"}" <<'PY'
+import re, subprocess, sys
+identity = sys.argv[1].strip()
+keychains = sys.argv[2:]
+is_sha1 = bool(re.fullmatch(r"[0-9A-Fa-f]{40}", identity))
+
+cmd = ["security", "find-certificate", "-a", "-Z", "-p"]
+if not is_sha1:
+    cmd += ["-c", identity]
+cmd += keychains
+out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+
+blocks = re.split(r"(?=SHA-256 hash:)", out)
+target_pem = None
+for blk in blocks:
+    pem_m = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", blk, re.S)
+    if not pem_m:
+        continue
+    if is_sha1:
+        sha1_m = re.search(r"SHA-1 hash:\s*([0-9A-Fa-f]{40})", blk)
+        if sha1_m and sha1_m.group(1).upper() == identity.upper():
+            target_pem = pem_m.group(0)
+            break
+    else:
+        target_pem = pem_m.group(0)
+        break
+
+if not target_pem:
+    sys.exit(0)
+
+subj = subprocess.check_output(
+    ["openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"],
+    input=target_pem.encode(),
+    stderr=subprocess.DEVNULL,
+).decode("utf-8", "ignore")
+m = re.search(r"(?:^|,)OU=([^,\n]+)", subj)
+if m:
+    print(m.group(1).strip())
+PY
+}
+
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+SIGN_LABEL=""
+
+if [[ -n "${SIGN_IDENTITY}" ]]; then
+    if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+        SIGN_LABEL="ad-hoc (-)"
+    elif [[ ! "${SIGN_IDENTITY}" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+        ESCAPED_NAME="$(printf '%s' "${SIGN_IDENTITY}" | sed 's/[][\.^$*+?(){}|/\\]/\\&/g')"
+        RESOLVED="$(pick_valid_identity "^${ESCAPED_NAME}$")"
+        if [[ -n "${RESOLVED}" ]]; then
+            SIGN_IDENTITY="${RESOLVED%%|*}"
+            SIGN_LABEL="${RESOLVED#*|}"
+        else
+            SIGN_LABEL="${SIGN_IDENTITY}"
+        fi
+    else
+        SIGN_LABEL="${SIGN_IDENTITY}"
+        LABEL_LOOKUP="$(
+            if [[ -n "${CODESIGN_KEYCHAIN:-}" ]]; then
+                security find-identity -v -p codesigning "${CODESIGN_KEYCHAIN}" 2>/dev/null || true
+            else
+                security find-identity -v -p codesigning 2>/dev/null || true
+            fi | awk -v sha="$(printf '%s' "${SIGN_IDENTITY}" | tr '[:lower:]' '[:upper:]')" \
+                'toupper($2)==sha { sub(/^[^"]*"/,""); sub(/"[^"]*$/,""); print; exit }'
+        )"
+        if [[ -n "${LABEL_LOOKUP}" ]]; then
+            SIGN_LABEL="${LABEL_LOOKUP}"
+        fi
+    fi
+else
+    for pattern in \
+        '^Developer ID Application:' \
+        '^Temoto Dev$' \
+        '^Apple Development:'; do
+        PICKED="$(pick_valid_identity "${pattern}")"
+        if [[ -n "${PICKED}" ]]; then
+            SIGN_IDENTITY="${PICKED%%|*}"
+            SIGN_LABEL="${PICKED#*|}"
+            break
+        fi
+    done
+    if [[ -z "${SIGN_IDENTITY}" ]]; then
+        SIGN_IDENTITY="-"
+        SIGN_LABEL="ad-hoc (-)"
+    fi
+fi
+
+# Anchor Apple Development designated requirements to subject.OU so TCC survives rebuilds.
+APP_SIGN_ARGS=(--force --deep "${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"}" --sign "${SIGN_IDENTITY}")
+if [[ "${SIGN_IDENTITY}" != "-" && "${SIGN_LABEL}" == Apple\ Development:* ]]; then
+    CERT_OU="$(extract_cert_ou "${SIGN_IDENTITY}")"
+    if [[ -n "${CERT_OU}" ]]; then
+        APP_SIGN_ARGS+=(
+            -r="designated => identifier \"com.temoto.app\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */ and certificate leaf[subject.OU] = \"${CERT_OU}\""
+        )
+    fi
+elif [[ "${SIGN_IDENTITY}" != "-" && "${SIGN_LABEL}" == Developer\ ID\ Application:* ]]; then
+    APP_SIGN_ARGS+=(--options runtime --timestamp)
+fi
+
+echo "==> Signing ${APP_BUNDLE} (${SIGN_LABEL})..."
+codesign "${APP_SIGN_ARGS[@]}" "${APP_BUNDLE}"
 codesign --verify --deep --strict "${APP_BUNDLE}"
 
-echo "==> Done: ${APP_BUNDLE}"
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+    echo "note: ad-hoc signing used; macOS Accessibility permission resets across rebuilds."
+    echo "      Run ./scripts/setup-signing.sh local-cert to create a stable local certificate."
+else
+    DR_LINE="$(codesign -dr - "${APP_BUNDLE}" 2>&1 | grep -E '^(# )?designated =>' | head -n 1 || true)"
+    echo "==> Code signature: ${SIGN_LABEL} (${SIGN_IDENTITY})"
+    if [[ -n "${DR_LINE}" ]]; then
+        echo "    ${DR_LINE#\# }"
+    fi
+fi
+
+echo "==> Done: ${APP_BUNDLE} (git ${GIT_SHA})"
 file "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 lipo -info "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"

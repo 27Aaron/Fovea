@@ -325,7 +325,7 @@ final class ScreenAlignmentController {
             if let stateEntry = stateOverlays[committed.displayID] {
                 stateEntry.panel.setFrame(screenRect, display: true)
                 stateEntry.view.frame = NSRect(origin: .zero, size: screenRect.size)
-                stateEntry.view.updateDisplayName(displayState.name)
+                stateEntry.view.updateDisplayName(displayState.displayTitleWithTag)
             }
 
             if let laserEntry = laserOverlays[committed.displayID] {
@@ -381,7 +381,7 @@ final class ScreenAlignmentController {
             let statePanel = AlignmentOverlayPanel(contentRect: screenRect, interactive: false, levelOffset: 0)
             let stateView = AlignmentDisplayStateView(
                 frame: NSRect(origin: .zero, size: screenRect.size),
-                displayName: displayState.name
+                displayName: displayState.displayTitleWithTag
             )
             stateView.setDisplayState(
                 role: focusRole(for: committed.displayID),

@@ -97,41 +97,41 @@ final class AlignmentDisplayStateView: NSView {
 
     private func configureStatusPill() {
         statusPill.wantsLayer = true
-        statusPill.layer?.cornerRadius = 13
+        statusPill.layer?.cornerRadius = 20
         statusPill.layer?.cornerCurve = .continuous
         statusPill.layer?.borderWidth = 1.0
-        statusPill.layer?.shadowColor = NSColor.black.withAlphaComponent(0.28).cgColor
-        statusPill.layer?.shadowOffset = CGSize(width: 0, height: -2)
-        statusPill.layer?.shadowRadius = 8
+        statusPill.layer?.shadowColor = NSColor.black.withAlphaComponent(0.32).cgColor
+        statusPill.layer?.shadowOffset = CGSize(width: 0, height: -3)
+        statusPill.layer?.shadowRadius = 12
         statusPill.layer?.shadowOpacity = 1.0
         statusPill.translatesAutoresizingMaskIntoConstraints = false
 
         activeDot.wantsLayer = true
-        activeDot.layer?.cornerRadius = 3
+        activeDot.layer?.cornerRadius = 5
         activeDot.layer?.backgroundColor = NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 1.0).cgColor
         activeDot.layer?.shadowColor = NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.85).cgColor
         activeDot.layer?.shadowOffset = .zero
-        activeDot.layer?.shadowRadius = 3.5
+        activeDot.layer?.shadowRadius = 5.0
         activeDot.layer?.shadowOpacity = 1.0
         activeDot.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            activeDot.widthAnchor.constraint(equalToConstant: 6),
-            activeDot.heightAnchor.constraint(equalToConstant: 6)
+            activeDot.widthAnchor.constraint(equalToConstant: 10),
+            activeDot.heightAnchor.constraint(equalToConstant: 10)
         ])
 
-        let lockCfg = NSImage.SymbolConfiguration(pointSize: 9.5, weight: .semibold)
+        let lockCfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         let lockImg = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
             .withSymbolConfiguration(lockCfg)
         lockImg?.isTemplate = true
         lockIconView.image = lockImg
-        lockIconView.contentTintColor = NSColor.white.withAlphaComponent(0.55)
+        lockIconView.contentTintColor = NSColor.white.withAlphaComponent(0.60)
         lockIconView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            lockIconView.widthAnchor.constraint(equalToConstant: 11),
-            lockIconView.heightAnchor.constraint(equalToConstant: 11)
+            lockIconView.widthAnchor.constraint(equalToConstant: 15),
+            lockIconView.heightAnchor.constraint(equalToConstant: 15)
         ])
 
-        statusLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        statusLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.maximumNumberOfLines = 1
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -139,7 +139,8 @@ final class AlignmentDisplayStateView: NSView {
         let row = NSStackView(views: [activeDot, lockIconView, statusLabel])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = 6
+        row.spacing = 9
+        row.detachesHiddenViews = true
         row.translatesAutoresizingMaskIntoConstraints = false
 
         statusPill.addSubview(row)
@@ -147,12 +148,12 @@ final class AlignmentDisplayStateView: NSView {
 
         NSLayoutConstraint.activate([
             statusPill.centerXAnchor.constraint(equalTo: centerXAnchor),
-            statusPill.topAnchor.constraint(equalTo: topAnchor, constant: 38),
-            statusPill.heightAnchor.constraint(equalToConstant: 26),
-            statusPill.widthAnchor.constraint(lessThanOrEqualToConstant: 320),
+            statusPill.topAnchor.constraint(equalTo: topAnchor, constant: 44),
+            statusPill.heightAnchor.constraint(equalToConstant: 40),
+            statusPill.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
 
-            row.leadingAnchor.constraint(equalTo: statusPill.leadingAnchor, constant: 11),
-            row.trailingAnchor.constraint(equalTo: statusPill.trailingAnchor, constant: -11),
+            row.leadingAnchor.constraint(equalTo: statusPill.leadingAnchor, constant: 18),
+            row.trailingAnchor.constraint(equalTo: statusPill.trailingAnchor, constant: -18),
             row.centerYAnchor.constraint(equalTo: statusPill.centerYAnchor)
         ])
     }

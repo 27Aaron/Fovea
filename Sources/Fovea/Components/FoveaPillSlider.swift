@@ -218,7 +218,7 @@ final class FoveaPillSlider: NSControl {
             needsDisplay = true
 
             var releasedInside = true
-            while true {
+            while window.isVisible {
                 guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) else {
                     break
                 }
@@ -247,7 +247,7 @@ final class FoveaPillSlider: NSControl {
         onDragStateChanged?(true)
         updateValue(forWindowPoint: event.locationInWindow, continuous: true)
 
-        while true {
+        while window.isVisible {
             guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) else {
                 break
             }
@@ -265,6 +265,31 @@ final class FoveaPillSlider: NSControl {
         needsDisplay = true
     }
 
+    override var focusRingMaskBounds: NSRect {
+        bounds
+    }
+
+    override func drawFocusRingMask() {
+        let radius = bounds.height * 0.5
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        guard isEnabled else { return false }
+        let step = max(1.0, (maximumValue - minimumValue) / 20.0)
+        lastDragEndTime = Date()
+        setUserValue(currentValue + step, continuous: false)
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        guard isEnabled else { return false }
+        let step = max(1.0, (maximumValue - minimumValue) / 20.0)
+        lastDragEndTime = Date()
+        setUserValue(currentValue - step, continuous: false)
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
         guard isEnabled else {
             super.keyDown(with: event)
@@ -273,9 +298,17 @@ final class FoveaPillSlider: NSControl {
         let step = max(1.0, (maximumValue - minimumValue) / 20.0)
         switch event.keyCode {
         case 123: // Left arrow
+            lastDragEndTime = Date()
             setUserValue(currentValue - step, continuous: false)
         case 124: // Right arrow
+            lastDragEndTime = Date()
             setUserValue(currentValue + step, continuous: false)
+        case 46 where event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty: // M for mute toggle
+            if let iconClick = onLeadingIconClick {
+                iconClick()
+            } else {
+                super.keyDown(with: event)
+            }
         default:
             super.keyDown(with: event)
         }

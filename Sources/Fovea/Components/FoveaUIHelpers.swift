@@ -38,6 +38,11 @@ func foveaCenteredSymbolImage(
         boxSizeTenths: Int((targetBox * 10).rounded())
     )
     if let cached = foveaCenteredSymbolCache[key] {
+        if let accessibilityDescription {
+            let copy = (cached.copy() as? NSImage) ?? cached
+            copy.accessibilityDescription = accessibilityDescription
+            return copy
+        }
         return cached
     }
 
@@ -126,8 +131,12 @@ func foveaCenteredSymbolImage(
         return true
     }
     centered.isTemplate = true
-    centered.accessibilityDescription = accessibilityDescription
     foveaCenteredSymbolCache[key] = centered
+    if let accessibilityDescription {
+        let copy = (centered.copy() as? NSImage) ?? centered
+        copy.accessibilityDescription = accessibilityDescription
+        return copy
+    }
     return centered
 }
 
@@ -937,6 +946,44 @@ final class FoveaIconButton: NSControl {
         updateAppearance()
     }
 
+    override var acceptsFirstResponder: Bool {
+        isEnabled
+    }
+
+    override var focusRingMaskBounds: NSRect {
+        bounds
+    }
+
+    override func drawFocusRingMask() {
+        let radius = layer?.cornerRadius ?? (bounds.height * 0.5)
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            triggerClick()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        triggerClick()
+        return true
+    }
+
+    private func triggerClick() {
+        onClick?()
+        if let action {
+            sendAction(action, to: target)
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         isPressed = true
@@ -944,15 +991,13 @@ final class FoveaIconButton: NSControl {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard isEnabled else { return }
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let wasPressed = isPressed
         isPressed = false
         updateAppearance()
+        guard isEnabled, wasPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         if inside {
-            onClick?()
-            if let action {
-                sendAction(action, to: target)
-            }
+            triggerClick()
         }
     }
 
@@ -1207,6 +1252,44 @@ final class FoveaActionPillButton: NSControl {
         updateAppearance()
     }
 
+    override var acceptsFirstResponder: Bool {
+        isEnabled && !isBusy
+    }
+
+    override var focusRingMaskBounds: NSRect {
+        bounds
+    }
+
+    override func drawFocusRingMask() {
+        let radius = layer?.cornerRadius ?? (bounds.height * 0.5)
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled, !isBusy else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            triggerClick()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !isBusy else { return false }
+        triggerClick()
+        return true
+    }
+
+    private func triggerClick() {
+        onClick?()
+        if let action {
+            sendAction(action, to: target)
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard isEnabled, !isBusy else { return }
         isPressed = true
@@ -1214,15 +1297,13 @@ final class FoveaActionPillButton: NSControl {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard isEnabled, !isBusy else { return }
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let wasPressed = isPressed
         isPressed = false
         updateAppearance()
+        guard isEnabled, !isBusy, wasPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         if inside {
-            onClick?()
-            if let action {
-                sendAction(action, to: target)
-            }
+            triggerClick()
         }
     }
 
@@ -1595,6 +1676,21 @@ final class FoveaPopUpButton: NSControl {
         presentMenu()
     }
 
+    override var focusRingMaskBounds: NSRect {
+        bounds
+    }
+
+    override func drawFocusRingMask() {
+        let radius = layer?.cornerRadius ?? 6
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !popUpMenu.items.isEmpty else { return false }
+        presentMenu()
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
         guard isEnabled, !popUpMenu.items.isEmpty else {
             super.keyDown(with: event)
@@ -1620,6 +1716,7 @@ final class FoveaPopUpButton: NSControl {
         defer {
             PanelDismissSuppressor.shared.endSuppressionImmediately(token)
             isPressed = false
+            reconcileHoverWithPointer()
             updateAppearance()
         }
         popUpMenu.minimumWidth = max(bounds.width, 110)

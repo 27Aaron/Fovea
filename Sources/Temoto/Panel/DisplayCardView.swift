@@ -295,6 +295,8 @@ final class DisplayCardView: NSView {
     func resetInteractionStates() {
         powerButton.resetInteractionState()
         cardSettingsButton.resetInteractionState()
+        brightnessSlider.resetInteractionState()
+        volumeSlider.resetInteractionState()
         inputPopUp.resetInteractionState()
         resolutionPopUp.resetInteractionState()
         refreshPopUp.resetInteractionState()
@@ -306,6 +308,8 @@ final class DisplayCardView: NSView {
     func reconcileHoverStates() {
         powerButton.reconcileHoverWithPointer()
         cardSettingsButton.reconcileHoverWithPointer()
+        brightnessSlider.reconcileHoverWithPointer()
+        volumeSlider.reconcileHoverWithPointer()
         inputPopUp.reconcileHoverWithPointer()
         resolutionPopUp.reconcileHoverWithPointer()
         refreshPopUp.reconcileHoverWithPointer()

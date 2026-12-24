@@ -341,6 +341,7 @@ final class MenuPanelViewController: NSViewController {
         visualEffectView.blendingMode = .behindWindow
         visualEffectView.state = .active
         visualEffectView.wantsLayer = true
+        visualEffectView.clipsToBounds = true
         visualEffectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         visualEffectView.layer?.cornerCurve = .continuous
         visualEffectView.layer?.borderWidth = 0.5
@@ -874,8 +875,10 @@ final class MenuPanelViewController: NSViewController {
     private func updateGlassBorder() {
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.view.temotoIsDarkAppearance
-            self.visualEffectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+            temotoWithoutImplicitLayerActions {
+                self.visualEffectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+            }
         }
     }
 

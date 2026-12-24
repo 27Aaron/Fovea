@@ -177,6 +177,7 @@ private final class DisplayIdentifierCardView: NSView {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
+        effectView.clipsToBounds = true
         effectView.layer?.cornerRadius = 20
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.borderWidth = 1.0
@@ -283,10 +284,12 @@ private final class DisplayIdentifierCardView: NSView {
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
-            self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                .withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
-            self.badgeTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                .withAlphaComponent(isDark ? 0.12 : 0.07).cgColor
+            temotoWithoutImplicitLayerActions {
+                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
+                self.badgeTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.12 : 0.07).cgColor
+            }
         }
     }
 }

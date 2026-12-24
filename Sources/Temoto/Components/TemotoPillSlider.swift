@@ -115,6 +115,46 @@ final class TemotoPillSlider: NSControl {
         value = newValue
     }
 
+    func resetInteractionState() {
+        if isHovered || isLeadingIconHovered || isLeadingIconPressed {
+            isHovered = false
+            isLeadingIconHovered = false
+            isLeadingIconPressed = false
+            needsDisplay = true
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = isEnabled && temotoIsPointerInsideVisibleRect
+        let shouldIconHover: Bool
+        if shouldHover, onLeadingIconClick != nil, let window {
+            let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let local = convert(windowPoint, from: nil)
+            shouldIconHover = bounds.contains(local) && local.x <= Self.leadingIconHitWidth
+        } else {
+            shouldIconHover = false
+        }
+
+        if isHovered != shouldHover || isLeadingIconHovered != shouldIconHover || (!shouldIconHover && isLeadingIconPressed) {
+            isHovered = shouldHover
+            isLeadingIconHovered = shouldIconHover
+            if !shouldIconHover {
+                isLeadingIconPressed = false
+            }
+            needsDisplay = true
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         guard onLeadingIconClick != nil else { return }
@@ -135,15 +175,20 @@ final class TemotoPillSlider: NSControl {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+        if (isHovered || isLeadingIconHovered) && !temotoIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard isEnabled, temotoContainsEventLocation(event) else { return }
         isHovered = true
         updateLeadingIconHover(for: event)
         needsDisplay = true
     }
 
     override func mouseMoved(with event: NSEvent) {
+        guard isEnabled else { return }
         let prev = isLeadingIconHovered
         updateLeadingIconHover(for: event)
         if prev != isLeadingIconHovered {
@@ -152,9 +197,7 @@ final class TemotoPillSlider: NSControl {
     }
 
     override func mouseExited(with event: NSEvent) {
-        isHovered = false
-        isLeadingIconHovered = false
-        needsDisplay = true
+        resetInteractionState()
     }
 
     private func updateLeadingIconHover(for event: NSEvent) {

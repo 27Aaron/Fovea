@@ -197,20 +197,22 @@ final class AlignmentDisplayStateView: NSView {
     }
 
     private func updateStatusPillContent() {
-        if isFocusedState {
-            activeDot.isHidden = false
-            lockIconView.isHidden = true
-            statusLabel.stringValue = "当前活动 · \(displayName)"
-            statusLabel.textColor = NSColor.white.withAlphaComponent(0.94)
-            statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.11, alpha: 0.78).cgColor
-            statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
-        } else {
-            activeDot.isHidden = true
-            lockIconView.isHidden = false
-            statusLabel.stringValue = "已冻结 · \(displayName)"
-            statusLabel.textColor = NSColor.white.withAlphaComponent(0.62)
-            statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.10, alpha: 0.68).cgColor
-            statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.09).cgColor
+        temotoWithoutImplicitLayerActions {
+            if isFocusedState {
+                activeDot.isHidden = false
+                lockIconView.isHidden = true
+                statusLabel.stringValue = "当前活动 · \(displayName)"
+                statusLabel.textColor = NSColor.white.withAlphaComponent(0.94)
+                statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.11, alpha: 0.78).cgColor
+                statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+            } else {
+                activeDot.isHidden = true
+                lockIconView.isHidden = false
+                statusLabel.stringValue = "已冻结 · \(displayName)"
+                statusLabel.textColor = NSColor.white.withAlphaComponent(0.62)
+                statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.10, alpha: 0.68).cgColor
+                statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.09).cgColor
+            }
         }
     }
 

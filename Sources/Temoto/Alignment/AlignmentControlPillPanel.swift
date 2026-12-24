@@ -155,9 +155,11 @@ final class AlignmentControlPillPanel: NSPanel {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
+        effectView.clipsToBounds = true
         effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.borderWidth = 1.0
+        effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(effectView)
 
@@ -269,8 +271,10 @@ final class AlignmentControlPillPanel: NSPanel {
         guard let root = contentView else { return }
         root.effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = root.temotoIsDarkAppearance
-            self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                .withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
+            temotoWithoutImplicitLayerActions {
+                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
+            }
         }
     }
 

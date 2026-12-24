@@ -12,6 +12,7 @@ final class MenuPanel: NSPanel {
     private var suppressDismissFromNotification = false
     private var suppressNotificationToken: NSObjectProtocol?
     private weak var anchorStatusButton: NSStatusBarButton?
+    private var visibilityGeneration: UInt64 = 0
 
     var onDismiss: (() -> Void)?
 
@@ -62,6 +63,7 @@ final class MenuPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     func tearDown() {
+        visibilityGeneration &+= 1
         removeEventMonitors()
         if let token = suppressNotificationToken {
             NotificationCenter.default.removeObserver(token)
@@ -71,6 +73,7 @@ final class MenuPanel: NSPanel {
     }
 
     func showAnchored(to button: NSStatusBarButton, contentHeight: CGFloat) {
+        visibilityGeneration &+= 1
         anchorStatusButton = button
         let targetFrame = anchoredFrame(for: button, height: contentHeight)
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -143,10 +146,13 @@ final class MenuPanel: NSPanel {
 
     func dismiss(animated: Bool = true) {
         guard isVisible else { return }
+        visibilityGeneration &+= 1
+        let expectedGeneration = visibilityGeneration
         removeEventMonitors()
 
         if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             orderOut(nil)
+            alphaValue = 1.0
             onDismiss?()
             return
         }
@@ -156,8 +162,8 @@ final class MenuPanel: NSPanel {
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.visibilityGeneration == expectedGeneration else { return }
                 self.orderOut(nil)
                 self.alphaValue = 1.0
                 self.onDismiss?()

@@ -10,6 +10,7 @@ final class OSDHUDController {
     private var notificationToken: NSObjectProtocol?
     private let settings: AppSettings
     private let notificationCenter: NotificationCenter
+    private var visibilityGeneration: UInt64 = 0
 
     init(settings: AppSettings? = nil, notificationCenter: NotificationCenter = .default) {
         self.settings = settings ?? .shared
@@ -46,6 +47,7 @@ final class OSDHUDController {
     }
 
     func tearDown() {
+        visibilityGeneration &+= 1
         dismissTimer?.invalidate()
         dismissTimer = nil
         if let token = notificationToken {
@@ -70,6 +72,8 @@ final class OSDHUDController {
     }
 
     func show(event: OSDEvent) {
+        visibilityGeneration &+= 1
+        let expectedGeneration = visibilityGeneration
         let desiredWidth = hudView.update(with: event)
         if abs(panel.frame.width - desiredWidth) > 1 {
             let newSize = NSSize(width: desiredWidth, height: panel.frame.height)
@@ -100,12 +104,13 @@ final class OSDHUDController {
 
         dismissTimer = Timer.scheduledTimer(withTimeInterval: 1.35, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.fadeOut()
+                self?.fadeOut(expectedGeneration: expectedGeneration)
             }
         }
     }
 
-    private func fadeOut() {
+    private func fadeOut(expectedGeneration: UInt64) {
+        guard visibilityGeneration == expectedGeneration else { return }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.orderOut(nil)
             return
@@ -115,8 +120,8 @@ final class OSDHUDController {
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, self.panel.alphaValue <= 0.01 else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.visibilityGeneration == expectedGeneration else { return }
                 self.panel.orderOut(nil)
             }
         })
@@ -163,9 +168,11 @@ private final class OSDHUDContentView: NSView {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
+        effectView.clipsToBounds = true
         effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.borderWidth = 1
+        effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
 
@@ -228,8 +235,10 @@ private final class OSDHUDContentView: NSView {
     private func updateBorderColor() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
-            self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+            temotoWithoutImplicitLayerActions {
+                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+            }
         }
     }
 

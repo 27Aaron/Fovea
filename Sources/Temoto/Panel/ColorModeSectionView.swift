@@ -894,8 +894,10 @@ private final class ColorModeBodyContainerView: NSView {
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
-            self.layer?.backgroundColor = NSColor.black
-                .withAlphaComponent(isDark ? 0.14 : 0.025).cgColor
+            temotoWithoutImplicitLayerActions {
+                self.layer?.backgroundColor = NSColor.black
+                    .withAlphaComponent(isDark ? 0.14 : 0.025).cgColor
+            }
         }
     }
 }

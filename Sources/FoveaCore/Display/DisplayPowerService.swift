@@ -106,14 +106,19 @@ public enum DisplayPowerPolicy {
         isDfrFlag: Bool,
         hasIODisplayLocation: Bool,
         vendorID: UInt32,
-        productID: UInt32
+        productID: UInt32,
+        isKnownVirtualDisplay: Bool = false
     ) -> (isVirtual: Bool, isAirPlay: Bool) {
         if isBuiltin {
             return (isVirtual: false, isAirPlay: false)
         }
+        if isKnownVirtualDisplay || vendorID == VirtualDisplayService.foveaVirtualVendorID {
+            return (isVirtual: true, isAirPlay: false)
+        }
         let hasRealThirdPartyEDID = vendorID != 0
             && vendorID != unknownVendorFourCC
             && vendorID != appleVendorID
+            && vendorID != VirtualDisplayService.foveaVirtualVendorID
             && productID != virtualModelFourCC
         let isVirtual = isDfrFlag
             || vendorID == unknownVendorFourCC
@@ -488,13 +493,13 @@ public final class DisplayPowerService {
             let infoDict = (signedBuiltin < 0 && signedActive < 0) ? nil : CGHelpers.displayInfoDictionary(for: id)
             let flags = DisplayPowerPolicy.classifyDisplayFlags(
                 isBuiltin: isBuiltin,
-                isVirtualDeviceFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsVirtualDevice")
-                    || VirtualDisplayService.isFoveaVirtualDisplay(id),
+                isVirtualDeviceFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsVirtualDevice"),
                 isAirPlayFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsAirPlay"),
                 isDfrFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsDFR"),
                 hasIODisplayLocation: Self.hasIODisplayLocation(in: infoDict),
                 vendorID: vendorID,
-                productID: productID
+                productID: productID,
+                isKnownVirtualDisplay: VirtualDisplayService.isFoveaVirtualDisplay(id)
             )
 
             let name: String
@@ -977,13 +982,13 @@ public final class DisplayPowerService {
             let infoDict = CGHelpers.displayInfoDictionary(for: id)
             let flags = DisplayPowerPolicy.classifyDisplayFlags(
                 isBuiltin: false,
-                isVirtualDeviceFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsVirtualDevice")
-                    || VirtualDisplayService.isFoveaVirtualDisplay(id),
+                isVirtualDeviceFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsVirtualDevice"),
                 isAirPlayFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsAirPlay"),
                 isDfrFlag: Self.boolFlag(in: infoDict, key: "kCGDisplayIsDFR"),
                 hasIODisplayLocation: Self.hasIODisplayLocation(in: infoDict),
                 vendorID: sanitized.vendorID,
-                productID: sanitized.productID
+                productID: sanitized.productID,
+                isKnownVirtualDisplay: VirtualDisplayService.isFoveaVirtualDisplay(id)
             )
             if !flags.isVirtual && !flags.isAirPlay && firstPhysicalExternal == nil {
                 firstPhysicalExternal = id

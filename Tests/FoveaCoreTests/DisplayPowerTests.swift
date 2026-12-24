@@ -62,6 +62,30 @@ final class DisplayPowerTests: XCTestCase {
             productID: 0x1234
         )
         XCTAssertTrue(dfr.isVirtual)
+
+        let foveaVirtual = DisplayPowerPolicy.classifyDisplayFlags(
+            isBuiltin: false,
+            isVirtualDeviceFlag: true,
+            isAirPlayFlag: false,
+            isDfrFlag: false,
+            hasIODisplayLocation: false,
+            vendorID: VirtualDisplayService.foveaVirtualVendorID,
+            productID: 0x0001
+        )
+        XCTAssertTrue(foveaVirtual.isVirtual)
+        XCTAssertFalse(foveaVirtual.isAirPlay)
+
+        let knownVirtual = DisplayPowerPolicy.classifyDisplayFlags(
+            isBuiltin: false,
+            isVirtualDeviceFlag: false,
+            isAirPlayFlag: false,
+            isDfrFlag: false,
+            hasIODisplayLocation: true,
+            vendorID: 0x10AC,
+            productID: 0xA1B2,
+            isKnownVirtualDisplay: true
+        )
+        XCTAssertTrue(knownVirtual.isVirtual)
     }
 
     func testAntiBlackoutGuardPreventsDisablingLastActivePhysicalDisplay() {

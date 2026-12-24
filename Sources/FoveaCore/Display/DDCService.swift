@@ -964,15 +964,26 @@ public final class DDCService: @unchecked Sendable {
 
         let servicePort = FoveaCGDisplayIOServicePort(displayID)
         if servicePort != MACH_PORT_NULL && servicePort != 0 {
-            var parent: io_service_t = 0
-            if IORegistryEntryGetParentEntry(servicePort, kIOServicePlane, &parent) == KERN_SUCCESS,
-               parent != 0 {
-                return parent
+            if IOObjectConformsTo(servicePort, "IOFramebuffer") != 0 {
+                IOObjectRetain(servicePort)
+                return servicePort
+            }
+            if IOObjectConformsTo(servicePort, "IODisplayConnect") != 0 {
+                var parent: io_service_t = 0
+                if IORegistryEntryGetParentEntry(servicePort, kIOServicePlane, &parent) == KERN_SUCCESS,
+                   parent != 0 {
+                    if IOObjectConformsTo(parent, "IOFramebuffer") != 0 {
+                        return parent
+                    }
+                    IOObjectRelease(parent)
+                }
             }
         }
 
         let targetVendor = CGHelpers.vendorID(for: displayID)
         let targetProduct = CGHelpers.productID(for: displayID)
+        let targetSerial = CGHelpers.serialNumber(for: displayID)
+        let targetLocation = CGHelpers.ioDisplayLocation(for: displayID)
 
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(
@@ -983,6 +994,14 @@ public final class DDCService: @unchecked Sendable {
             return nil
         }
         defer { IOObjectRelease(iterator) }
+
+        var serialMatch: io_service_t?
+        var vendorProductMatch: io_service_t?
+
+        func releaseUnusedMatches() {
+            if let m = serialMatch { IOObjectRelease(m); serialMatch = nil }
+            if let m = vendorProductMatch { IOObjectRelease(m); vendorProductMatch = nil }
+        }
 
         while case let service = IOIteratorNext(iterator), service != IO_OBJECT_NULL {
             defer { IOObjectRelease(service) }
@@ -1014,12 +1033,46 @@ public final class DDCService: @unchecked Sendable {
             guard svcVendor == targetVendor && svcProduct == targetProduct else { continue }
 
             var parent: io_service_t = 0
-            if IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS,
-               parent != 0 {
+            guard IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS,
+                  parent != 0 else {
+                continue
+            }
+            guard IOObjectConformsTo(parent, "IOFramebuffer") != 0 else {
+                IOObjectRelease(parent)
+                continue
+            }
+
+            if let targetLocation,
+               let svcLocation = info[kIODisplayLocationKey] as? String,
+               svcLocation == targetLocation {
+                releaseUnusedMatches()
                 return parent
             }
+
+            let svcSerial: UInt32? = {
+                if let s = info["DisplaySerialNumber"] as? UInt32 { return s }
+                if let s = info["DisplaySerialNumber"] as? Int {
+                    return UInt32(bitPattern: Int32(truncatingIfNeeded: s))
+                }
+                return nil
+            }()
+            if targetSerial != 0, svcSerial == targetSerial, serialMatch == nil {
+                serialMatch = parent
+                continue
+            }
+
+            if vendorProductMatch == nil {
+                vendorProductMatch = parent
+            } else {
+                IOObjectRelease(parent)
+            }
         }
-        return nil
+
+        if let match = serialMatch {
+            if let fallback = vendorProductMatch { IOObjectRelease(fallback) }
+            return match
+        }
+        return vendorProductMatch
     }
 
     private func intelWriteSynchronous(displayID: CGDirectDisplayID, command: UInt8, value: UInt16) -> Bool {

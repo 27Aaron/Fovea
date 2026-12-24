@@ -66,8 +66,42 @@ public enum CGHelpers {
         CGDisplaySerialNumber(displayID)
     }
 
+    /// Reinterprets a CoreGraphics `boolean_t` (`Int32` on arm64, `UInt32` on x86_64) as signed `Int32`.
+    /// During WindowServer transitions, queries can return `0xFFFFFFFF` (-1) instead of `0`.
+    public static func signedCGBoolean<T: FixedWidthInteger>(_ raw: T) -> Int32 {
+        Int32(bitPattern: UInt32(truncatingIfNeeded: raw))
+    }
+
+    public static func isCGBooleanTrue<T: FixedWidthInteger>(_ raw: T) -> Bool {
+        signedCGBoolean(raw) > 0
+    }
+
     public static func isBuiltin(_ displayID: CGDirectDisplayID) -> Bool {
-        CGDisplayIsBuiltin(displayID) != 0
+        isCGBooleanTrue(CGDisplayIsBuiltin(displayID))
+    }
+
+    public static func isActive(_ displayID: CGDirectDisplayID) -> Bool {
+        isCGBooleanTrue(CGDisplayIsActive(displayID))
+    }
+
+    public static func isOnline(_ displayID: CGDirectDisplayID) -> Bool {
+        isCGBooleanTrue(CGDisplayIsOnline(displayID))
+    }
+
+    public static func isMain(_ displayID: CGDirectDisplayID) -> Bool {
+        isCGBooleanTrue(CGDisplayIsMain(displayID))
+    }
+
+    /// Normalizes a raw rotation angle in degrees to 0, 90, 180, or 270.
+    public static func normalizeRotation(_ rawDegrees: Double) -> Int {
+        guard rawDegrees.isFinite else { return 0 }
+        let rounded = Int(rawDegrees.rounded())
+        let mod = ((rounded % 360) + 360) % 360
+        return (((mod + 45) / 90) * 90) % 360
+    }
+
+    public static func rotationDegrees(for displayID: CGDirectDisplayID) -> Int {
+        normalizeRotation(CGDisplayRotation(displayID))
     }
 
     public static func isAppleVendor(_ displayID: CGDirectDisplayID) -> Bool {

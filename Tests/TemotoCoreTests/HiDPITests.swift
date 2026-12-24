@@ -910,6 +910,52 @@ final class HiDPITests: XCTestCase {
         XCTAssertEqual(fineTicks.first(where: { $0.worldMM == 10 })?.isMajor, true)
     }
 
+    func testSignedCGBooleanAndPortraitPhysicalSizeNormalization() {
+        XCTAssertFalse(CGHelpers.isCGBooleanTrue(Int32(0)))
+        XCTAssertTrue(CGHelpers.isCGBooleanTrue(Int32(1)))
+        XCTAssertFalse(CGHelpers.isCGBooleanTrue(Int32(-1)))
+        XCTAssertFalse(CGHelpers.isCGBooleanTrue(UInt32.max))
+        XCTAssertEqual(CGHelpers.signedCGBoolean(UInt32.max), -1)
+
+        XCTAssertEqual(CGHelpers.normalizeRotation(0), 0)
+        XCTAssertEqual(CGHelpers.normalizeRotation(90), 90)
+        XCTAssertEqual(CGHelpers.normalizeRotation(-90), 270)
+        XCTAssertEqual(CGHelpers.normalizeRotation(270), 270)
+        XCTAssertEqual(CGHelpers.normalizeRotation(360), 0)
+        XCTAssertEqual(CGHelpers.normalizeRotation(.nan), 0)
+
+        let portraitFrame = DisplayFrame(id: 10, originX: 0, originY: 0, width: 1440, height: 2560)
+        let portrait = AlignedDisplaySnapshot(
+            displayID: 10,
+            name: "Portrait 27",
+            frame: portraitFrame,
+            physicalSizeMM: CGSize(width: 597, height: 336),
+            rotationDegrees: 90
+        )
+        XCTAssertEqual(portrait.physicalSizeMM.width, 336, accuracy: 0.01)
+        XCTAssertEqual(portrait.physicalSizeMM.height, 597, accuracy: 0.01)
+        XCTAssertEqual(portrait.pointsPerMM(along: .left), 2560.0 / 597.0, accuracy: 0.01)
+
+        let landscapeFrame = DisplayFrame(id: 11, originX: 0, originY: 0, width: 2560, height: 1440)
+        let landscape = AlignedDisplaySnapshot(
+            displayID: 11,
+            name: "Landscape 27",
+            frame: landscapeFrame,
+            physicalSizeMM: CGSize(width: 336, height: 597),
+            rotationDegrees: 0
+        )
+        XCTAssertEqual(landscape.physicalSizeMM.width, 597, accuracy: 0.01)
+        XCTAssertEqual(landscape.physicalSizeMM.height, 336, accuracy: 0.01)
+
+        let zeroFallback = AlignedDisplaySnapshot(
+            displayID: 12,
+            name: "Unknown Size",
+            frame: portraitFrame,
+            physicalSizeMM: .zero
+        )
+        XCTAssertLessThan(zeroFallback.physicalSizeMM.width, zeroFallback.physicalSizeMM.height)
+    }
+
     @MainActor
     func testColorModeProtectionAndDitheringSettingsPersistence() throws {
         let suiteName = "com.temoto.tests.colormode.\(UUID().uuidString)"

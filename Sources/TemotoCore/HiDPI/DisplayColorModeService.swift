@@ -378,7 +378,7 @@ public final class DisplayColorModeService {
     }
 
     private func isCurrentDisplay(_ display: DisplayInfo) -> Bool {
-        guard CGDisplayIsOnline(display.displayID) != 0 else {
+        guard CGHelpers.isOnline(display.displayID) else {
             return false
         }
         return CGHelpers.stableUUID(for: display.displayID) == display.displayUUID

@@ -46,19 +46,44 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         displayID: CGDirectDisplayID,
         name: String,
         frame: DisplayFrame,
-        physicalSizeMM: CGSize
+        physicalSizeMM: CGSize,
+        rotationDegrees: Int = 0
     ) {
         self.displayID = displayID
         self.name = name
         self.frame = frame
+        self.physicalSizeMM = Self.orientedPhysicalSizeMM(
+            rawSizeMM: physicalSizeMM,
+            frame: frame,
+            rotationDegrees: rotationDegrees
+        )
+    }
+
+    /// Normalizes reported physical dimensions to match desktop orientation (swapping landscape EDID size for portrait displays).
+    public static func orientedPhysicalSizeMM(
+        rawSizeMM: CGSize,
+        frame: DisplayFrame,
+        rotationDegrees: Int = 0
+    ) -> CGSize {
         let fallbackW = max(1.0, Double(frame.width) / 4.3)
         let fallbackH = max(1.0, Double(frame.height) / 4.3)
-        let hasValidW = physicalSizeMM.width > 1.0 && physicalSizeMM.width.isFinite
-        let hasValidH = physicalSizeMM.height > 1.0 && physicalSizeMM.height.isFinite
-        self.physicalSizeMM = CGSize(
-            width: hasValidW ? physicalSizeMM.width : fallbackW,
-            height: hasValidH ? physicalSizeMM.height : fallbackH
-        )
+        let hasValidW = rawSizeMM.width > 1.0 && rawSizeMM.width.isFinite
+        let hasValidH = rawSizeMM.height > 1.0 && rawSizeMM.height.isFinite
+        var widthMM = hasValidW ? Double(rawSizeMM.width) : fallbackW
+        var heightMM = hasValidH ? Double(rawSizeMM.height) : fallbackH
+
+        let isPortrait: Bool
+        if frame.width > 0 && frame.height > 0 && frame.width != frame.height {
+            isPortrait = frame.width < frame.height
+        } else {
+            let norm = CGHelpers.normalizeRotation(Double(rotationDegrees))
+            isPortrait = (norm == 90 || norm == 270)
+        }
+
+        if (isPortrait && widthMM > heightMM) || (!isPortrait && widthMM < heightMM) {
+            swap(&widthMM, &heightMM)
+        }
+        return CGSize(width: widthMM, height: heightMM)
     }
 
     public var pointsPerMMX: Double {
@@ -503,7 +528,8 @@ public enum DisplayAlignmentEngine {
                 displayID: frame.id,
                 name: CGHelpers.displayName(for: frame.id),
                 frame: frame,
-                physicalSizeMM: CGDisplayScreenSize(frame.id)
+                physicalSizeMM: CGDisplayScreenSize(frame.id),
+                rotationDegrees: CGHelpers.rotationDegrees(for: frame.id)
             )
         }
         return snapshots.sorted { lhs, rhs in

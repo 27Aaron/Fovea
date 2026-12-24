@@ -22,14 +22,25 @@ final class AlignmentControlPillPanel: NSPanel {
 
     private let seamIconView = NSImageView()
     private let seamTitleLabel = NSTextField(labelWithString: "")
-    private let seamPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: false)
-    private let sizeButton = TemotoActionPillButton(title: "", symbolName: "ruler", style: .inline)
-    private let hintLabel = NSTextField(labelWithString: "拖蓝边/方向键微调 · Tab 切缝 · 1/2/3 对齐 · 空格隐藏 · ⌘Z 撤销")
+    private let seamSwitchButton = TemotoActionPillButton(
+        title: "",
+        symbolName: "chevron.up.chevron.down",
+        height: TemotoGestalt.compactButtonHeight,
+        style: .bordered
+    )
+    private let sizeButton = TemotoActionPillButton(
+        title: "",
+        symbolName: "ruler",
+        height: TemotoGestalt.compactButtonHeight,
+        style: .bordered
+    )
+    private let hintLabel = NSTextField(labelWithString: "")
 
-    private let leadingButton = TemotoActionPillButton(title: "顶对齐", symbolName: "align.vertical.top")
-    private let centerButton = TemotoActionPillButton(title: "居中", symbolName: "align.vertical.center")
-    private let trailingButton = TemotoActionPillButton(title: "底对齐", symbolName: "align.vertical.bottom")
-    private let swapButton = TemotoActionPillButton(title: "互换位置", symbolName: "arrow.left.arrow.right")
+    private let quickAlignGroup = TemotoInsetGroupView()
+    private let leadingButton = TemotoActionPillButton(title: "顶对齐", symbolName: "align.vertical.top", height: 26, style: .inline)
+    private let centerButton = TemotoActionPillButton(title: "居中", symbolName: "align.vertical.center", height: 26, style: .inline)
+    private let trailingButton = TemotoActionPillButton(title: "底对齐", symbolName: "align.vertical.bottom", height: 26, style: .inline)
+    private let swapButton = TemotoActionPillButton(title: "互换", symbolName: "arrow.left.arrow.right")
     private let undoButton = TemotoIconButton(
         symbolName: "arrow.uturn.backward",
         accessibilityLabel: "撤销上一步",
@@ -51,10 +62,13 @@ final class AlignmentControlPillPanel: NSPanel {
     private let doneButton = TemotoActionPillButton(title: "完成", symbolName: "checkmark")
 
     private var seamIDs: [String] = []
+    private var seamMenuItems: [(id: String, title: String, isActive: Bool)] = []
     private var rootStack = NSStackView()
     private var moveObserverToken: NSObjectProtocol?
     private var isProgrammaticallyMoving = false
-    private(set) var hasUserMovedPanel = false
+    private var currentAnchorDisplayID: CGDirectDisplayID?
+    private var userDraggedDisplayID: CGDirectDisplayID?
+    private var transitionGeneration: UInt64 = 0
 
     init(actions: AlignmentControlPillActions) {
         self.actions = actions
@@ -87,12 +101,13 @@ final class AlignmentControlPillPanel: NSPanel {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.isProgrammaticallyMoving else { return }
-                self.hasUserMovedPanel = true
+                self.userDraggedDisplayID = self.currentAnchorDisplayID
             }
         }
     }
 
     func tearDown() {
+        transitionGeneration &+= 1
         if let token = moveObserverToken {
             NotificationCenter.default.removeObserver(token)
             moveObserverToken = nil
@@ -133,7 +148,7 @@ final class AlignmentControlPillPanel: NSPanel {
             }
 
             let iconName = activeSeam.isVerticalSeam ? "align.vertical.center" : "align.horizontal.center"
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
             let img = NSImage(systemSymbolName: iconName, accessibilityDescription: nil)?
                 .withSymbolConfiguration(cfg)
             img?.isTemplate = true
@@ -143,12 +158,12 @@ final class AlignmentControlPillPanel: NSPanel {
                 leadingButton.configure(title: "顶对齐", symbolName: "align.vertical.top", active: false)
                 centerButton.configure(title: "居中", symbolName: "align.vertical.center", active: false)
                 trailingButton.configure(title: "底对齐", symbolName: "align.vertical.bottom", active: false)
-                swapButton.configure(title: "互换位置", symbolName: "arrow.left.arrow.right", active: false)
+                swapButton.configure(title: "互换", symbolName: "arrow.left.arrow.right", active: false)
             } else {
                 leadingButton.configure(title: "左对齐", symbolName: "align.horizontal.left", active: false)
                 centerButton.configure(title: "居中", symbolName: "align.horizontal.center", active: false)
                 trailingButton.configure(title: "右对齐", symbolName: "align.horizontal.right", active: false)
-                swapButton.configure(title: "互换位置", symbolName: "arrow.up.arrow.down", active: false)
+                swapButton.configure(title: "互换", symbolName: "arrow.up.arrow.down", active: false)
             }
 
             leadingButton.isEnabled = true
@@ -169,54 +184,100 @@ final class AlignmentControlPillPanel: NSPanel {
         restoreSavedButton.isHidden = !canRestoreSaved
         restoreSavedButton.isEnabled = canRestoreSaved
         resetButton.isEnabled = canReset
-        hintLabel.stringValue = overlaysHidden
-            ? "辅助层已暂时隐藏 · 再按空格键恢复显示"
-            : "拖蓝边/方向键微调 · Tab 切缝 · 1/2/3 对齐 · 空格隐藏 · ⌘Z 撤销"
+
+        if overlaysHidden {
+            hintLabel.stringValue = "辅助层已暂时隐藏  ·  再按空格键恢复显示"
+            hintLabel.textColor = NSColor.systemOrange
+        } else {
+            hintLabel.stringValue = "拖蓝边/方向键微调  ·  ⌥ 精细/禁吸附  ·  Tab 切缝  ·  1/2/3 对齐  ·  空格隐藏  ·  ⌘Z 撤销"
+            hintLabel.textColor = TemotoColor.subtleSubtitle
+        }
 
         seamIDs = seams.map(\.id)
         if seams.count > 1 {
-            let menu = NSMenu()
-            for (idx, seam) in seams.enumerated() {
+            seamMenuItems = seams.enumerated().map { idx, seam in
                 let nA = displayByID[seam.displayA]?.displayTitleWithTag ?? "#\(seam.displayA)"
                 let nB = displayByID[seam.displayB]?.displayTitleWithTag ?? "#\(seam.displayB)"
                 let arrow = seam.isVerticalSeam ? "↔" : "↕"
-                let item = NSMenuItem(title: "接缝 \(idx + 1): \(nA) \(arrow) \(nB)", action: nil, keyEquivalent: "")
-                item.tag = idx
-                if seam.id == activeSeam?.id {
-                    item.state = .on
-                }
-                menu.addItem(item)
+                return (seam.id, "接缝 \(idx + 1)：\(nA) \(arrow) \(nB)", seam.id == activeSeam?.id)
             }
-            seamPopUp.setMenu(menu)
-            if let activeID = activeSeam?.id, let idx = seamIDs.firstIndex(of: activeID) {
-                seamPopUp.selectItem(withTag: idx)
-            }
-            seamPopUp.isHidden = false
+            let activeIndex = activeSeam.flatMap { active in seamIDs.firstIndex(of: active.id) } ?? 0
+            seamSwitchButton.configure(
+                title: "接缝 \(activeIndex + 1)/\(seams.count)",
+                symbolName: "chevron.up.chevron.down",
+                active: false
+            )
+            seamSwitchButton.toolTip = "切换要校准的屏幕接缝 (Tab)"
+            seamSwitchButton.isHidden = false
         } else {
-            seamPopUp.isHidden = true
+            seamMenuItems = []
+            seamSwitchButton.isHidden = true
         }
 
         resizeToFitContent()
     }
 
-    func positionAtBottomCenter(of screenRect: NSRect, bottomEdgeHasSeam: Bool) {
+    func positionAtBottomCenter(
+        of screenRect: NSRect,
+        displayID: CGDirectDisplayID,
+        bottomEdgeHasSeam: Bool,
+        animated: Bool = false
+    ) {
         resizeToFitContent()
-        if hasUserMovedPanel {
+        let switchedScreen = (currentAnchorDisplayID != nil && currentAnchorDisplayID != displayID)
+
+        if !switchedScreen, userDraggedDisplayID == displayID {
             let isOnAnyScreen = NSScreen.screens.contains { $0.frame.intersects(frame.insetBy(dx: 16, dy: 16)) }
             if isOnAnyScreen {
                 return
             }
-            hasUserMovedPanel = false
+            userDraggedDisplayID = nil
         }
+
+        if switchedScreen {
+            userDraggedDisplayID = nil
+        }
+        currentAnchorDisplayID = displayID
+
         let size = frame.size
-        let bottomInset: CGFloat = bottomEdgeHasSeam ? 54 : 38
-        let origin = NSPoint(
+        let bottomInset: CGFloat = bottomEdgeHasSeam ? 54 : 36
+        let targetOrigin = NSPoint(
             x: round(screenRect.midX - size.width * 0.5),
             y: round(screenRect.minY + bottomInset)
         )
-        isProgrammaticallyMoving = true
-        setFrameOrigin(origin)
-        isProgrammaticallyMoving = false
+        let targetFrame = NSRect(origin: targetOrigin, size: size)
+
+        if switchedScreen && animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            transitionGeneration &+= 1
+            let gen = transitionGeneration
+            let startFrame = NSRect(
+                x: targetOrigin.x,
+                y: targetOrigin.y - 6,
+                width: size.width,
+                height: size.height
+            )
+            isProgrammaticallyMoving = true
+            alphaValue = 0.0
+            setFrame(startFrame, display: true)
+
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = TemotoMotion.silkyDeceleration
+                animator().setFrame(targetFrame, display: true)
+                animator().alphaValue = 1.0
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.transitionGeneration == gen else { return }
+                    self.isProgrammaticallyMoving = false
+                }
+            })
+        } else {
+            transitionGeneration &+= 1
+            isProgrammaticallyMoving = true
+            setFrameOrigin(targetOrigin)
+            alphaValue = 1.0
+            isProgrammaticallyMoving = false
+        }
     }
 
     private func buildUI() {
@@ -249,35 +310,51 @@ final class AlignmentControlPillPanel: NSPanel {
         seamTitleLabel.textColor = .labelColor
         seamTitleLabel.lineBreakMode = .byTruncatingTail
         seamTitleLabel.maximumNumberOfLines = 1
+        seamTitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        seamPopUp.onSelectTag = { [weak self] idx in
-            self?.handleSeamSelected(index: idx)
+        seamSwitchButton.onClick = { [weak self] in
+            self?.presentSeamMenu()
         }
-        seamPopUp.isHidden = true
+        seamSwitchButton.isHidden = true
 
         sizeButton.onClick = { [weak self] in
             self?.actions.onCalibrateSizes()
         }
         sizeButton.isHidden = true
 
-        hintLabel.font = TemotoTypography.caption
-        hintLabel.textColor = .secondaryLabelColor
-        hintLabel.lineBreakMode = .byTruncatingTail
-        hintLabel.maximumNumberOfLines = 1
+        let headerSpacer = NSView()
+        headerSpacer.translatesAutoresizingMaskIntoConstraints = false
+        headerSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: TemotoSpace.x3).isActive = true
 
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.widthAnchor.constraint(greaterThanOrEqualToConstant: TemotoGestalt.groupGap).isActive = true
-
-        let topRow = NSStackView(views: [seamIconView, seamTitleLabel, seamPopUp, sizeButton, spacer, hintLabel])
+        let topRow = NSStackView(views: [seamIconView, seamTitleLabel, headerSpacer, seamSwitchButton, sizeButton])
         topRow.orientation = .horizontal
         topRow.alignment = .centerY
-        topRow.spacing = TemotoGestalt.siblingGap
+        topRow.spacing = TemotoSpace.x2
         topRow.detachesHiddenViews = true
+
+        let headerDivider = TemotoSeparatorView(thickness: 0.5, alpha: 0.08)
 
         leadingButton.onClick = { [weak self] in self?.actions.onQuickAlign(.leading) }
         centerButton.onClick = { [weak self] in self?.actions.onQuickAlign(.center) }
         trailingButton.onClick = { [weak self] in self?.actions.onQuickAlign(.trailing) }
+
+        let alignDiv1 = TemotoSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 14)
+        let alignDiv2 = TemotoSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 14)
+        let quickAlignStack = NSStackView(views: [leadingButton, alignDiv1, centerButton, alignDiv2, trailingButton])
+        quickAlignStack.orientation = .horizontal
+        quickAlignStack.alignment = .centerY
+        quickAlignStack.spacing = 2
+        quickAlignStack.translatesAutoresizingMaskIntoConstraints = false
+        quickAlignGroup.translatesAutoresizingMaskIntoConstraints = false
+        quickAlignGroup.addSubview(quickAlignStack)
+        NSLayoutConstraint.activate([
+            quickAlignGroup.heightAnchor.constraint(equalToConstant: TemotoGestalt.actionButtonHeight),
+            quickAlignStack.leadingAnchor.constraint(equalTo: quickAlignGroup.leadingAnchor, constant: 2),
+            quickAlignStack.trailingAnchor.constraint(equalTo: quickAlignGroup.trailingAnchor, constant: -2),
+            quickAlignStack.centerYAnchor.constraint(equalTo: quickAlignGroup.centerYAnchor)
+        ])
+
+        swapButton.toolTip = "互换接缝两侧屏幕的相对位置"
         swapButton.onClick = { [weak self] in self?.actions.onSwapSides() }
         undoButton.target = self
         undoButton.action = #selector(handleUndo)
@@ -292,41 +369,40 @@ final class AlignmentControlPillPanel: NSPanel {
         doneButton.configure(title: "完成", symbolName: "checkmark", active: true, accent: .controlAccentColor)
         doneButton.onClick = { [weak self] in self?.actions.onFinish() }
 
-        let vDivider = TemotoSeparatorView(
-            thickness: 0.5,
-            alpha: 0.14,
-            horizontal: false,
-            length: TemotoSpace.x5
-        )
-        let historyDivider = TemotoSeparatorView(
-            thickness: 0.5,
-            alpha: 0.14,
-            horizontal: false,
-            length: TemotoSpace.x5
-        )
+        let historyStack = NSStackView(views: [undoButton, redoButton])
+        historyStack.orientation = .horizontal
+        historyStack.alignment = .centerY
+        historyStack.spacing = 2
+
+        let actionSpacer = NSView()
+        actionSpacer.translatesAutoresizingMaskIntoConstraints = false
+        actionSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: TemotoSpace.x4).isActive = true
 
         let buttonRow = NSStackView(views: [
-            leadingButton,
-            centerButton,
-            trailingButton,
-            vDivider,
+            quickAlignGroup,
             swapButton,
-            historyDivider,
-            undoButton,
-            redoButton,
+            actionSpacer,
+            historyStack,
             restoreSavedButton,
             resetButton,
             doneButton
         ])
         buttonRow.orientation = .horizontal
         buttonRow.alignment = .centerY
-        buttonRow.spacing = TemotoGestalt.siblingGap
+        buttonRow.spacing = TemotoSpace.x2
         buttonRow.detachesHiddenViews = true
 
-        rootStack = NSStackView(views: [topRow, buttonRow])
+        hintLabel.font = TemotoTypography.caption
+        hintLabel.textColor = TemotoColor.subtleSubtitle
+        hintLabel.alignment = .center
+        hintLabel.lineBreakMode = .byTruncatingTail
+        hintLabel.maximumNumberOfLines = 1
+
+        rootStack = NSStackView(views: [topRow, headerDivider, buttonRow, hintLabel])
         rootStack.orientation = .vertical
         rootStack.alignment = .leading
-        rootStack.spacing = TemotoGestalt.siblingGap
+        rootStack.spacing = TemotoSpace.x2 + 2
+        rootStack.setCustomSpacing(TemotoSpace.x2, after: buttonRow)
         rootStack.translatesAutoresizingMaskIntoConstraints = false
         effectView.addSubview(rootStack)
 
@@ -341,18 +417,38 @@ final class AlignmentControlPillPanel: NSPanel {
             rootStack.topAnchor.constraint(equalTo: effectView.topAnchor, constant: TemotoSpace.x3),
             rootStack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -TemotoSpace.x3),
 
-            topRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor)
+            topRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
+            headerDivider.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
+            buttonRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor),
+            hintLabel.widthAnchor.constraint(equalTo: rootStack.widthAnchor)
         ])
 
         updateGlassBorder()
+    }
+
+    private func presentSeamMenu() {
+        guard !seamMenuItems.isEmpty else { return }
+        let menu = NSMenu()
+        for (idx, entry) in seamMenuItems.enumerated() {
+            let item = NSMenuItem(title: entry.title, action: #selector(handleSeamMenuItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = idx
+            item.state = entry.isActive ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: seamSwitchButton.bounds.height + 4), in: seamSwitchButton)
+    }
+
+    @objc private func handleSeamMenuItem(_ sender: NSMenuItem) {
+        handleSeamSelected(index: sender.tag)
     }
 
     private func resizeToFitContent() {
         contentView?.layoutSubtreeIfNeeded()
         let fitting = rootStack.fittingSize
         let targetSize = NSSize(
-            width: max(480, ceil(fitting.width) + 32),
-            height: max(76, ceil(fitting.height) + 24)
+            width: max(540, ceil(fitting.width) + TemotoSpace.x4 * 2),
+            height: max(100, ceil(fitting.height) + TemotoSpace.x3 * 2)
         )
         guard abs(targetSize.width - frame.width) > 1 || abs(targetSize.height - frame.height) > 1 else {
             return

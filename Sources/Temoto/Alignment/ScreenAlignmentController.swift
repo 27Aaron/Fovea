@@ -581,10 +581,12 @@ final class ScreenAlignmentController {
                 activeSeamID = crossedSeam.id
                 lastLaserGlobalAxis = axis
                 triggerCrossingTrail(for: crossedSeam, globalAxis: axis)
-                updateControlPillAndPosition()
             }
             syncDisplayFocusStates(animated: true)
             refreshEdgeVisualsInPlace()
+            if dragSession == nil {
+                updateControlPillAndPosition(animatedScreenMove: true)
+            }
         }
 
         guard dragSession == nil, nudgeDebounceTimer == nil, let focusedID = focusedDisplayID else {
@@ -639,7 +641,7 @@ final class ScreenAlignmentController {
         )
     }
 
-    private func updateControlPillAndPosition() {
+    private func updateControlPillAndPosition(animatedScreenMove: Bool = false) {
         guard let pill = controlPill else { return }
         pill.update(
             seams: seams,
@@ -656,10 +658,19 @@ final class ScreenAlignmentController {
         guard let targetDisplay else { return }
         let screenRect = appKitRect(fromCG: targetDisplay.frame)
         let bottomHasSeam = seams.contains { $0.edge(for: targetDisplay.displayID) == .bottom }
-        pill.positionAtBottomCenter(of: screenRect, bottomEdgeHasSeam: bottomHasSeam)
+        pill.positionAtBottomCenter(
+            of: screenRect,
+            displayID: targetDisplay.displayID,
+            bottomEdgeHasSeam: bottomHasSeam,
+            animated: animatedScreenMove
+        )
     }
 
     private func anchorDisplayForControlPill() -> AlignedDisplaySnapshot? {
+        if let focusedDisplayID,
+           let focused = committedSnapshot.first(where: { $0.displayID == focusedDisplayID }) {
+            return focused
+        }
         if let activeSeam {
             if let mainPartner = committedSnapshot.first(where: { $0.isMain && activeSeam.contains($0.displayID) }) {
                 return mainPartner
@@ -721,6 +732,7 @@ final class ScreenAlignmentController {
             focusedDisplayID = displayID
             syncDisplayFocusStates(animated: true)
             refreshEdgeVisualsInPlace()
+            updateControlPillAndPosition(animatedScreenMove: true)
         }
         if activeSeamID != seam.id {
             activeSeamID = seam.id

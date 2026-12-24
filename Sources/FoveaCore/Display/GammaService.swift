@@ -22,6 +22,12 @@ public struct GammaTable: Equatable, Sendable {
         sampleCount >= 2 && red.count == green.count && green.count == blue.count
     }
 
+    public var hasNonZeroSignal: Bool {
+        red.contains(where: { $0 > 0.001 })
+            || green.contains(where: { $0 > 0.001 })
+            || blue.contains(where: { $0 > 0.001 })
+    }
+
     /// Scales each RGB channel against this baseline table without compounding rounding loss.
     public func scaled(by factor: Double, allowZero: Bool = false) -> GammaTable {
         if allowZero && factor <= 0.0001 {
@@ -126,10 +132,14 @@ public final class GammaService: @unchecked Sendable {
     private let hardware: GammaHardware
     private let lock = NSLock()
     private var activeFactors: [CGDirectDisplayID: Double] = [:]
+    private var blankedDisplays: Set<CGDirectDisplayID> = []
+    private var displayGenerations: [CGDirectDisplayID: UInt64] = [:]
     private var baselineTables: [CGDirectDisplayID: GammaTable] = [:]
     private var lastAppliedTables: [CGDirectDisplayID: GammaTable] = [:]
     private let queue = DispatchQueue(label: "com.fovea.app.gamma", qos: .userInitiated)
     private var observersInstalled = false
+    private var notificationTokens: [NSObjectProtocol] = []
+    private var distributedTokens: [NSObjectProtocol] = []
 
     public init(
         hardware: GammaHardware = CoreGraphicsGammaHardware.shared,
@@ -138,6 +148,15 @@ public final class GammaService: @unchecked Sendable {
         self.hardware = hardware
         if observeSystemNotifications {
             installSystemObservers()
+        }
+    }
+
+    deinit {
+        for token in notificationTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        for token in distributedTokens {
+            DistributedNotificationCenter.default().removeObserver(token)
         }
     }
 
@@ -177,15 +196,18 @@ public final class GammaService: @unchecked Sendable {
         let clamped = Self.clampFactor(factor)
         let shouldRestore = abs(clamped - 1.0) < 0.001
 
-        lock.withLock {
+        let generation: UInt64 = lock.withLock {
+            blankedDisplays.remove(displayID)
             if shouldRestore {
                 activeFactors.removeValue(forKey: displayID)
             } else {
                 activeFactors[displayID] = clamped
             }
+            return displayGenerations[displayID] ?? 0
         }
 
         queue.async { [self] in
+            guard self.isCurrentGeneration(generation, for: displayID) else { return }
             if shouldRestore {
                 self.restoreDisplayOnQueue(displayID)
             } else {
@@ -196,7 +218,12 @@ public final class GammaService: @unchecked Sendable {
 
     /// Applies an all-zero gamma table while preserving the unmodified ICC baseline LUT for later restoration.
     public func applySoftwareBlanking(for displayID: CGDirectDisplayID) {
+        let generation: UInt64 = lock.withLock {
+            blankedDisplays.insert(displayID)
+            return displayGenerations[displayID] ?? 0
+        }
         queue.async { [self] in
+            guard self.isCurrentGeneration(generation, for: displayID) else { return }
             self.applyBlankingOnQueue(for: displayID)
         }
     }
@@ -225,10 +252,13 @@ public final class GammaService: @unchecked Sendable {
     }
 
     public func resetDisplay(_ displayID: CGDirectDisplayID) {
-        _ = lock.withLock {
+        let generation: UInt64 = lock.withLock {
             activeFactors.removeValue(forKey: displayID)
+            blankedDisplays.remove(displayID)
+            return displayGenerations[displayID] ?? 0
         }
         queue.async { [self] in
+            guard self.isCurrentGeneration(generation, for: displayID) else { return }
             self.restoreDisplayOnQueue(displayID)
         }
     }
@@ -236,19 +266,26 @@ public final class GammaService: @unchecked Sendable {
     /// Drops in-memory state for a disconnected ID while keeping persisted UUID settings.
     public func invalidate(for displayID: CGDirectDisplayID) {
         lock.withLock {
+            displayGenerations[displayID] = (displayGenerations[displayID] ?? 0) &+ 1
             activeFactors.removeValue(forKey: displayID)
-            baselineTables.removeValue(forKey: displayID)
-            lastAppliedTables.removeValue(forKey: displayID)
+            blankedDisplays.remove(displayID)
+        }
+        queue.async { [self] in
+            self.lock.withLock {
+                self.baselineTables.removeValue(forKey: displayID)
+                self.lastAppliedTables.removeValue(forKey: displayID)
+            }
         }
     }
 
-    /// Re-captures fresh ICC baselines when macOS updates color profiles, then reapplies active dimming.
+    /// Re-captures fresh ICC baselines when macOS updates color profiles, then reapplies active dimming or blanking.
     public func reapplyAllActive() {
         queue.async { [self] in
-            let snapshot = self.lock.withLock { self.activeFactors }
-            guard !snapshot.isEmpty else { return }
-            for (displayID, factor) in snapshot {
-                if let live = self.hardware.captureTable(for: displayID), live.isValid {
+            let (factors, blanked) = self.lock.withLock { (self.activeFactors, self.blankedDisplays) }
+            let allIDs = Set(factors.keys).union(blanked)
+            guard !allIDs.isEmpty else { return }
+            for displayID in allIDs {
+                if let live = self.hardware.captureTable(for: displayID), live.isValid, live.hasNonZeroSignal {
                     let lastApplied = self.lock.withLock { self.lastAppliedTables[displayID] }
                     if lastApplied == nil || !Self.tablesApproximatelyEqual(live, lastApplied!) {
                         self.lock.withLock {
@@ -256,7 +293,11 @@ public final class GammaService: @unchecked Sendable {
                         }
                     }
                 }
-                self.applyDimmingOnQueue(factor: factor, for: displayID)
+                if blanked.contains(displayID) {
+                    self.applyBlankingOnQueue(for: displayID)
+                } else if let factor = factors[displayID] {
+                    self.applyDimmingOnQueue(factor: factor, for: displayID)
+                }
             }
         }
     }
@@ -272,6 +313,7 @@ public final class GammaService: @unchecked Sendable {
             let baselines: [CGDirectDisplayID: GammaTable] = self.lock.withLock {
                 let copy = self.baselineTables
                 self.activeFactors.removeAll()
+                self.blankedDisplays.removeAll()
                 self.baselineTables.removeAll()
                 self.lastAppliedTables.removeAll()
                 return copy
@@ -289,12 +331,18 @@ public final class GammaService: @unchecked Sendable {
         }
     }
 
+    private func isCurrentGeneration(_ generation: UInt64, for displayID: CGDirectDisplayID) -> Bool {
+        lock.withLock { (displayGenerations[displayID] ?? 0) == generation }
+    }
+
     private func ensureBaselineOnQueue(for displayID: CGDirectDisplayID) -> GammaTable {
         if let cached = lock.withLock({ baselineTables[displayID] }) {
             return cached
         }
         let captured = hardware.captureTable(for: displayID)
-        let baseline = (captured?.isValid == true ? captured! : GammaTable.identity())
+        let baseline = (captured?.isValid == true && captured?.hasNonZeroSignal == true)
+            ? captured!
+            : GammaTable.identity()
         return lock.withLock {
             if let existing = baselineTables[displayID] {
                 return existing
@@ -356,7 +404,7 @@ public final class GammaService: @unchecked Sendable {
         }
         guard shouldInstall else { return }
 
-        NotificationCenter.default.addObserver(
+        let termToken = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
@@ -364,7 +412,7 @@ public final class GammaService: @unchecked Sendable {
             self?.restoreAllDisplaysSync()
         }
 
-        NotificationCenter.default.addObserver(
+        let spaceToken = NotificationCenter.default.addObserver(
             forName: NSScreen.colorSpaceDidChangeNotification,
             object: nil,
             queue: .main
@@ -377,14 +425,21 @@ public final class GammaService: @unchecked Sendable {
             kColorSyncDisplayDeviceProfilesNotification
         ].compactMap { $0?.takeUnretainedValue() as String? }
 
+        var distTokens: [NSObjectProtocol] = []
         for name in colorSyncNames {
-            DistributedNotificationCenter.default().addObserver(
+            let token = DistributedNotificationCenter.default().addObserver(
                 forName: Notification.Name(name),
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
                 self?.reapplyAllActive()
             }
+            distTokens.append(token)
+        }
+
+        lock.withLock {
+            notificationTokens = [termToken, spaceToken]
+            distributedTokens = distTokens
         }
     }
 }

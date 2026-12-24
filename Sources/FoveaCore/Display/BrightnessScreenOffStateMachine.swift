@@ -189,11 +189,42 @@ public final class BrightnessScreenOffController {
         guard settings.holdBrightnessDownToBlank, !settings.allowSubZeroDimming else {
             return false
         }
-        guard let display = MediaKeyService.shared.displayUnderMouseCursor(),
+        let cursorDisplay = MediaKeyService.shared.displayUnderMouseCursor()
+        if event.phase == .up, (event.code == .brightnessDown || event.code == .brightnessUp) {
+            // Deliver key-up to the display with an active hold even if the pointer moved elsewhere.
+            if let holdID = activeHoldDisplayID,
+               holdID != cursorDisplay?.displayID,
+               let holdDisplay = DisplayManager.shared.display(for: holdID) {
+                var holdMachine = machines[holdID] ?? BrightnessScreenOffStateMachine()
+                let releaseEvent: BrightnessScreenOffStateMachine.Event =
+                    (event.code == .brightnessDown) ? .downReleased : .upReleased
+                let holdAction = holdMachine.handle(
+                    releaseEvent,
+                    currentBrightness: holdDisplay.brightness,
+                    isSoftBlanked: softBlankedDisplayIDs.contains(holdID)
+                )
+                machines[holdID] = holdMachine
+                execute(action: holdAction, for: holdDisplay, wasBlanked: softBlankedDisplayIDs.contains(holdID))
+            } else if activeHoldDisplayID != nil && cursorDisplay == nil {
+                if let holdID = activeHoldDisplayID {
+                    var holdMachine = machines[holdID] ?? BrightnessScreenOffStateMachine()
+                    _ = holdMachine.handle(.downReleased, currentBrightness: 1)
+                    machines[holdID] = holdMachine
+                }
+                cancelActiveHoldTimer()
+            }
+        }
+
+        guard let display = cursorDisplay,
               !display.isBuiltin,
               !display.isVirtual,
               !display.isAppleNativeDisplay else {
             if event.phase == .up {
+                if let holdID = activeHoldDisplayID {
+                    var holdMachine = machines[holdID] ?? BrightnessScreenOffStateMachine()
+                    _ = holdMachine.handle(.downReleased, currentBrightness: 1)
+                    machines[holdID] = holdMachine
+                }
                 cancelActiveHoldTimer()
             }
             return false

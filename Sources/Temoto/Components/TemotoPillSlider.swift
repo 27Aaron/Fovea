@@ -328,7 +328,7 @@ final class TemotoPillSlider: NSControl {
             activeFillColor = activeFillTintColor(customFillTint, isDark: isDark)
         } else {
             activeFillColor = isDark
-                ? NSColor.white.withAlphaComponent(isDragging ? 0.96 : 0.90)
+                ? NSColor.white.withAlphaComponent(isDragging ? 0.97 : 0.92)
                 : NSColor.white.withAlphaComponent(0.98)
         }
 
@@ -377,7 +377,7 @@ final class TemotoPillSlider: NSControl {
         ctx.restoreGState()
 
         trackBorderColor.setStroke()
-        trackPath.lineWidth = 0.75
+        trackPath.lineWidth = 0.5
         trackPath.stroke()
 
         let overTrackColor: NSColor
@@ -435,7 +435,7 @@ final class TemotoPillSlider: NSControl {
         ]
         let textSize = text.size(withAttributes: attrs)
         let textRect = NSRect(
-            x: rect.maxX - textSize.width - 10,
+            x: rect.maxX - textSize.width - 13,
             y: rect.midY - textSize.height * 0.5 - 0.5,
             width: ceil(textSize.width),
             height: ceil(textSize.height)

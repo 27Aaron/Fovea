@@ -419,6 +419,8 @@ final class TemotoBadgeView: NSView {
     private let label = NSTextField(labelWithString: "")
     private var style: Style = .neutral
     private let isCompact: Bool
+    private let isPill: Bool
+    private let fixedHeight: CGFloat?
 
     var text: String {
         get { label.stringValue }
@@ -428,9 +430,17 @@ final class TemotoBadgeView: NSView {
         }
     }
 
-    init(text: String = "", style: Style = .neutral, compact: Bool = false) {
+    init(
+        text: String = "",
+        style: Style = .neutral,
+        compact: Bool = false,
+        isPill: Bool = false,
+        fixedHeight: CGFloat? = nil
+    ) {
         self.style = style
         self.isCompact = compact
+        self.isPill = isPill
+        self.fixedHeight = fixedHeight
         super.init(frame: .zero)
         configure(text: text)
     }
@@ -464,19 +474,32 @@ final class TemotoBadgeView: NSView {
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        let hPad: CGFloat = 5
+        let hPad: CGFloat = (isPill && fixedHeight == nil) ? 7 : 5
         let vPad: CGFloat = isCompact ? 2 : 3
         addSubview(label)
-        NSLayoutConstraint.activate([
+        var constraints: [NSLayoutConstraint] = [
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: hPad),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -hPad),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: vPad),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -vPad)
-        ])
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ]
+        if let fixedHeight {
+            constraints.append(heightAnchor.constraint(equalToConstant: fixedHeight))
+        } else {
+            constraints.append(label.topAnchor.constraint(equalTo: topAnchor, constant: vPad))
+            constraints.append(label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -vPad))
+        }
+        NSLayoutConstraint.activate(constraints)
 
         setContentHuggingPriority(.defaultHigh, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         updateAppearanceColors()
+    }
+
+    override func layout() {
+        super.layout()
+        if isPill {
+            layer?.cornerRadius = bounds.height * 0.5
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -489,11 +512,16 @@ final class TemotoBadgeView: NSView {
             let isDark = self.temotoIsDarkAppearance
             switch self.style {
             case .neutral:
+                let bgAlpha: CGFloat = self.fixedHeight != nil
+                    ? (isDark ? 0.065 : 0.045)
+                    : (isDark ? 0.085 : 0.055)
+                let fgAlpha: CGFloat = self.fixedHeight != nil
+                    ? (isDark ? 0.58 : 0.50)
+                    : (isDark ? 0.68 : 0.56)
                 self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.085 : 0.055).cgColor
-                self.label.textColor = isDark
-                    ? NSColor.white.withAlphaComponent(0.68)
-                    : NSColor.black.withAlphaComponent(0.56)
+                    .withAlphaComponent(bgAlpha).cgColor
+                self.label.textColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(fgAlpha)
             case .accent:
                 self.layer?.backgroundColor = NSColor.controlAccentColor
                     .withAlphaComponent(isDark ? 0.24 : 0.14).cgColor
@@ -919,9 +947,9 @@ final class TemotoActionPillButton: NSControl {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
             if self.isActive {
-                let bgAlpha: CGFloat = self.isPressed ? 0.34 : (self.isHovered ? 0.28 : (isDark ? 0.24 : 0.16))
+                let bgAlpha: CGFloat = self.isPressed ? 0.32 : (self.isHovered ? 0.26 : (isDark ? 0.22 : 0.15))
                 self.layer?.backgroundColor = self.accentColor.withAlphaComponent(bgAlpha).cgColor
-                self.layer?.borderColor = self.accentColor.withAlphaComponent(isDark ? 0.55 : 0.42).cgColor
+                self.layer?.borderColor = self.accentColor.withAlphaComponent(isDark ? 0.42 : 0.34).cgColor
                 let fg: NSColor = isDark
                     ? (self.accentColor.blended(withFraction: 0.30, of: .white) ?? self.accentColor)
                     : self.accentColor

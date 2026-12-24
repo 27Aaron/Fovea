@@ -20,7 +20,7 @@ final class MenuPanelViewController: NSViewController {
     private let visualEffectView = NSVisualEffectView()
 
     private let headerView = NSView()
-    private let countBadge = TemotoBadgeView(text: "0 台", style: .neutral)
+    private let countBadge = TemotoBadgeView(text: "0 台", style: .neutral, isPill: true)
     private let identifyButton = TemotoIconButton(
         symbolName: "number.square",
         accessibilityLabel: "识别所有屏幕",
@@ -54,10 +54,10 @@ final class MenuPanelViewController: NSViewController {
         dimension: 26
     )
     private let quitButton = TemotoIconButton(
-        symbolName: "power",
+        symbolName: "rectangle.portrait.and.arrow.right",
         accessibilityLabel: "退出 Temoto",
         tooltip: "退出 Temoto",
-        pointSize: 12.5,
+        pointSize: 12,
         weight: .medium,
         dimension: 26
     )

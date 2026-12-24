@@ -600,7 +600,8 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             .withSymbolConfiguration(shieldCfg)
         shieldImg?.isTemplate = true
         protectedDot.image = shieldImg
-        protectedDot.contentTintColor = .controlAccentColor
+        protectedDot.contentTintColor = NSColor.controlAccentColor.withAlphaComponent(0.82)
+        protectedDot.toolTip = "色彩模式自动保护已开启"
         protectedDot.isHidden = true
         protectedDot.toolTip = "自动设定保护已生效"
         protectedDot.translatesAutoresizingMaskIntoConstraints = false

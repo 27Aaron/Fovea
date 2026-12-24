@@ -62,11 +62,11 @@ final class DisplayCardView: NSView {
 
     private let slidersGroup = NSStackView()
     private let brightnessSlider = TemotoPillSlider()
-    private let brightnessModeBadge = TemotoBadgeView(text: "原生", style: .neutral)
+    private let brightnessModeBadge = TemotoBadgeView(text: "原生", style: .neutral, isPill: true, fixedHeight: 24)
 
     private let volumeRowStack = NSStackView()
     private let volumeSlider = TemotoPillSlider()
-    private let volumeBadge = TemotoBadgeView(text: "DDC", style: .neutral)
+    private let volumeBadge = TemotoBadgeView(text: "DDC", style: .neutral, isPill: true, fixedHeight: 24)
 
     private let detailsClipView = NSView()
     private var detailsHeightConstraint: NSLayoutConstraint!
@@ -452,6 +452,7 @@ final class DisplayCardView: NSView {
 
         brightnessSlider.symbolName = "sun.max.fill"
         brightnessSlider.setAccessibilityLabel("显示器亮度")
+        brightnessSlider.toolTip = "拖动调节亮度（支持左右方向键微调）"
         brightnessSlider.onValueChanged = { [weak self] sliderValue, isContinuous in
             guard let self, !self.isUpdatingControls else { return }
             self.handleBrightnessSliderInput(sliderValue, isContinuous: isContinuous)

@@ -47,27 +47,28 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != availableModes { emitChange() } }
     }
 
+    private var _brightness: Int
     /// Clamped to `0...100`.
     public var brightness: Int {
-        didSet {
-            let clamped = min(100, max(0, brightness))
-            if brightness != clamped {
-                brightness = clamped
-                return
-            }
-            if oldValue != brightness { emitChange() }
+        get { _brightness }
+        set {
+            let clamped = min(100, max(0, newValue))
+            guard clamped != _brightness else { return }
+            _brightness = clamped
+            emitChange()
         }
     }
 
+    private var _softwareDimmingFactor: Double
     /// Clamped to `0.1...1.0`; `1.0` disables software dimming.
     public var softwareDimmingFactor: Double {
-        didSet {
-            let clamped = min(1.0, max(0.1, softwareDimmingFactor))
-            if abs(softwareDimmingFactor - clamped) > 0.0001 {
-                softwareDimmingFactor = clamped
-                return
-            }
-            if abs(oldValue - softwareDimmingFactor) > 0.0001 { emitChange() }
+        get { _softwareDimmingFactor }
+        set {
+            guard newValue.isFinite else { return }
+            let clamped = min(1.0, max(0.1, newValue))
+            guard abs(clamped - _softwareDimmingFactor) > 0.0001 else { return }
+            _softwareDimmingFactor = clamped
+            emitChange()
         }
     }
 
@@ -75,15 +76,15 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != brightnessControlMode { emitChange() } }
     }
 
+    private var _volume: Int
     /// Clamped to `0...100`.
     public var volume: Int {
-        didSet {
-            let clamped = min(100, max(0, volume))
-            if volume != clamped {
-                volume = clamped
-                return
-            }
-            if oldValue != volume { emitChange() }
+        get { _volume }
+        set {
+            let clamped = min(100, max(0, newValue))
+            guard clamped != _volume else { return }
+            _volume = clamped
+            emitChange()
         }
     }
 
@@ -199,10 +200,12 @@ public final class DisplayInfo: Identifiable {
         self.nativeHeight = nativeHeight
         self.currentMode = currentMode
         self.availableModes = availableModes
-        self.brightness = min(100, max(0, brightness))
-        self.softwareDimmingFactor = min(1.0, max(0.1, softwareDimmingFactor))
+        self._brightness = min(100, max(0, brightness))
+        self._softwareDimmingFactor = softwareDimmingFactor.isFinite
+            ? min(1.0, max(0.1, softwareDimmingFactor))
+            : 1.0
         self.brightnessControlMode = brightnessControlMode
-        self.volume = min(100, max(0, volume))
+        self._volume = min(100, max(0, volume))
         self.isMuted = isMuted
         self.volumeSupported = volumeSupported
         self.volumeForced = volumeForced

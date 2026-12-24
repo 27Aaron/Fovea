@@ -201,6 +201,7 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
     // Vendor-specific USB-C / Thunderbolt codes outside base MCCS.
     public static let usbC = DDCInputSource(code: 0x1B, name: "USB-C", category: .usbC)
     public static let usbCAlt = DDCInputSource(code: 0x19, name: "USB-C (Alt)", category: .usbC)
+    public static let usbCAlt2 = DDCInputSource(code: 0x1A, name: "USB-C 2", category: .usbC)
     public static let usbC2 = DDCInputSource(code: 0x1C, name: "USB-C 2", category: .usbC)
     public static let usbCLG = DDCInputSource(code: 0xD0, name: "USB-C (0xD0)", category: .usbC)
     public static let usbCLG2 = DDCInputSource(code: 0xD1, name: "USB-C (0xD1)", category: .usbC)
@@ -220,7 +221,7 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         .dvi1, .dvi2,
         .displayPort1, .displayPort2,
         .hdmi1, .hdmi2, .hdmi3, .hdmi4,
-        .usbC, .usbCAlt, .usbC2, .usbCLG, .usbCLG2
+        .usbC, .usbCAlt, .usbCAlt2, .usbC2, .usbCLG, .usbCLG2
     ]
 
     private static let catalogByCode: [UInt16: DDCInputSource] = {
@@ -238,9 +239,10 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         if let known = catalogByCode[code] {
             return known
         }
+        let format = code > 0xFF ? "输入源 0x%04X" : "输入源 0x%02X"
         return DDCInputSource(
             code: code,
-            name: String(format: "输入源 0x%02X", code),
+            name: String(format: format, code),
             category: DDCVendorPreset.category(for: code)
         )
     }
@@ -467,6 +469,7 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
 
         var depth = 1
         var token = ""
+        var lastToken = ""
         var idx = vcpStart
 
         while idx < chars.count, depth > 0 {
@@ -474,8 +477,10 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
             idx += 1
             switch ch {
             case "(":
-                let codeToken = String(token.suffix(2))
+                let candidate = token.isEmpty ? lastToken : token
+                let codeToken = String(candidate.suffix(2))
                 token = ""
+                lastToken = ""
                 var inner = ""
                 var innerDepth = 1
                 while idx < chars.count {
@@ -496,7 +501,10 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
             case ")":
                 depth -= 1
             case " ", "\t", "\n", "\r":
-                token = ""
+                if !token.isEmpty {
+                    lastToken = token
+                    token = ""
+                }
             default:
                 token.append(ch)
             }

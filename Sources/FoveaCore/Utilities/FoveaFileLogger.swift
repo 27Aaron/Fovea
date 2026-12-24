@@ -138,7 +138,8 @@ public final class FoveaFileLogger: @unchecked Sendable {
         } else if let libraryURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first {
             resolvedDir = libraryURL.appendingPathComponent("Logs/Fovea", isDirectory: true)
         } else {
-            resolvedDir = URL(fileURLWithPath: "/tmp/FoveaLogs", isDirectory: true)
+            resolvedDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("FoveaLogs", isDirectory: true)
         }
 
         self.logDirectoryURL = resolvedDir
@@ -152,7 +153,7 @@ public final class FoveaFileLogger: @unchecked Sendable {
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone.current
+        formatter.timeZone = TimeZone.autoupdatingCurrent
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
         self.dateFormatter = formatter
 
@@ -278,7 +279,8 @@ public final class FoveaFileLogger: @unchecked Sendable {
             let urls = logFileURLsOldestFirstLocked()
             var collected: [String] = []
             for fileURL in urls.reversed() {
-                guard let content = try? String(contentsOf: fileURL, encoding: .utf8) else { continue }
+                guard let rawData = try? Data(contentsOf: fileURL) else { continue }
+                let content = String(decoding: rawData, as: UTF8.self)
                 var fileLines = content.components(separatedBy: "\n")
                 if fileLines.last == "" { fileLines.removeLast() }
                 if fileLines.isEmpty { continue }
@@ -408,7 +410,11 @@ public final class FoveaFileLogger: @unchecked Sendable {
         }
 
         if !fm.fileExists(atPath: activeLogFileURL.path) {
-            fm.createFile(atPath: activeLogFileURL.path, contents: nil)
+            fm.createFile(
+                atPath: activeLogFileURL.path,
+                contents: nil,
+                attributes: [.posixPermissions: 0o600]
+            )
         }
 
         do {

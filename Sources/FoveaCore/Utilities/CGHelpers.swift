@@ -95,7 +95,8 @@ public enum CGHelpers {
     /// Normalizes a raw rotation angle in degrees to 0, 90, 180, or 270.
     public static func normalizeRotation(_ rawDegrees: Double) -> Int {
         guard rawDegrees.isFinite else { return 0 }
-        let rounded = Int(rawDegrees.rounded())
+        let reduced = rawDegrees.truncatingRemainder(dividingBy: 360.0)
+        let rounded = Int(reduced.rounded())
         let mod = ((rounded % 360) + 360) % 360
         return (((mod + 45) / 90) * 90) % 360
     }
@@ -216,13 +217,26 @@ public enum CGHelpers {
     private static func preferredLocalizedName(from names: [String: String]) -> String? {
         for language in Locale.preferredLanguages {
             if let match = names[language], !match.isEmpty { return match }
-            let prefix = language.split(separator: "-").first.map(String.init) ?? language
-            if let match = names[prefix], !match.isEmpty { return match }
+            let underscored = language.replacingOccurrences(of: "-", with: "_")
+            if let match = names[underscored], !match.isEmpty { return match }
+            let parts = language.split(separator: "-")
+            if parts.count >= 2 {
+                let langRegion = "\(parts[0])_\(parts.last!)"
+                if let match = names[langRegion], !match.isEmpty { return match }
+            }
+            if let prefix = parts.first.map(String.init), let match = names[prefix], !match.isEmpty {
+                return match
+            }
         }
         if let english = names["en_US"] ?? names["en"], !english.isEmpty {
             return english
         }
-        return names.values.first { !$0.isEmpty }
+        for key in names.keys.sorted() {
+            if let value = names[key], !value.isEmpty {
+                return value
+            }
+        }
+        return nil
     }
 
     /// Expects `point` in Quartz global display coordinates.
@@ -251,22 +265,67 @@ public enum CGHelpers {
         fallback: T,
         operation: @escaping @Sendable () -> T
     ) async -> T {
-        await withCheckedContinuation { continuation in
-            let gate = OneShotGate()
+        let clampedSeconds = seconds.isFinite ? min(3600.0, max(0.01, seconds)) : 30.0
+        let gate = OneShotGate()
+        let timeoutBox = TimeoutWorkItemBox()
 
-            DispatchQueue.global(qos: .userInitiated).async {
-                let value = operation()
-                if gate.claim() {
-                    continuation.resume(returning: value)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let timeoutItem = DispatchWorkItem {
+                    if gate.claim() {
+                        continuation.resume(returning: fallback)
+                    }
                 }
-            }
+                timeoutBox.store(timeoutItem)
 
-            DispatchQueue.global().asyncAfter(deadline: .now() + max(0.01, seconds)) {
-                if gate.claim() {
-                    continuation.resume(returning: fallback)
+                if Task.isCancelled {
+                    timeoutItem.cancel()
+                    if gate.claim() {
+                        continuation.resume(returning: fallback)
+                    }
+                    return
                 }
+
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let value = operation()
+                    timeoutBox.cancel()
+                    if gate.claim() {
+                        continuation.resume(returning: value)
+                    }
+                }
+
+                DispatchQueue.global().asyncAfter(deadline: .now() + clampedSeconds, execute: timeoutItem)
             }
+        } onCancel: {
+            timeoutBox.cancel()
         }
+    }
+}
+
+private final class TimeoutWorkItemBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var item: DispatchWorkItem?
+    private var cancelled = false
+
+    func store(_ workItem: DispatchWorkItem) {
+        lock.lock()
+        let alreadyCancelled = cancelled
+        if !alreadyCancelled {
+            item = workItem
+        }
+        lock.unlock()
+        if alreadyCancelled {
+            workItem.cancel()
+        }
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let current = item
+        item = nil
+        lock.unlock()
+        current?.cancel()
     }
 }
 

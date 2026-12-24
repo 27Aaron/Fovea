@@ -22,7 +22,7 @@ private final class PrivateFrameworkHandleCache: @unchecked Sendable {
             return cached
         }
         let opened = dlopen(path, RTLD_LAZY)
-        handles[path] = opened
+        handles.updateValue(opened, forKey: path)
         return opened
     }
 }

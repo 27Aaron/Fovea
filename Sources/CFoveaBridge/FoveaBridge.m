@@ -20,7 +20,7 @@ static void *FoveaCoreGraphicsHandle(void) {
     return handle;
 }
 
-CGError SLSConfigureDisplayEnabled(CGDisplayConfigRef config, CGDirectDisplayID display, bool enabled) {
+CGError FoveaSLSConfigureDisplayEnabled(CGDisplayConfigRef config, CGDirectDisplayID display, bool enabled) {
     typedef CGError (*Fn)(CGDisplayConfigRef, CGDirectDisplayID, bool);
     static Fn fn = NULL;
     static dispatch_once_t onceToken;
@@ -36,7 +36,7 @@ CGError SLSConfigureDisplayEnabled(CGDisplayConfigRef config, CGDirectDisplayID 
     return fn(config, display, enabled);
 }
 
-CGError SLSGetDisplayList(uint32_t maxDisplays, CGDirectDisplayID *displays, uint32_t *displayCount) {
+CGError FoveaSLSGetDisplayList(uint32_t maxDisplays, CGDirectDisplayID *displays, uint32_t *displayCount) {
     typedef CGError (*Fn)(uint32_t, CGDirectDisplayID *, uint32_t *);
     static Fn fn = NULL;
     static dispatch_once_t onceToken;

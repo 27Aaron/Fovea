@@ -549,7 +549,7 @@ public final class HiDPIService {
             guard CGBeginDisplayConfiguration(&config) == .success, let cfg = config else {
                 return false
             }
-            let status = SLSConfigureDisplayEnabled(cfg, displayID, enabled)
+            let status = FoveaSLSConfigureDisplayEnabled(cfg, displayID, enabled)
             guard status == .success else {
                 CGCancelDisplayConfiguration(cfg)
                 return false

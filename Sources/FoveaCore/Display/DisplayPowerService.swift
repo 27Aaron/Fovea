@@ -1009,7 +1009,7 @@ public final class DisplayPowerService {
         var ids = Set<CGDirectDisplayID>()
         var slsBuffer = [CGDirectDisplayID](repeating: 0, count: 32)
         var slsCount: UInt32 = 0
-        if SLSGetDisplayList(32, &slsBuffer, &slsCount) == .success {
+        if FoveaSLSGetDisplayList(32, &slsBuffer, &slsCount) == .success {
             for idx in 0..<Int(min(slsCount, 32)) where slsBuffer[idx] != 0 {
                 ids.insert(slsBuffer[idx])
             }
@@ -1071,7 +1071,7 @@ public final class DisplayPowerService {
         guard CGBeginDisplayConfiguration(&config) == .success, let config else {
             return false
         }
-        let status = SLSConfigureDisplayEnabled(config, displayID, enabled)
+        let status = FoveaSLSConfigureDisplayEnabled(config, displayID, enabled)
         guard status == .success else {
             CGCancelDisplayConfiguration(config)
             return false
@@ -1098,7 +1098,7 @@ public final class DisplayPowerService {
             )
         }
 
-        let configureStatus = SLSConfigureDisplayEnabled(config, id, true)
+        let configureStatus = FoveaSLSConfigureDisplayEnabled(config, id, true)
         guard configureStatus == .success else {
             CGCancelDisplayConfiguration(config)
             return DisplayRecoveryAttempt(

@@ -34,7 +34,7 @@ final class ScaffoldTests: XCTestCase {
     func testSLSGetDisplayListResolvesCleanly() {
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
-        let err = SLSGetDisplayList(16, &ids, &count)
+        let err = FoveaSLSGetDisplayList(16, &ids, &count)
         XCTAssertTrue(err == .success || err == .notImplemented)
     }
 

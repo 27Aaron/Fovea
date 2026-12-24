@@ -33,12 +33,12 @@ extern CGError CGSConfigureDisplayMode(CGDisplayConfigRef _Nonnull config,
                                        int32_t modeNumber);
 
 // Resolved dynamically from SkyLight; returns kCGErrorNotImplemented if unavailable.
-extern CGError SLSConfigureDisplayEnabled(CGDisplayConfigRef _Nonnull config,
-                                          CGDirectDisplayID display,
-                                          bool enabled);
-extern CGError SLSGetDisplayList(uint32_t maxDisplays,
-                                 CGDirectDisplayID * _Nullable displays,
-                                 uint32_t * _Nullable displayCount);
+extern CGError FoveaSLSConfigureDisplayEnabled(CGDisplayConfigRef _Nonnull config,
+                                               CGDirectDisplayID display,
+                                               bool enabled);
+extern CGError FoveaSLSGetDisplayList(uint32_t maxDisplays,
+                                      CGDirectDisplayID * _Nullable displays,
+                                      uint32_t * _Nullable displayCount);
 
 extern io_service_t FoveaCGDisplayIOServicePort(CGDirectDisplayID display);
 

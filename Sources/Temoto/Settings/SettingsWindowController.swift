@@ -93,6 +93,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var displaySelectorStack: NSStackView?
     private var displayCardHost: NSView?
     private var copyDiagnosticsButton: TemotoActionPillButton?
+    private var checkUpdateButton: TemotoActionPillButton?
+    private var aboutSubtitleLabel: NSTextField?
+    private var updateCheckTask: Task<Void, Never>?
+    private var updateDownloader: AppUpdateDownloader?
 
     init(settings: AppSettings? = nil, actions: SettingsActions) {
         self.settings = settings ?? .shared
@@ -138,6 +142,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     func tearDown() {
+        updateCheckTask?.cancel()
+        updateCheckTask = nil
+        updateDownloader?.cancel()
+        updateDownloader = nil
         stopRecordingHotkey()
         stopAccessibilityPolling()
         copyResetWorkItem?.cancel()
@@ -280,6 +288,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         displaySelectorStack = nil
         displayCardHost = nil
         copyDiagnosticsButton = nil
+        checkUpdateButton = nil
+        aboutSubtitleLabel = nil
     }
 
     private func buildGeneralTabView() -> NSView {
@@ -423,6 +433,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         subtitleLabel.font = TemotoTypography.caption
         subtitleLabel.textColor = TemotoColor.subtleSubtitle
         subtitleLabel.lineBreakMode = .byTruncatingTail
+        aboutSubtitleLabel = subtitleLabel
 
         let textCol = NSStackView(views: [titleRow, subtitleLabel])
         textCol.orientation = .vertical
@@ -431,8 +442,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         textCol.translatesAutoresizingMaskIntoConstraints = false
         textCol.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        let updateButton = TemotoActionPillButton(
+            title: "检查更新",
+            symbolName: "arrow.down.circle",
+            height: Self.buttonHeight
+        )
+        updateButton.onClick = { [weak self] in
+            self?.handleCheckForUpdates()
+        }
+        checkUpdateButton = updateButton
+
         let systemDisplaysButton = TemotoActionPillButton(
-            title: "系统显示器设置",
+            title: "系统显示",
             symbolName: "display",
             height: Self.buttonHeight
         )
@@ -440,9 +461,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             self?.handleOpenSystemDisplaysSettings()
         }
 
+        let buttonStack = NSStackView(views: [updateButton, systemDisplaysButton])
+        buttonStack.orientation = .horizontal
+        buttonStack.alignment = .centerY
+        buttonStack.spacing = TemotoGestalt.siblingGap
+        buttonStack.translatesAutoresizingMaskIntoConstraints = false
+
         card.addSubview(iconView)
         card.addSubview(textCol)
-        card.addSubview(systemDisplaysButton)
+        card.addSubview(buttonStack)
 
         NSLayoutConstraint.activate([
             iconView.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: TemotoSpace.x4),
@@ -451,13 +478,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             iconView.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -TemotoSpace.x4),
 
             textCol.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: TemotoSpace.x3),
-            textCol.trailingAnchor.constraint(lessThanOrEqualTo: systemDisplaysButton.leadingAnchor, constant: -TemotoSpace.x3),
+            textCol.trailingAnchor.constraint(lessThanOrEqualTo: buttonStack.leadingAnchor, constant: -TemotoSpace.x3),
             textCol.centerYAnchor.constraint(equalTo: card.centerYAnchor),
             textCol.topAnchor.constraint(greaterThanOrEqualTo: card.topAnchor, constant: TemotoSpace.x4),
             textCol.bottomAnchor.constraint(lessThanOrEqualTo: card.bottomAnchor, constant: -TemotoSpace.x4),
 
-            systemDisplaysButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -TemotoSpace.x4),
-            systemDisplaysButton.centerYAnchor.constraint(equalTo: card.centerYAnchor)
+            buttonStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -TemotoSpace.x4),
+            buttonStack.centerYAnchor.constraint(equalTo: card.centerYAnchor)
         ])
 
         return card
@@ -811,8 +838,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             self?.actions.onIdentifyScreensRequested()
         }
 
+        let exportLogButton = TemotoActionPillButton(
+            title: "导出日志",
+            symbolName: "square.and.arrow.up",
+            height: Self.buttonHeight
+        )
+        exportLogButton.onClick = { [weak self] in
+            self?.handleExportDiagnosticsLog()
+        }
+
         let copyButton = TemotoActionPillButton(
-            title: "复制诊断信息",
+            title: "复制诊断",
             symbolName: "doc.on.doc",
             height: Self.buttonHeight
         )
@@ -821,14 +857,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
         copyDiagnosticsButton = copyButton
 
-        let footerActions = NSStackView(views: [identifyButton, copyButton])
+        let footerActions = NSStackView(views: [identifyButton, exportLogButton, copyButton])
         footerActions.orientation = .horizontal
         footerActions.alignment = .centerY
         footerActions.spacing = TemotoGestalt.siblingGap
 
         let footer = makeUnifiedFooterBar(
             leadingIcon: nil,
-            leadingText: "包含显示器型号、DDC 状态与权限信息",
+            leadingText: "诊断日志不含个人隐私",
             trailingControl: footerActions
         )
         root.addSubview(footer)
@@ -1688,6 +1724,170 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         rebuildDisplaysSelectionUI(animated: false)
     }
 
+    private func handleCheckForUpdates() {
+        updateCheckTask?.cancel()
+        checkUpdateButton?.isBusy = true
+        aboutSubtitleLabel?.stringValue = "正在检查 GitHub Releases 更新…"
+
+        updateCheckTask = Task { @MainActor [weak self] in
+            let result = await UpdateChecker.checkForUpdates()
+            guard let self, !Task.isCancelled else { return }
+            self.checkUpdateButton?.isBusy = false
+
+            switch result {
+            case .success(.upToDate(let current)):
+                self.aboutSubtitleLabel?.stringValue = "当前已是最新版本 v\(current)"
+                TemotoFileLogger.shared.info("Update check: up to date (v\(current))", category: .updater)
+
+            case .success(.available(let version, let downloadURL, let checksumURL, let assetName, let releasePageURL)):
+                self.aboutSubtitleLabel?.stringValue = "发现新版本 v\(version)"
+                TemotoFileLogger.shared.info("Update check: found v\(version)", category: .updater)
+                self.presentUpdateAvailableAlert(
+                    version: version,
+                    downloadURL: downloadURL,
+                    checksumURL: checksumURL,
+                    assetName: assetName,
+                    releasePageURL: releasePageURL
+                )
+
+            case .failure(let error):
+                self.aboutSubtitleLabel?.stringValue = error.localizedDescription
+                TemotoFileLogger.shared.warning("Update check failed: \(error.localizedDescription)", category: .updater)
+            }
+        }
+    }
+
+    private func presentUpdateAvailableAlert(
+        version: String,
+        downloadURL: URL,
+        checksumURL: URL?,
+        assetName: String?,
+        releasePageURL: URL
+    ) {
+        let eligibility = AppUpdater.evaluateInstallEligibility()
+        let canAutoInstall: Bool
+        if case .eligible = eligibility,
+           (assetName ?? downloadURL.lastPathComponent).lowercased().hasSuffix(".zip") {
+            canAutoInstall = true
+        } else {
+            canAutoInstall = false
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "发现 Temoto 新版本 v\(version)"
+        if canAutoInstall {
+            alert.informativeText = "可自动下载、校验 SHA-256 与代码签名后原地覆盖安装并重启。"
+            alert.addButton(withTitle: "下载并安装")
+            alert.addButton(withTitle: "打开下载页")
+            alert.addButton(withTitle: "稍后")
+        } else {
+            if case .ineligible(let reason) = eligibility {
+                alert.informativeText = "\(reason)。是否打开 GitHub Releases 页面手动下载？"
+            } else {
+                alert.informativeText = "当前版本安装包需通过浏览器下载安装，是否打开 GitHub Releases 页面？"
+            }
+            alert.addButton(withTitle: "打开下载页")
+            alert.addButton(withTitle: "稍后")
+        }
+
+        let response = alert.runModal()
+        if canAutoInstall {
+            if response == .alertFirstButtonReturn {
+                startInPlaceUpdate(
+                    version: version,
+                    downloadURL: downloadURL,
+                    checksumURL: checksumURL,
+                    assetName: assetName
+                )
+            } else if response == .alertSecondButtonReturn {
+                NSWorkspace.shared.open(releasePageURL)
+            }
+        } else if response == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(releasePageURL)
+        }
+    }
+
+    private func startInPlaceUpdate(
+        version: String,
+        downloadURL: URL,
+        checksumURL: URL?,
+        assetName: String?
+    ) {
+        updateDownloader?.cancel()
+        let downloader = AppUpdateDownloader()
+        updateDownloader = downloader
+        checkUpdateButton?.isBusy = true
+        aboutSubtitleLabel?.stringValue = "正在下载 v\(version) (0%)…"
+
+        Task { @MainActor [weak self] in
+            do {
+                let prepared = try await downloader.downloadAndPrepare(
+                    version: version,
+                    downloadURL: downloadURL,
+                    checksumURL: checksumURL,
+                    assetName: assetName,
+                    onProgress: { [weak self] ratio in
+                        Task { @MainActor [weak self] in
+                            let pct = Int((ratio * 100).rounded())
+                            self?.aboutSubtitleLabel?.stringValue = "正在下载 v\(version) (\(pct)%)…"
+                        }
+                    },
+                    onPhaseVerify: { [weak self] in
+                        Task { @MainActor [weak self] in
+                            self?.aboutSubtitleLabel?.stringValue = "正在校验 SHA-256 与代码签名…"
+                        }
+                    }
+                )
+                guard let self else { return }
+                self.checkUpdateButton?.isBusy = false
+
+                if case .warning(let reason) = prepared.signatureAssessment {
+                    let confirm = NSAlert()
+                    confirm.alertStyle = .warning
+                    confirm.messageText = "签名身份变更提示"
+                    confirm.informativeText = reason
+                    confirm.addButton(withTitle: "继续安装并重启")
+                    confirm.addButton(withTitle: "取消")
+                    guard confirm.runModal() == .alertFirstButtonReturn else {
+                        try? FileManager.default.removeItem(at: prepared.workDirURL)
+                        self.aboutSubtitleLabel?.stringValue = "已取消更新安装"
+                        return
+                    }
+                }
+
+                try AppUpdater.launchInstallerHelper(for: prepared)
+                NSApp.terminate(nil)
+            } catch {
+                guard let self else { return }
+                self.checkUpdateButton?.isBusy = false
+                self.aboutSubtitleLabel?.stringValue = error.localizedDescription
+                TemotoFileLogger.shared.error("In-place update failed: \(error.localizedDescription)", category: .updater)
+            }
+        }
+    }
+
+    private func handleExportDiagnosticsLog() {
+        let panel = NSSavePanel()
+        panel.title = "导出 Temoto 诊断日志"
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        panel.nameFieldStringValue = "temoto-diagnostics-\(formatter.string(from: Date())).log"
+        panel.canCreateDirectories = true
+
+        guard panel.runModal() == .OK, let destURL = panel.url else { return }
+        let reportHeader = actions.buildDiagnosticsReport() + "\n\n--- 滚动运行日志 ---\n"
+        do {
+            try TemotoFileLogger.shared.exportCombinedLog(header: reportHeader, to: destURL)
+            NSWorkspace.shared.activateFileViewerSelecting([destURL])
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "导出诊断日志失败"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
     @objc private func handleCopyDiagnostics() {
         let report = actions.buildDiagnosticsReport()
         let pb = NSPasteboard.general
@@ -1703,7 +1903,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         let resetWork = DispatchWorkItem { [weak self] in
             self?.copyDiagnosticsButton?.configure(
-                title: "复制诊断信息",
+                title: "复制诊断",
                 symbolName: "doc.on.doc",
                 active: false,
                 accent: .controlAccentColor

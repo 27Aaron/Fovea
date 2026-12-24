@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TemotoLog.ui.notice("Temoto starting up (Pure AppKit)")
+        TemotoFileLogger.shared.info(TemotoBuildInfo.startupFingerprintHeader(), category: .app)
 
         setupMainMenu()
 
@@ -33,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         TemotoLog.ui.notice("Temoto terminating — restoring gamma & tearing down virtual displays")
+        TemotoFileLogger.shared.info("Temoto terminating", category: .app)
+        TemotoFileLogger.shared.flush()
 
         ScreenAlignmentController.shared.cancelIfActive()
         DisplayIdentifierOverlayController.shared.tearDown()
@@ -629,11 +632,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return "  - \(display.name): 色彩=\(colorSummary) | 自动保护=\(protect)(\(saved)) | GPU抖色=\(dither)"
         }
 
+        let logSize = TemotoFileLogger.formattedByteSize(TemotoFileLogger.shared.totalLogSizeBytes())
         let lines: [String] = [
             "=== Temoto 诊断信息 ===",
+            TemotoBuildInfo.startupFingerprintHeader(),
             "版本: \(appVersion)",
             "系统: macOS \(osVersion)",
             "架构: \(arch)",
+            "日志文件: \(TemotoFileLogger.shared.activeLogFileURL.path) (\(logSize))",
             "原生平滑缩放支持: \(HiDPIService.smoothScalingSupported ? "是" : "否")",
             "辅助功能权限: \(MediaKeyService.shared.isAccessibilityTrusted ? "已授权" : "未授权")",
             "媒体键拦截运行中: \(MediaKeyService.shared.isRunning ? "是" : "否")",

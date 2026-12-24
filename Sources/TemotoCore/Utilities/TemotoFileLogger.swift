@@ -1,0 +1,449 @@
+import Foundation
+import os.log
+
+public enum TemotoLogLevel: Int, Comparable, CaseIterable, Sendable {
+    case debug = 0
+    case info = 1
+    case warning = 2
+    case error = 3
+
+    public static func < (lhs: TemotoLogLevel, rhs: TemotoLogLevel) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public var tag: String {
+        switch self {
+        case .debug: return "DEBUG"
+        case .info: return "INFO"
+        case .warning: return "WARN"
+        case .error: return "ERROR"
+        }
+    }
+
+    public var osLogType: OSLogType {
+        switch self {
+        case .debug: return .debug
+        case .info: return .info
+        case .warning: return .default
+        case .error: return .error
+        }
+    }
+}
+
+public enum TemotoLogCategory: String, CaseIterable, Sendable {
+    case app = "App"
+    case display = "Display"
+    case power = "DisplayPower"
+    case ddc = "DDC"
+    case input = "Input"
+    case hidpi = "HiDPI"
+    case mediaKey = "MediaKey"
+    case updater = "Updater"
+    case ui = "UI"
+}
+
+public enum TemotoBuildInfo {
+    public static let gitCommitInfoPlistKey = "TemotoGitCommit"
+
+    public static var architecture: String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "x86_64"
+        #else
+        return "unknown"
+        #endif
+    }
+
+    public static func appVersion(bundle: Bundle = .main) -> String {
+        if let raw = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return "0.1.0"
+    }
+
+    public static func gitCommit(bundle: Bundle = .main) -> String {
+        if let raw = bundle.object(forInfoDictionaryKey: gitCommitInfoPlistKey) as? String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return "dev"
+    }
+
+    public static func osDescription() -> String {
+        "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
+
+    public static func startupFingerprintHeader(
+        bundle: Bundle = .main,
+        versionOverride: String? = nil,
+        gitCommitOverride: String? = nil,
+        archOverride: String? = nil,
+        osOverride: String? = nil
+    ) -> String {
+        let version = versionOverride ?? appVersion(bundle: bundle)
+        let git = gitCommitOverride ?? gitCommit(bundle: bundle)
+        let arch = archOverride ?? architecture
+        let os = osOverride ?? osDescription()
+        return "[BUILD] Temoto v\(version) (git=\(git), arch=\(arch), os=\(os))"
+    }
+}
+
+public final class TemotoFileLogger: @unchecked Sendable {
+    public static let shared = TemotoFileLogger()
+    public static let defaultMaxFileSizeBytes: UInt64 = 2 * 1024 * 1024
+    public static let defaultMaxBackupCount: Int = 4
+
+    public let logDirectoryURL: URL
+    public let activeLogFileURL: URL
+
+    private let fileName: String
+    private let maxFileSizeBytes: UInt64
+    private let maxBackupCount: Int
+    private let mirrorToOSLog: Bool
+    private let stateLock = NSLock()
+    private var _isDebugEnabled: Bool
+
+    private let queue: DispatchQueue
+    private let dateFormatter: DateFormatter
+    private let osLoggers: [TemotoLogCategory: Logger]
+
+    private static let tokenRegex: NSRegularExpression? = {
+        let pattern = #"(?i)([a-z0-9_]*token["']?\s*[:=]\s*)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s,;}\]\)&"']+))"#
+        return try? NSRegularExpression(pattern: pattern, options: [])
+    }()
+
+    public init(
+        logDirectory: URL? = nil,
+        fileName: String = "temoto.log",
+        maxFileSizeBytes: UInt64 = TemotoFileLogger.defaultMaxFileSizeBytes,
+        maxBackupCount: Int = TemotoFileLogger.defaultMaxBackupCount,
+        debugEnabled: Bool = false,
+        mirrorToOSLog: Bool = true
+    ) {
+        let resolvedDir: URL
+        if let logDirectory {
+            resolvedDir = logDirectory
+        } else if let libraryURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first {
+            resolvedDir = libraryURL.appendingPathComponent("Logs/Temoto", isDirectory: true)
+        } else {
+            resolvedDir = URL(fileURLWithPath: "/tmp/TemotoLogs", isDirectory: true)
+        }
+
+        self.logDirectoryURL = resolvedDir
+        self.fileName = fileName
+        self.activeLogFileURL = resolvedDir.appendingPathComponent(fileName, isDirectory: false)
+        self.maxFileSizeBytes = max(1, maxFileSizeBytes)
+        self.maxBackupCount = max(0, maxBackupCount)
+        self._isDebugEnabled = debugEnabled
+        self.mirrorToOSLog = mirrorToOSLog
+        self.queue = DispatchQueue(label: "com.temoto.app.file-logger.\(UUID().uuidString)", qos: .utility)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        self.dateFormatter = formatter
+
+        var loggers: [TemotoLogCategory: Logger] = [:]
+        for category in TemotoLogCategory.allCases {
+            loggers[category] = Logger(subsystem: TemotoLog.subsystem, category: category.rawValue)
+        }
+        self.osLoggers = loggers
+    }
+
+    public var isDebugEnabled: Bool {
+        get {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return _isDebugEnabled
+        }
+        set {
+            stateLock.lock()
+            _isDebugEnabled = newValue
+            stateLock.unlock()
+        }
+    }
+
+    public func flush() {
+        queue.sync {}
+    }
+
+    public func log(_ level: TemotoLogLevel, category: TemotoLogCategory, _ message: @autoclosure () -> String) {
+        if level == .debug && !isDebugEnabled {
+            return
+        }
+
+        let timestamp = Date()
+        let sanitized = Self.sanitize(message())
+
+        if mirrorToOSLog, let osLogger = osLoggers[category] {
+            osLogger.log(level: level.osLogType, "\(sanitized, privacy: .public)")
+        }
+
+        queue.async { [self] in
+            let line = formatLine(timestamp: timestamp, level: level, category: category, sanitizedMessage: sanitized)
+            guard let data = line.data(using: .utf8) else { return }
+            appendDataLocked(data)
+        }
+    }
+
+    public func debug(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {
+        log(.debug, category: category, message())
+    }
+
+    public func info(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {
+        log(.info, category: category, message())
+    }
+
+    public func warning(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {
+        log(.warning, category: category, message())
+    }
+
+    public func error(_ message: @autoclosure () -> String, category: TemotoLogCategory = .app) {
+        log(.error, category: category, message())
+    }
+
+    public static func sanitize(_ message: String) -> String {
+        guard let regex = tokenRegex, !message.isEmpty else { return message }
+        let nsMessage = message as NSString
+        let matches = regex.matches(in: message, options: [], range: NSRange(location: 0, length: nsMessage.length))
+        guard !matches.isEmpty else { return message }
+
+        let mutable = NSMutableString(string: message)
+        for match in matches.reversed() {
+            let prefixRange = match.range(at: 1)
+            guard prefixRange.location != NSNotFound else { continue }
+            let prefix = nsMessage.substring(with: prefixRange)
+
+            let dqRange = match.range(at: 2)
+            let sqRange = match.range(at: 3)
+            let bareRange = match.range(at: 4)
+            let replacement: String
+            if dqRange.location != NSNotFound {
+                replacement = "\(prefix)\"\(maskSecret(nsMessage.substring(with: dqRange)))\""
+            } else if sqRange.location != NSNotFound {
+                replacement = "\(prefix)'\(maskSecret(nsMessage.substring(with: sqRange)))'"
+            } else if bareRange.location != NSNotFound {
+                replacement = "\(prefix)\(maskSecret(nsMessage.substring(with: bareRange)))"
+            } else {
+                continue
+            }
+            mutable.replaceCharacters(in: match.range, with: replacement)
+        }
+        return mutable as String
+    }
+
+    private static func maskSecret(_ value: String) -> String {
+        value.count > 2 ? "\(value.prefix(2))****" : "****"
+    }
+
+    public func logFileURLsOldestFirst() -> [URL] {
+        queue.sync { logFileURLsOldestFirstLocked() }
+    }
+
+    public func totalLogSizeBytes() -> UInt64 {
+        queue.sync { totalLogSizeBytesLocked() }
+    }
+
+    public static func formattedByteSize(_ bytes: UInt64) -> String {
+        if bytes == 0 { return "0 KB" }
+        let oneMB: UInt64 = 1024 * 1024
+        if bytes < oneMB {
+            let kb = max(1, Int((Double(bytes) / 1024.0).rounded()))
+            return "\(kb) KB"
+        }
+        let mb = Double(bytes) / Double(oneMB)
+        return String(format: "%.1f MB", locale: Locale(identifier: "en_US_POSIX"), mb)
+    }
+
+    public func readRecentLines(maxLines: Int = 200) -> [String] {
+        guard maxLines > 0 else { return [] }
+        return queue.sync {
+            let urls = logFileURLsOldestFirstLocked()
+            var collected: [String] = []
+            for fileURL in urls.reversed() {
+                guard let content = try? String(contentsOf: fileURL, encoding: .utf8) else { continue }
+                var fileLines = content.components(separatedBy: "\n")
+                if fileLines.last == "" { fileLines.removeLast() }
+                if fileLines.isEmpty { continue }
+                collected.insert(contentsOf: fileLines, at: 0)
+                if collected.count >= maxLines {
+                    return Array(collected.suffix(maxLines))
+                }
+            }
+            return collected
+        }
+    }
+
+    public func exportCombinedLog(header: String? = nil, to destinationURL: URL) throws {
+        flush()
+        try queue.sync {
+            let fm = FileManager.default
+            let parentDir = destinationURL.deletingLastPathComponent()
+            if !fm.fileExists(atPath: parentDir.path) {
+                try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
+            }
+
+            var combined = Data()
+            let resolvedHeader: String?
+            if let header {
+                if header.isEmpty {
+                    resolvedHeader = nil
+                } else if header.contains("[BUILD]") {
+                    resolvedHeader = header
+                } else {
+                    let trimmed = header.hasSuffix("\n") ? String(header.dropLast()) : header
+                    resolvedHeader = "\(trimmed)\n\(TemotoBuildInfo.startupFingerprintHeader())"
+                }
+            } else {
+                resolvedHeader = TemotoBuildInfo.startupFingerprintHeader()
+            }
+            if let resolvedHeader, !resolvedHeader.isEmpty {
+                var normalized = resolvedHeader
+                if !normalized.hasSuffix("\n") { normalized.append("\n") }
+                if let headerData = normalized.data(using: .utf8) {
+                    combined.append(headerData)
+                }
+            }
+
+            for fileURL in logFileURLsOldestFirstLocked() {
+                if let chunk = try? Data(contentsOf: fileURL) {
+                    combined.append(chunk)
+                }
+            }
+
+            try combined.write(to: destinationURL, options: .atomic)
+        }
+    }
+
+    public func clearLogs() {
+        queue.sync {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: activeLogFileURL.path) {
+                try? fm.removeItem(at: activeLogFileURL)
+            }
+            if maxBackupCount > 0 {
+                for index in 1...maxBackupCount {
+                    let backup = backupFileURL(index: index)
+                    if fm.fileExists(atPath: backup.path) {
+                        try? fm.removeItem(at: backup)
+                    }
+                }
+            }
+        }
+    }
+
+    private func formatLine(
+        timestamp: Date,
+        level: TemotoLogLevel,
+        category: TemotoLogCategory,
+        sanitizedMessage: String
+    ) -> String {
+        let flattened = sanitizedMessage
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+        let ts = dateFormatter.string(from: timestamp)
+        return "\(ts) [\(level.tag)] [\(category.rawValue)] \(flattened)\n"
+    }
+
+    private func backupFileURL(index: Int) -> URL {
+        logDirectoryURL.appendingPathComponent("\(fileName).\(index)", isDirectory: false)
+    }
+
+    private func logFileURLsOldestFirstLocked() -> [URL] {
+        let fm = FileManager.default
+        var urls: [URL] = []
+        if maxBackupCount > 0 {
+            for index in stride(from: maxBackupCount, through: 1, by: -1) {
+                let candidate = backupFileURL(index: index)
+                if fm.fileExists(atPath: candidate.path) {
+                    urls.append(candidate)
+                }
+            }
+        }
+        if fm.fileExists(atPath: activeLogFileURL.path) {
+            urls.append(activeLogFileURL)
+        }
+        return urls
+    }
+
+    private func fileSizeBytesLocked(at url: URL) -> UInt64 {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else {
+            return 0
+        }
+        return size.uint64Value
+    }
+
+    private func totalLogSizeBytesLocked() -> UInt64 {
+        logFileURLsOldestFirstLocked().reduce(0) { $0 + fileSizeBytesLocked(at: $1) }
+    }
+
+    private func appendDataLocked(_ data: Data) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: logDirectoryURL.path) {
+            try? fm.createDirectory(at: logDirectoryURL, withIntermediateDirectories: true)
+        }
+
+        let currentSize = fileSizeBytesLocked(at: activeLogFileURL)
+        if currentSize > 0 && currentSize + UInt64(data.count) > maxFileSizeBytes {
+            rotateFilesLocked()
+        }
+
+        if !fm.fileExists(atPath: activeLogFileURL.path) {
+            fm.createFile(atPath: activeLogFileURL.path, contents: nil)
+        }
+
+        do {
+            let handle = try FileHandle(forWritingTo: activeLogFileURL)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        } catch {
+            // Silently degrade on disk write errors to keep UI responsive.
+        }
+    }
+
+    private func rotateFilesLocked() {
+        let fm = FileManager.default
+        if maxBackupCount == 0 {
+            if fm.fileExists(atPath: activeLogFileURL.path) {
+                try? fm.removeItem(at: activeLogFileURL)
+            }
+            return
+        }
+
+        let oldestBackup = backupFileURL(index: maxBackupCount)
+        if fm.fileExists(atPath: oldestBackup.path) {
+            try? fm.removeItem(at: oldestBackup)
+        }
+
+        if maxBackupCount >= 2 {
+            for index in stride(from: maxBackupCount - 1, through: 1, by: -1) {
+                let src = backupFileURL(index: index)
+                let dst = backupFileURL(index: index + 1)
+                if fm.fileExists(atPath: src.path) {
+                    if fm.fileExists(atPath: dst.path) {
+                        try? fm.removeItem(at: dst)
+                    }
+                    try? fm.moveItem(at: src, to: dst)
+                }
+            }
+        }
+
+        let firstBackup = backupFileURL(index: 1)
+        if fm.fileExists(atPath: activeLogFileURL.path) {
+            if fm.fileExists(atPath: firstBackup.path) {
+                try? fm.removeItem(at: firstBackup)
+            }
+            try? fm.moveItem(at: activeLogFileURL, to: firstBackup)
+        }
+    }
+}

@@ -246,9 +246,18 @@ public final class BrightnessService: @unchecked Sendable {
 
         if display.isBuiltin || display.isAppleNativeDisplay {
             display.brightnessControlMode = .native
+            let token = ddcLock.withLock { operationGeneration.nextRequest(for: displayID) }
             ioQueue.async { [weak self] in
                 guard let self, let value = self.readNativeBrightnessSync(for: displayID) else { return }
+                let stillLatest = self.ddcLock.withLock {
+                    self.operationGeneration.isLatestRequest(token, for: displayID)
+                }
+                guard stillLatest else { return }
                 Task { @MainActor in
+                    let confirmed = self.ddcLock.withLock {
+                        self.operationGeneration.isLatestRequest(token, for: displayID)
+                    }
+                    guard confirmed else { return }
                     display.brightness = value
                 }
             }
@@ -314,6 +323,7 @@ public final class BrightnessService: @unchecked Sendable {
 
         if display.isBuiltin || display.isAppleNativeDisplay {
             display.brightnessControlMode = .native
+            _ = ddcLock.withLock { operationGeneration.nextRequest(for: displayID) }
             if clamped > 0 && display.softwareDimmingFactor < 0.999 {
                 GammaService.shared.setDimmingFactor(1.0, for: display, persist: true)
             }
@@ -475,7 +485,6 @@ public final class BrightnessService: @unchecked Sendable {
     ) {
         ddcLock.lock()
         guard operationGeneration.isCurrentTopology(topology, for: displayID) else {
-            ddcPumpActive.remove(displayID)
             ddcLock.unlock()
             return
         }
@@ -503,7 +512,6 @@ public final class BrightnessService: @unchecked Sendable {
 
         ddcLock.lock()
         guard operationGeneration.isCurrentTopology(topology, for: displayID) else {
-            ddcPumpActive.remove(displayID)
             ddcLock.unlock()
             return
         }
@@ -560,40 +568,57 @@ public final class BrightnessService: @unchecked Sendable {
     }
 
     private func handleDDCWriteFailure(target: PendingDDCTarget, for displayID: CGDirectDisplayID) {
-        let fallbackTarget: PendingDDCTarget? = ddcLock.withLock {
+        enum FailureAction {
+            case staleTopology
+            case continuePump
+            case fallback(PendingDDCTarget)
+        }
+
+        let action: FailureAction = ddcLock.withLock {
             guard operationGeneration.isCurrentTopology(target.token, for: displayID) else {
-                return nil
+                return .staleTopology
             }
             let streak = (ddcFailStreak[displayID] ?? 0) + 1
             ddcFailStreak[displayID] = streak
-            guard streak >= 3 else { return nil }
+            guard streak >= 3 else { return .continuePump }
 
             ddcAvailable[displayID] = false
             let latest = pendingDDCTarget.removeValue(forKey: displayID) ?? target
             ddcPumpActive.remove(displayID)
-            return latest
+            return .fallback(latest)
         }
 
-        guard let fallback = fallbackTarget else {
+        let fallback: PendingDDCTarget
+        switch action {
+        case .staleTopology:
+            return
+        case .continuePump:
             pumpDDCWrite(for: displayID, topology: target.token)
             return
+        case .fallback(let targetToFallback):
+            fallback = targetToFallback
         }
 
         FoveaLog.brightness.notice(
             "display \(displayID, privacy: .public): 3 consecutive DDC brightness writes failed; falling back to software gamma"
         )
         Task { @MainActor in
+            let isSoftBlanked = BrightnessScreenOffController.shared.isSoftBlanked(displayID)
             guard let display = self.displayLookup?(displayID) else {
-                let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(fallback.percent))
-                GammaService.shared.applyDimming(factor: factor, for: displayID)
+                if !isSoftBlanked {
+                    let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(fallback.percent))
+                    GammaService.shared.applyDimming(factor: factor, for: displayID)
+                }
                 return
             }
             display.performBatchUpdate { d in
                 d.ddcSupported = false
                 d.brightnessControlMode = .software
             }
-            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(fallback.percent))
-            GammaService.shared.setDimmingFactor(factor, for: display, persist: true)
+            if !isSoftBlanked {
+                let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(fallback.percent))
+                GammaService.shared.setDimmingFactor(factor, for: display, persist: true)
+            }
         }
     }
 

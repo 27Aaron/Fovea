@@ -27,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMenuPanel()
         setupStatusItem()
         setupNotifications()
+        MediaKeyService.shared.onBrightnessKeyEvent = { event in
+            BrightnessScreenOffController.shared.handleBrightnessKeyEvent(event)
+        }
         MediaKeyService.shared.syncWithSettings()
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)

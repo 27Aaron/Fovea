@@ -29,8 +29,10 @@ final class ScreenAlignmentController {
     }
 
     private static let seamProximityThresholdPt: Double = 140.0
+    private static let inactivityTimeout: TimeInterval = 600.0
 
     private(set) var isActive = false
+    private var lastActivityUptime: TimeInterval = 0
 
     private var initialSnapshot: [AlignedDisplaySnapshot] = []
     private var committedSnapshot: [AlignedDisplaySnapshot] = []
@@ -82,6 +84,7 @@ final class ScreenAlignmentController {
         }
 
         isActive = true
+        lastActivityUptime = ProcessInfo.processInfo.systemUptime
         sessionToken = UUID()
         initialSnapshot = displays
         committedSnapshot = displays
@@ -441,12 +444,13 @@ final class ScreenAlignmentController {
     }
 
     private func syncDisplayFocusStates(animated: Bool) {
+        let shouldAnimate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let draggingID = dragSession?.draggingDisplayID
         for (displayID, entry) in stateOverlays {
             entry.view.setDisplayState(
                 isFocused: displayID == focusedDisplayID,
                 isDragging: displayID == draggingID,
-                animated: animated
+                animated: shouldAnimate
             )
         }
     }
@@ -460,8 +464,19 @@ final class ScreenAlignmentController {
         }
     }
 
+    private func markUserActivity() {
+        lastActivityUptime = ProcessInfo.processInfo.systemUptime
+    }
+
     private func pollCursorFocusAndProximity() {
         guard isActive else { return }
+
+        if dragSession == nil,
+           (ProcessInfo.processInfo.systemUptime - lastActivityUptime) >= Self.inactivityTimeout {
+            TemotoFileLogger.shared.info("Screen alignment timed out after 10 minutes of inactivity", category: .ui)
+            cancelAndRestore()
+            return
+        }
 
         let mouseAppKit = NSEvent.mouseLocation
         let targetFocusedID: CGDirectDisplayID?
@@ -489,6 +504,7 @@ final class ScreenAlignmentController {
             return
         }
         lastPolledMouseAppKit = mouseAppKit
+        markUserActivity()
 
         let mouseCG = cgPoint(fromAppKit: mouseAppKit)
         var nearestSeam: (seam: DisplaySeam, distance: Double)?
@@ -627,6 +643,7 @@ final class ScreenAlignmentController {
     }
 
     private func handleDragBegan(displayID: CGDirectDisplayID, seamID: String, startMouseAppKit: NSPoint) {
+        markUserActivity()
         guard let seam = seams.first(where: { $0.id == seamID }),
               let partnerID = seam.partner(of: displayID),
               let partnerSnapshot = workingSnapshot.first(where: { $0.displayID == partnerID }) else {
@@ -673,6 +690,7 @@ final class ScreenAlignmentController {
         currentMouseAppKit: NSPoint,
         optionHeld: Bool
     ) {
+        markUserActivity()
         guard let session = dragSession, session.seam.id == seamID else { return }
 
         let currentCG = cgPoint(fromAppKit: currentMouseAppKit)
@@ -735,6 +753,7 @@ final class ScreenAlignmentController {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
+        markUserActivity()
         switch event.keyCode {
         case 53: // Escape
             cancelAndRestore()

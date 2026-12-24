@@ -68,8 +68,10 @@ public final class HiDPIService {
             }
         }
 
-        displayManager.onTopologyChanged = { online in
-            MirroredModeService.shared.reconcile(online: online)
+        displayManager.onTopologyChanged = { [weak displayManager] online in
+            if displayManager?.isWakeTopologyFrozen != true {
+                MirroredModeService.shared.reconcile(online: online)
+            }
             DisplayColorModeService.shared.scheduleProtectedRestore(
                 using: liveDisplaysProvider,
                 delays: [0.5, 1.5, 3.0, 5.0]

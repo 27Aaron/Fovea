@@ -788,7 +788,7 @@ final class MenuPanelViewController: NSViewController {
         }
         let targetPanelHeight = willHaveAnyExpanded ? max(naturalTargetHeight, steadyHeight) : naturalTargetHeight
 
-        guard animated else {
+        guard animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             for plan in plans {
                 plan.applyInContext(false)
                 plan.complete()
@@ -828,6 +828,14 @@ final class MenuPanelViewController: NSViewController {
         let baseStackHeight = ceil(cardsStack.fittingSize.height)
         let naturalTargetHeight = headerHeight + max(0, baseStackHeight + delta) + verticalPadding + 2
         let targetPanelHeight = max(naturalTargetHeight, steadyHeight)
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            apply()
+            finish()
+            onPreferredHeightChanged?(targetPanelHeight)
+            updateBottomOverflowFade()
+            return
+        }
 
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = duration

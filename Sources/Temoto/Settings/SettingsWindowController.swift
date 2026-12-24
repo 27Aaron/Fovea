@@ -79,6 +79,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
+    private var holdBlankSwitch: NSSwitch?
     private var syncInputSwitch: NSSwitch?
     private var hotkeyTargetPopUp: TemotoPopUpButton?
     private var hotkeyTargetOptions: [InputHotkeyTarget] = []
@@ -209,7 +210,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         window?.title = "Temoto · \(tab.title)"
         refreshDynamicStates()
 
-        if animated && window?.isVisible == true {
+        if animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             tabView.alphaValue = 0
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Self.tabFadeDuration
@@ -278,6 +279,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         subZeroDimmingSwitch = nil
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
+        holdBlankSwitch = nil
         syncInputSwitch = nil
         hotkeyTargetPopUp = nil
         hotkeyTargetOptions = []
@@ -542,9 +544,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         volumeKeySwitch = volSwitch
 
+        let (holdBlankRow, holdSwitch) = makeSettingRow(
+            iconName: "moon.zzz.fill",
+            iconTint: .systemPurple,
+            title: "长按亮度减 3 秒软熄屏（外接屏）",
+            subtitle: "未开启低于 0% 夜间调光时，降至 1% 松手再长按亮度减 3 秒可零亮度软熄屏，轻按亮度键即唤醒",
+            isOn: settings.holdBrightnessDownToBlank,
+            action: #selector(handleHoldBrightnessBlankToggled(_:))
+        )
+        holdBlankSwitch = holdSwitch
+
         keysStack.addArrangedSubview(brightRow)
         keysStack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
         keysStack.addArrangedSubview(volRow)
+        keysStack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
+        keysStack.addArrangedSubview(holdBlankRow)
         for arranged in keysStack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: keysStack.widthAnchor).isActive = true
         }
@@ -1039,7 +1053,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             card.bottomAnchor.constraint(equalTo: cardHost.bottomAnchor)
         ])
 
-        if animated && window?.isVisible == true {
+        if animated && window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             card.alphaValue = 0
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = Self.tabFadeDuration
@@ -1183,6 +1197,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             inner.addArrangedSubview(disableVolRow)
             inner.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(disableDDCRow)
+            inner.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
+            inner.addArrangedSubview(buildManualDiagonalRow(for: display))
             inner.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(buildCustomInputPortsSection(for: display))
         }
@@ -1350,6 +1366,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
+        holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
         syncInputSwitch?.state = settings.syncInputSwitchAcrossDisplays ? .on : .off
         refreshInputHotkeysUI()
         refreshAccessibilityUI()
@@ -1434,6 +1451,63 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     @objc private func handleInterceptVolumeToggled(_ sender: NSSwitch) {
         settings.interceptVolumeKeys = (sender.state == .on)
         actions.onMediaKeySettingsChanged()
+    }
+
+    @objc private func handleHoldBrightnessBlankToggled(_ sender: NSSwitch) {
+        settings.holdBrightnessDownToBlank = (sender.state == .on)
+    }
+
+    private func buildManualDiagonalRow(for display: DisplayInfo) -> NSView {
+        let uuid = display.displayUUID
+        let currentInches = settings.manualDiagonalInches(for: uuid)
+        let statusText = currentInches.map { String(format: "当前覆盖：%.1f 英寸（用于对齐标尺物理刻度）", $0) }
+            ?? "自动读取 EDID 物理尺寸（若标尺比例不准可手动指定对角线英寸）"
+        let buttonTitle = currentInches.map { String(format: "%.1f″", $0) } ?? "设置英寸"
+        let editBtn = TemotoActionPillButton(title: buttonTitle, symbolName: "ruler", height: 26)
+        editBtn.onClick = { [weak self] in
+            self?.promptManualDiagonalInches(for: display)
+        }
+        return wrapSettingRow(
+            iconTile: nil,
+            title: "对齐标尺物理尺寸校准",
+            subtitle: statusText,
+            control: editBtn
+        )
+    }
+
+    private func promptManualDiagonalInches(for display: DisplayInfo) {
+        let uuid = display.displayUUID
+        let alert = NSAlert()
+        alert.messageText = "设置屏幕物理对角线尺寸"
+        alert.informativeText = "输入「\(display.name)」的实际对角线英寸数（5–120，如 27 或 31.5）；留空则恢复自动读取 EDID："
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "恢复自动")
+        alert.addButton(withTitle: "取消")
+
+        let field = NSTextField(string: settings.manualDiagonalInches(for: uuid).map { String(format: "%.1f", $0) } ?? "")
+        field.placeholderString = "例如 27.0"
+        field.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
+        alert.accessoryView = field
+
+        let response = alert.runModal()
+        if response == .alertSecondButtonReturn {
+            settings.setManualDiagonalInches(nil, for: uuid)
+            rebuildDisplaysSelectionUI(animated: false)
+            return
+        }
+        guard response == .alertFirstButtonReturn else { return }
+
+        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            settings.setManualDiagonalInches(nil, for: uuid)
+        } else if let value = Double(trimmed), value >= 5.0, value <= 120.0 {
+            settings.setManualDiagonalInches(value, for: uuid)
+        } else {
+            NSSound.beep()
+            return
+        }
+        rebuildDisplaysSelectionUI(animated: false)
     }
 
     @objc private func handleSyncInputSwitchToggled(_ sender: NSSwitch) {

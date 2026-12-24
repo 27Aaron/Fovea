@@ -71,21 +71,30 @@ final class MenuPanel: NSPanel {
     func showAnchored(to button: NSStatusBarButton, contentHeight: CGFloat) {
         anchorStatusButton = button
         let targetFrame = anchoredFrame(for: button, height: contentHeight)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-        var startFrame = targetFrame
-        startFrame.origin.y += 5
-        setFrame(startFrame, display: true)
-        alphaValue = 0
+        if reduceMotion {
+            setFrame(targetFrame, display: true)
+            alphaValue = 1.0
+            makeKeyAndOrderFront(nil)
+            makeFirstResponder(nil)
+            NSApp.activate(ignoringOtherApps: false)
+        } else {
+            var startFrame = targetFrame
+            startFrame.origin.y += 5
+            setFrame(startFrame, display: true)
+            alphaValue = 0
 
-        makeKeyAndOrderFront(nil)
-        makeFirstResponder(nil)
-        NSApp.activate(ignoringOtherApps: false)
+            makeKeyAndOrderFront(nil)
+            makeFirstResponder(nil)
+            NSApp.activate(ignoringOtherApps: false)
 
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            animator().setFrame(targetFrame, display: true)
-            animator().alphaValue = 1.0
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.14
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animator().setFrame(targetFrame, display: true)
+                animator().alphaValue = 1.0
+            }
         }
 
         installEventMonitors()
@@ -99,7 +108,7 @@ final class MenuPanel: NSPanel {
             return
         }
 
-        if animated {
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = TemotoMotion.cardExpandDuration
                 ctx.timingFunction = TemotoMotion.silkyDeceleration
@@ -132,7 +141,7 @@ final class MenuPanel: NSPanel {
         guard isVisible else { return }
         removeEventMonitors()
 
-        if !animated {
+        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             orderOut(nil)
             onDismiss?()
             return

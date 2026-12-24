@@ -152,20 +152,22 @@ final class AlignmentDisplayStateView: NSView {
     }
 
     private func applyVisualState(animated: Bool) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let shouldAnimate = animated && !reduceMotion
         updateStatusPillContent()
 
-        if isFocusedState && !isDraggingState {
+        if isFocusedState && !isDraggingState && !reduceMotion {
             startBreathingIfNeeded()
-        } else if isFocusedState && isDraggingState {
+        } else if isFocusedState {
             stopAnimations()
             bracketsLayer.opacity = 1.0
-        } else if !animated {
+        } else if !shouldAnimate {
             stopAnimations()
         }
 
         CATransaction.begin()
-        CATransaction.setDisableActions(!animated)
-        if animated {
+        CATransaction.setDisableActions(!shouldAnimate)
+        if shouldAnimate {
             CATransaction.setAnimationDuration(0.20)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
         }
@@ -213,7 +215,7 @@ final class AlignmentDisplayStateView: NSView {
     }
 
     private func startBreathingIfNeeded() {
-        guard !isBreathing else { return }
+        guard !isBreathing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         isBreathing = true
 
         let anim = CABasicAnimation(keyPath: "opacity")

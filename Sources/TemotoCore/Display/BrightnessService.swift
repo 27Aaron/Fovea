@@ -305,6 +305,12 @@ public final class BrightnessService: @unchecked Sendable {
         let clamped = min(100, max(0, percent))
         let displayID = display.displayID
         display.brightness = clamped
+        if clamped > 0 {
+            BrightnessScreenOffController.shared.handleExternalBrightnessChange(
+                for: displayID,
+                brightness: clamped
+            )
+        }
 
         if display.isBuiltin || display.isAppleNativeDisplay {
             display.brightnessControlMode = .native

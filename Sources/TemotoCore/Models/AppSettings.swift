@@ -11,6 +11,7 @@ public final class AppSettings {
         static let interceptBrightnessKeys = "temoto.interceptBrightnessKeys"
         static let interceptVolumeKeys = "temoto.interceptVolumeKeys"
         static let allowSubZeroDimming = "temoto.allowSubZeroDimming"
+        static let holdBrightnessDownToBlank = "temoto.holdBrightnessDownToBlank"
         static let launchAtLogin = "temoto.launchAtLogin"
         static let showOSD = "temoto.showOSD"
         static let syncInputSwitchAcrossDisplays = "temoto.syncInputSwitchAcrossDisplays"
@@ -32,6 +33,7 @@ public final class AppSettings {
         static let savedColorModes = "temoto.perDisplay.savedColorModes"
         static let colorModeProtectionDisabledUUIDs = "temoto.perDisplay.colorModeProtectionDisabledUUIDs"
         static let gpuDitheringDisabledUUIDs = "temoto.perDisplay.gpuDitheringDisabledUUIDs"
+        static let manualDiagonalInches = "temoto.perDisplay.manualDiagonalInches"
         static let collapsedDisplayCardUUIDs = "temoto.perDisplay.collapsedDisplayCardUUIDs"
     }
 
@@ -63,6 +65,15 @@ public final class AppSettings {
         set {
             guard newValue != allowSubZeroDimming else { return }
             defaults.set(newValue, forKey: Keys.allowSubZeroDimming)
+            postChanged()
+        }
+    }
+
+    public var holdBrightnessDownToBlank: Bool {
+        get { defaults.object(forKey: Keys.holdBrightnessDownToBlank) as? Bool ?? true }
+        set {
+            guard newValue != holdBrightnessDownToBlank else { return }
+            defaults.set(newValue, forKey: Keys.holdBrightnessDownToBlank)
             postChanged()
         }
     }
@@ -342,6 +353,25 @@ public final class AppSettings {
 
     public func setGPUDitheringDisabled(_ disabled: Bool, for uuid: String) {
         updateStringSet(forKey: Keys.gpuDitheringDisabledUUIDs, uuid: uuid, included: disabled)
+    }
+
+    public func manualDiagonalInches(for uuid: String) -> Double? {
+        let dict = defaults.dictionary(forKey: Keys.manualDiagonalInches) as? [String: Double] ?? [:]
+        guard let value = dict[uuid], value.isFinite, value >= 5.0, value <= 120.0 else {
+            return nil
+        }
+        return value
+    }
+
+    public func setManualDiagonalInches(_ inches: Double?, for uuid: String) {
+        var dict = defaults.dictionary(forKey: Keys.manualDiagonalInches) as? [String: Double] ?? [:]
+        if let inches, inches.isFinite, inches >= 5.0, inches <= 120.0 {
+            dict[uuid] = inches
+        } else {
+            dict.removeValue(forKey: uuid)
+        }
+        defaults.set(dict, forKey: Keys.manualDiagonalInches)
+        postChanged()
     }
 
     public func isDisplayCardCollapsed(for uuid: String) -> Bool {

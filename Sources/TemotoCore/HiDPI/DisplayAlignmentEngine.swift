@@ -47,7 +47,8 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         name: String,
         frame: DisplayFrame,
         physicalSizeMM: CGSize,
-        rotationDegrees: Int = 0
+        rotationDegrees: Int = 0,
+        manualDiagonalInches: Double? = nil
     ) {
         self.displayID = displayID
         self.name = name
@@ -55,16 +56,51 @@ public struct AlignedDisplaySnapshot: Identifiable, Equatable, Sendable {
         self.physicalSizeMM = Self.orientedPhysicalSizeMM(
             rawSizeMM: physicalSizeMM,
             frame: frame,
-            rotationDegrees: rotationDegrees
+            rotationDegrees: rotationDegrees,
+            manualDiagonalInches: manualDiagonalInches
         )
+    }
+
+    /// Computes physical width and height in millimeters from a user-provided diagonal size and desktop aspect ratio.
+    public static func physicalSizeMM(forDiagonalInches inches: Double, frame: DisplayFrame) -> CGSize? {
+        guard inches.isFinite, inches >= 5.0, inches <= 120.0,
+              frame.width > 0, frame.height > 0 else {
+            return nil
+        }
+        let diagMM = inches * 25.4
+        let w = Double(frame.width)
+        let h = Double(frame.height)
+        let aspectHypot = hypot(w, h)
+        guard aspectHypot > 0 else { return nil }
+        return CGSize(
+            width: diagMM * (w / aspectHypot),
+            height: diagMM * (h / aspectHypot)
+        )
+    }
+
+    /// Includes real physical displays and extended Sidecar/AirPlay screens (`>= 320x240`), excluding virtual placeholders and DFR.
+    public static func isWorkspaceCalibratable(
+        isBuiltin: Bool,
+        isVirtual: Bool,
+        isAirPlay: Bool,
+        frame: DisplayFrame
+    ) -> Bool {
+        if isBuiltin { return true }
+        if !isVirtual && !isAirPlay { return true }
+        return isAirPlay && !isVirtual && frame.width >= 320 && frame.height >= 240
     }
 
     /// Normalizes reported physical dimensions to match desktop orientation (swapping landscape EDID size for portrait displays).
     public static func orientedPhysicalSizeMM(
         rawSizeMM: CGSize,
         frame: DisplayFrame,
-        rotationDegrees: Int = 0
+        rotationDegrees: Int = 0,
+        manualDiagonalInches: Double? = nil
     ) -> CGSize {
+        if let manualDiagonalInches,
+           let overrideSize = physicalSizeMM(forDiagonalInches: manualDiagonalInches, frame: frame) {
+            return overrideSize
+        }
         let fallbackW = max(1.0, Double(frame.width) / 4.3)
         let fallbackH = max(1.0, Double(frame.height) / 4.3)
         let hasValidW = rawSizeMM.width > 1.0 && rawSizeMM.width.isFinite
@@ -519,17 +555,102 @@ public enum DisplayAlignmentMath {
     }
 }
 
+/// Protects saved display topology and virtual mirrors during brief post-wake partial enumeration windows.
+public struct WakeTopologyFreezeGate: Equatable, Sendable {
+    public static let defaultFreezeDuration: TimeInterval = 8.0
+
+    public let freezeDuration: TimeInterval
+    private var isSleeping = false
+    private var expectedDisplayCount = 0
+    private var freezeUntilUptime: TimeInterval?
+
+    public init(freezeDuration: TimeInterval = Self.defaultFreezeDuration) {
+        self.freezeDuration = max(0.5, freezeDuration)
+    }
+
+    public mutating func beginSleep(expectedDisplayCount: Int) {
+        isSleeping = true
+        self.expectedDisplayCount = max(0, expectedDisplayCount)
+        freezeUntilUptime = nil
+    }
+
+    public mutating func beginWake(at uptime: TimeInterval) {
+        isSleeping = false
+        if expectedDisplayCount > 1 {
+            freezeUntilUptime = uptime + freezeDuration
+        } else {
+            freezeUntilUptime = nil
+        }
+    }
+
+    public mutating func shouldSuppressTransientMutation(
+        currentDisplayCount: Int,
+        at uptime: TimeInterval
+    ) -> Bool {
+        if isSleeping { return true }
+        guard let deadline = freezeUntilUptime else { return false }
+        if currentDisplayCount >= expectedDisplayCount || uptime >= deadline {
+            freezeUntilUptime = nil
+            return false
+        }
+        return true
+    }
+
+    public func isFrozen(at uptime: TimeInterval) -> Bool {
+        if isSleeping { return true }
+        guard let deadline = freezeUntilUptime else { return false }
+        return uptime < deadline
+    }
+
+    public mutating func reset() {
+        isSleeping = false
+        expectedDisplayCount = 0
+        freezeUntilUptime = nil
+    }
+}
+
 public enum DisplayAlignmentEngine {
     @MainActor
     public static func captureActiveDisplays() -> [AlignedDisplaySnapshot] {
         let frames = DisplayArrangementMath.captureActiveFrames()
-        let snapshots = frames.map { frame in
-            AlignedDisplaySnapshot(
+        let snapshots: [AlignedDisplaySnapshot] = frames.compactMap { frame in
+            let isBuiltin = CGHelpers.isBuiltin(frame.id)
+            let infoDict = CGHelpers.displayInfoDictionary(for: frame.id)
+            let boolFlag: (String) -> Bool = { key in
+                guard let raw = infoDict?[key] else { return false }
+                if let b = raw as? Bool { return b }
+                if let n = raw as? NSNumber { return n.intValue != 0 }
+                return false
+            }
+            let hasLocation = ((infoDict?[kIODisplayLocationKey] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            let flags = DisplayPowerPolicy.classifyDisplayFlags(
+                isBuiltin: isBuiltin,
+                isVirtualDeviceFlag: boolFlag("kCGDisplayIsVirtualDevice")
+                    || VirtualDisplayService.isTemotoVirtualDisplay(frame.id),
+                isAirPlayFlag: boolFlag("kCGDisplayIsAirPlay"),
+                isDfrFlag: boolFlag("kCGDisplayIsDFR"),
+                hasIODisplayLocation: hasLocation,
+                vendorID: CGHelpers.vendorID(for: frame.id),
+                productID: CGHelpers.productID(for: frame.id)
+            )
+            guard AlignedDisplaySnapshot.isWorkspaceCalibratable(
+                isBuiltin: isBuiltin,
+                isVirtual: flags.isVirtual,
+                isAirPlay: flags.isAirPlay,
+                frame: frame
+            ) else {
+                return nil
+            }
+            let uuid = CGHelpers.stableUUID(for: frame.id)
+            let manualInches = AppSettings.shared.manualDiagonalInches(for: uuid)
+            return AlignedDisplaySnapshot(
                 displayID: frame.id,
                 name: CGHelpers.displayName(for: frame.id),
                 frame: frame,
                 physicalSizeMM: CGDisplayScreenSize(frame.id),
-                rotationDegrees: CGHelpers.rotationDegrees(for: frame.id)
+                rotationDegrees: CGHelpers.rotationDegrees(for: frame.id),
+                manualDiagonalInches: manualInches
             )
         }
         return snapshots.sorted { lhs, rhs in

@@ -44,6 +44,7 @@ public final class DisplayManager {
 
     private var isStarted = false
     private var knownOnlineIDs: Set<CGDirectDisplayID> = []
+    private var wakeFreezeGate = WakeTopologyFreezeGate()
     private var reconfigDebounceTask: Task<Void, Never>?
     private var wakeRecoveryTask: Task<Void, Never>?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -53,6 +54,11 @@ public final class DisplayManager {
         BrightnessService.shared.displayLookup = { [weak self] displayID in
             self?.display(for: displayID)
         }
+    }
+
+    /// True during sleep or brief post-wake partial enumeration before all monitors return.
+    public var isWakeTopologyFrozen: Bool {
+        wakeFreezeGate.isFrozen(at: ProcessInfo.processInfo.systemUptime)
     }
 
     public func display(for displayID: CGDirectDisplayID) -> DisplayInfo? {
@@ -158,6 +164,7 @@ public final class DisplayManager {
         GlobalHotkeyService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()
         onWillTerminate?()
+        BrightnessScreenOffController.shared.restoreAllSoftBlanked()
         _ = DisplayPowerService.shared.restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: true)
         DisplayPowerService.shared.stop()
         GammaService.shared.restoreAllDisplaysSync()
@@ -172,6 +179,7 @@ public final class DisplayManager {
         for removedID in removedIDs {
             DDCService.shared.clearCache(for: removedID)
             BrightnessService.shared.invalidateState(for: removedID)
+            BrightnessScreenOffController.shared.invalidate(for: removedID)
             VolumeService.shared.invalidate(for: removedID)
             InputSourceService.shared.invalidate(for: removedID)
             GammaService.shared.invalidate(for: removedID)
@@ -300,6 +308,11 @@ public final class DisplayManager {
         }
 
         displays = updatedList
+        let activePhysicalCount = updatedList.filter { !$0.isVirtual }.count
+        _ = wakeFreezeGate.shouldSuppressTransientMutation(
+            currentDisplayCount: activePhysicalCount,
+            at: ProcessInfo.processInfo.systemUptime
+        )
         DisplayPowerService.shared.syncActiveDisplays(onlineSet: onlineSet)
         DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "topology-refresh")
         onTopologyChanged?(onlineSet)
@@ -364,12 +377,14 @@ public final class DisplayManager {
 
     private func handleDisplaysWillSleep() {
         TemotoLog.display.notice("displays going to sleep")
+        wakeFreezeGate.beginSleep(expectedDisplayCount: displays.filter { !$0.isVirtual }.count)
         wakeRecoveryTask?.cancel()
         onDisplaysWillSleep?(displays)
     }
 
     private func handleDisplaysDidWake() {
         TemotoLog.display.notice("displays woke; scheduling DDC & HiDPI recovery")
+        wakeFreezeGate.beginWake(at: ProcessInfo.processInfo.systemUptime)
         DDCService.shared.resetFailureStateAfterWake()
         VolumeService.shared.forgetAudioOutputTies()
 

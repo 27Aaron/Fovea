@@ -80,15 +80,21 @@ final class OSDHUDController {
 
         dismissTimer?.invalidate()
 
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if !panel.isVisible || panel.alphaValue < 0.99 {
-            if !panel.isVisible {
-                panel.alphaValue = 0
+            if reduceMotion {
+                panel.alphaValue = 1.0
                 panel.orderFrontRegardless()
-            }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.12
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().alphaValue = 1.0
+            } else {
+                if !panel.isVisible {
+                    panel.alphaValue = 0
+                    panel.orderFrontRegardless()
+                }
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.12
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    panel.animator().alphaValue = 1.0
+                }
             }
         }
 
@@ -100,6 +106,10 @@ final class OSDHUDController {
     }
 
     private func fadeOut() {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.orderOut(nil)
+            return
+        }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.30
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)

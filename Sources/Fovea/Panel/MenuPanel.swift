@@ -7,14 +7,22 @@ final class MenuPanel: NSPanel {
     private static let screenPadding: CGFloat = FoveaSpace.x2
     private static let statusBarGap: CGFloat = FoveaSpace.x2
 
-    private var globalMouseMonitor: Any?
-    private var localMouseMonitor: Any?
+    nonisolated(unsafe) private var globalMouseMonitor: Any?
+    nonisolated(unsafe) private var localMouseMonitor: Any?
     private var suppressDismissFromNotification = false
-    private var suppressNotificationToken: NSObjectProtocol?
+    nonisolated(unsafe) private var suppressNotificationToken: NSObjectProtocol?
+    nonisolated(unsafe) private var resignKeyToken: NSObjectProtocol?
+    nonisolated(unsafe) private var resignActiveToken: NSObjectProtocol?
     private weak var anchorStatusButton: NSStatusBarButton?
     private var visibilityGeneration: UInt64 = 0
+    private var anchoredTopY: CGFloat?
+    private(set) var isDismissing = false
 
     var onDismiss: (() -> Void)?
+
+    var isEffectivelyVisible: Bool {
+        isVisible && !isDismissing
+    }
 
     var isDismissSuppressed: Bool {
         suppressDismissFromNotification || PanelDismissSuppressor.shared.isSuppressed
@@ -57,6 +65,50 @@ final class MenuPanel: NSPanel {
                 self?.suppressDismissFromNotification = suppress
             }
         }
+
+        resignKeyToken = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: self,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isEffectivelyVisible, !self.isDismissSuppressed, self.attachedSheet == nil else {
+                    return
+                }
+                self.dismiss()
+            }
+        }
+
+        resignActiveToken = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isEffectivelyVisible, !self.isDismissSuppressed, self.attachedSheet == nil else {
+                    return
+                }
+                self.dismiss()
+            }
+        }
+    }
+
+    deinit {
+        if let monitor = globalMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        if let monitor = localMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        if let token = suppressNotificationToken {
+            NotificationCenter.default.removeObserver(token)
+        }
+        if let token = resignKeyToken {
+            NotificationCenter.default.removeObserver(token)
+        }
+        if let token = resignActiveToken {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     override var canBecomeKey: Bool { true }
@@ -64,18 +116,30 @@ final class MenuPanel: NSPanel {
 
     func tearDown() {
         visibilityGeneration &+= 1
+        isDismissing = false
+        anchoredTopY = nil
         removeEventMonitors()
         if let token = suppressNotificationToken {
             NotificationCenter.default.removeObserver(token)
             suppressNotificationToken = nil
+        }
+        if let token = resignKeyToken {
+            NotificationCenter.default.removeObserver(token)
+            resignKeyToken = nil
+        }
+        if let token = resignActiveToken {
+            NotificationCenter.default.removeObserver(token)
+            resignActiveToken = nil
         }
         orderOut(nil)
     }
 
     func showAnchored(to button: NSStatusBarButton, contentHeight: CGFloat) {
         visibilityGeneration &+= 1
+        isDismissing = false
         anchorStatusButton = button
         let targetFrame = anchoredFrame(for: button, height: contentHeight)
+        anchoredTopY = targetFrame.maxY
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         if reduceMotion {
@@ -108,10 +172,12 @@ final class MenuPanel: NSPanel {
     }
 
     func updateContentHeight(_ desiredHeight: CGFloat, animated: Bool = true) {
-        guard isVisible else { return }
+        guard isEffectivelyVisible else { return }
 
         let targetFrame = targetFrameKeepingTopAnchor(forDesiredHeight: desiredHeight)
-        guard abs(targetFrame.height - frame.height) > 0.5 || abs(targetFrame.origin.y - frame.origin.y) > 0.5 else {
+        guard abs(targetFrame.height - frame.height) > 0.5
+            || abs(targetFrame.origin.y - frame.origin.y) > 0.5
+            || abs(targetFrame.origin.x - frame.origin.x) > 0.5 else {
             return
         }
 
@@ -127,9 +193,11 @@ final class MenuPanel: NSPanel {
     }
 
     func animateFrameWithinCurrentContext(forDesiredHeight desiredHeight: CGFloat) {
-        guard isVisible else { return }
+        guard isEffectivelyVisible else { return }
         let targetFrame = targetFrameKeepingTopAnchor(forDesiredHeight: desiredHeight)
-        guard abs(targetFrame.height - frame.height) > 0.5 || abs(targetFrame.origin.y - frame.origin.y) > 0.5 else {
+        guard abs(targetFrame.height - frame.height) > 0.5
+            || abs(targetFrame.origin.y - frame.origin.y) > 0.5
+            || abs(targetFrame.origin.x - frame.origin.x) > 0.5 else {
             return
         }
         animator().setFrame(targetFrame, display: true)
@@ -139,24 +207,30 @@ final class MenuPanel: NSPanel {
         let targetScreen = screen ?? screenForAnchor(anchorStatusButton) ?? NSScreen.main
         let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let clampedHeight = clampHeight(desiredHeight, in: visibleFrame)
-        let topY = min(visibleFrame.maxY - Self.statusBarGap, frame.maxY)
+        let topY = min(visibleFrame.maxY - Self.statusBarGap, anchoredTopY ?? frame.maxY)
         let newY = max(visibleFrame.minY + Self.screenPadding, round(topY - clampedHeight))
-        return NSRect(x: frame.origin.x, y: newY, width: Self.panelWidth, height: clampedHeight)
+        let minX = visibleFrame.minX + Self.screenPadding
+        let maxX = visibleFrame.maxX - Self.panelWidth - Self.screenPadding
+        let clampedX = min(maxX, max(minX, frame.origin.x))
+        return NSRect(x: clampedX, y: newY, width: Self.panelWidth, height: clampedHeight)
     }
 
     func dismiss(animated: Bool = true) {
         guard isVisible else { return }
+        if animated && isDismissing { return }
         visibilityGeneration &+= 1
         let expectedGeneration = visibilityGeneration
         removeEventMonitors()
 
         if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            isDismissing = false
             orderOut(nil)
             alphaValue = 1.0
             onDismiss?()
             return
         }
 
+        isDismissing = true
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.10
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -164,17 +238,12 @@ final class MenuPanel: NSPanel {
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.visibilityGeneration == expectedGeneration else { return }
+                self.isDismissing = false
                 self.orderOut(nil)
                 self.alphaValue = 1.0
                 self.onDismiss?()
             }
         })
-    }
-
-    func maximumAllowedHeight(for button: NSStatusBarButton?) -> CGFloat {
-        let targetScreen = screenForAnchor(button ?? anchorStatusButton) ?? screen ?? NSScreen.main
-        let visibleHeight = targetScreen?.visibleFrame.height ?? 720
-        return max(260, min(680, visibleHeight - 36))
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -193,13 +262,6 @@ final class MenuPanel: NSPanel {
     private func screenForAnchor(_ button: NSStatusBarButton?) -> NSScreen? {
         let mouseLocation = NSEvent.mouseLocation
         if let mouseScreen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) {
-            if let button, let buttonWindow = button.window {
-                let screenRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-                let anchorMid = NSPoint(x: screenRect.midX, y: screenRect.midY)
-                if mouseScreen.frame.contains(anchorMid) {
-                    return mouseScreen
-                }
-            }
             return mouseScreen
         }
         guard let button, let buttonWindow = button.window else { return NSScreen.main }
@@ -266,9 +328,12 @@ final class MenuPanel: NSPanel {
             if let anchorWindow = self.anchorStatusButton?.window, eventWindow === anchorWindow {
                 return event
             }
-            // Ignore AppKit popup and menu tracking windows.
+            // Ignore AppKit popup, menu tracking, and multi-display status bar windows.
             let className = NSStringFromClass(type(of: eventWindow))
-            if className.contains("Menu") || className.contains("Popup") || eventWindow.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
+            if className.contains("Menu")
+                || className.contains("Popup")
+                || className.contains("StatusBar")
+                || eventWindow.level.rawValue >= NSWindow.Level.popUpMenu.rawValue {
                 return event
             }
 

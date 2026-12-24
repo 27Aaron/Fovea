@@ -78,9 +78,8 @@ public final class DisplayManager {
 
         // Sync online UUIDs individually so persisted offline DDC-disabled entries stay intact.
         for id in CGHelpers.onlineDisplays() {
-            if let uuid = CGHelpers.uuidString(for: id) {
-                DDCService.shared.setDDCDisabled(AppSettings.shared.isDDCDisabled(for: uuid), forUUID: uuid)
-            }
+            let uuid = CGHelpers.stableUUID(for: id)
+            DDCService.shared.setDDCDisabled(AppSettings.shared.isDDCDisabled(for: uuid), forUUID: uuid)
         }
 
         let registerStatus = CGDisplayRegisterReconfigurationCallback(
@@ -181,12 +180,7 @@ public final class DisplayManager {
         // Invalidate removed IDs first so reused display IDs never inherit stale state.
         let removedIDs = knownOnlineIDs.subtracting(onlineSet)
         for removedID in removedIDs {
-            DDCService.shared.clearCache(for: removedID)
-            BrightnessService.shared.invalidateState(for: removedID)
-            BrightnessScreenOffController.shared.invalidate(for: removedID)
-            VolumeService.shared.invalidate(for: removedID)
-            InputSourceService.shared.invalidate(for: removedID)
-            GammaService.shared.invalidate(for: removedID)
+            invalidatePerDisplayServices(for: removedID)
         }
         knownOnlineIDs = onlineSet
 
@@ -200,6 +194,9 @@ public final class DisplayManager {
             }
 
             let uuid = CGHelpers.stableUUID(for: displayID)
+            if let existing = existingByID[displayID], existing.displayUUID != uuid {
+                invalidatePerDisplayServices(for: displayID)
+            }
             let isBuiltin = CGHelpers.isBuiltin(displayID)
             let isVirtual = isVirtualDisplay?(displayID) ?? false
             let isAppleNative = BrightnessService.hasNativeBrightness(for: displayID)
@@ -404,11 +401,24 @@ public final class DisplayManager {
         onDisplaysWillSleep?(displays)
     }
 
+    private func invalidatePerDisplayServices(for displayID: CGDirectDisplayID) {
+        DDCService.shared.clearCache(for: displayID)
+        BrightnessService.shared.invalidateState(for: displayID)
+        BrightnessScreenOffController.shared.invalidate(for: displayID)
+        VolumeService.shared.invalidate(for: displayID)
+        InputSourceService.shared.invalidate(for: displayID)
+        GammaService.shared.invalidate(for: displayID)
+    }
+
     private func handleDisplaysDidWake() {
         FoveaLog.display.notice("displays woke; scheduling DDC & HiDPI recovery")
         wakeFreezeGate.beginWake(at: ProcessInfo.processInfo.systemUptime)
         DDCService.shared.resetFailureStateAfterWake()
         VolumeService.shared.forgetAudioOutputTies()
+        let externalIDs = Set(displays.filter { !$0.isBuiltin && !$0.isVirtual }.map(\.displayID))
+        if !externalIDs.isEmpty {
+            BrightnessService.shared.invalidateTopology(for: externalIDs)
+        }
 
         wakeRecoveryTask?.cancel()
         wakeRecoveryTask = Task { @MainActor [weak self] in

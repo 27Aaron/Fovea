@@ -16,6 +16,10 @@ final class ColorModeSectionView: NSView {
     private var isAnimatingExpansion = false
     private var expansionAnimationToken: UInt64 = 0
     private var currentDisplayUUID: String = ""
+
+    var currentExpandedBodyHeight: CGFloat {
+        bodyClipView.isHidden ? 0 : bodyHeightConstraint.constant
+    }
     private var lastRenderedSnapshot: DisplayColorModeSnapshot?
     private var isUpdatingControls = false
 

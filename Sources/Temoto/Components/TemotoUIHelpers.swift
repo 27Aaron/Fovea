@@ -198,9 +198,25 @@ final class TemotoCardContainerView: NSView {
         }
     }
 
+    var isActiveExpanded: Bool = false {
+        didSet {
+            if oldValue != isActiveExpanded {
+                updateAppearanceColors(animated: true)
+            }
+        }
+    }
+
     func setHoveredHighlight(_ hovered: Bool, animated: Bool) {
         guard isHoveredHighlight != hovered else { return }
         isHoveredHighlight = hovered
+        if !animated {
+            updateAppearanceColors(animated: false)
+        }
+    }
+
+    func setActiveExpanded(_ active: Bool, animated: Bool) {
+        guard isActiveExpanded != active else { return }
+        isActiveExpanded = active
         if !animated {
             updateAppearanceColors(animated: false)
         }
@@ -236,24 +252,44 @@ final class TemotoCardContainerView: NSView {
             let targetBorder: CGColor
 
             if isDark {
-                let bgAlpha: CGFloat = self.isHoveredHighlight ? 0.095 : 0.065
+                let bgAlpha: CGFloat
+                let borderAlpha: CGFloat
+                if self.isActiveExpanded {
+                    bgAlpha = 0.095
+                    borderAlpha = 0.22
+                } else if self.isHoveredHighlight {
+                    bgAlpha = 0.080
+                    borderAlpha = 0.16
+                } else {
+                    bgAlpha = 0.055
+                    borderAlpha = 0.085
+                }
                 targetBg = NSColor.white.withAlphaComponent(bgAlpha).cgColor
                 if self.isHighlightedBorder {
                     targetBorder = NSColor.controlAccentColor
-                        .withAlphaComponent(self.isHoveredHighlight ? 0.62 : 0.48).cgColor
+                        .withAlphaComponent(self.isActiveExpanded || self.isHoveredHighlight ? 0.62 : 0.48).cgColor
                 } else {
-                    targetBorder = NSColor.white
-                        .withAlphaComponent(self.isHoveredHighlight ? 0.22 : 0.10).cgColor
+                    targetBorder = NSColor.white.withAlphaComponent(borderAlpha).cgColor
                 }
             } else {
-                let bgAlpha: CGFloat = self.isHoveredHighlight ? 0.86 : 0.72
+                let bgAlpha: CGFloat
+                let borderAlpha: CGFloat
+                if self.isActiveExpanded {
+                    bgAlpha = 0.88
+                    borderAlpha = 0.14
+                } else if self.isHoveredHighlight {
+                    bgAlpha = 0.78
+                    borderAlpha = 0.11
+                } else {
+                    bgAlpha = 0.64
+                    borderAlpha = 0.065
+                }
                 targetBg = NSColor.white.withAlphaComponent(bgAlpha).cgColor
                 if self.isHighlightedBorder {
                     targetBorder = NSColor.controlAccentColor
-                        .withAlphaComponent(self.isHoveredHighlight ? 0.58 : 0.45).cgColor
+                        .withAlphaComponent(self.isActiveExpanded || self.isHoveredHighlight ? 0.58 : 0.45).cgColor
                 } else {
-                    targetBorder = NSColor.black
-                        .withAlphaComponent(self.isHoveredHighlight ? 0.15 : 0.075).cgColor
+                    targetBorder = NSColor.black.withAlphaComponent(borderAlpha).cgColor
                 }
             }
 

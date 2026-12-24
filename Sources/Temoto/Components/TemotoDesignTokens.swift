@@ -72,8 +72,8 @@ enum TemotoColor {
 }
 
 enum TemotoMotion {
-    static let hoverIntentDelay: TimeInterval = 0.15
-    static let exitGraceDelay: TimeInterval = 0.20
+    static let hoverSwitchDwell: TimeInterval = 0.24
+    static let postSwitchCooldown: CFTimeInterval = 0.38
     static let cardExpandDuration: CFTimeInterval = 0.28
     static let colorModeExpandDuration: CFTimeInterval = 0.24
     static let hoverHighlightDuration: CFTimeInterval = 0.18

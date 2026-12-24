@@ -45,13 +45,12 @@ final class DisplayCardView: NSView {
     private let collapseButton = TemotoIconButton(
         symbolName: "chevron.right",
         accessibilityLabel: "展开显示设置",
-        tooltip: "点击展开并固定显示设置",
+        tooltip: "悬停或点击展开",
         pointSize: 11,
         weight: .semibold,
         dimension: TemotoGestalt.iconButtonSize
     )
     private(set) var isExpanded: Bool = false
-    private(set) var isPinned: Bool = false
     private(set) var isHovered: Bool = false
     private(set) var hasCollapsibleDetails: Bool = false
     private var isAnimatingDrawer: Bool = false
@@ -107,9 +106,13 @@ final class DisplayCardView: NSView {
         brightnessSlider.isActivelyDragging || volumeSlider.isActivelyDragging
     }
 
+    var currentDetailsHeight: CGFloat {
+        detailsClipView.isHidden ? 0 : detailsHeightConstraint.constant
+    }
+
     var onLayoutHeightMayHaveChanged: (() -> Void)?
     var onHoverChanged: ((DisplayCardView, Bool) -> Void)?
-    var onClickTogglePin: ((DisplayCardView) -> Void)?
+    var onClickActivate: ((DisplayCardView) -> Void)?
     var onSliderDragStateChanged: ((DisplayCardView, Bool) -> Void)?
     var onNestedAnimationRequested: ((DisplayCardView, CGFloat, CFTimeInterval, @escaping () -> Void, @escaping () -> Void) -> Void)?
 
@@ -187,15 +190,28 @@ final class DisplayCardView: NSView {
         return ceil(detailsContentView.fittingSize.height)
     }
 
+    func measuredBaselineDetailsHeight() -> CGFloat {
+        guard hasCollapsibleDetails else { return 0 }
+        let full = measuredDetailsHeight()
+        return max(0, ceil(full - colorModeSection.currentExpandedBodyHeight))
+    }
+
+    func measuredCollapsedCardHeight() -> CGFloat {
+        layoutSubtreeIfNeeded()
+        return max(0, ceil(fittingSize.height - currentDetailsHeight))
+    }
+
     struct DrawerTransitionPlan {
         let delta: CGFloat
         let applyInContext: (Bool) -> Void
         let complete: () -> Void
     }
 
-    func prepareDrawerTransition(expanded: Bool, pinned: Bool) -> DrawerTransitionPlan {
+    func prepareDrawerTransition(
+        expanded: Bool,
+        collapseNestedColorMode: Bool = false
+    ) -> DrawerTransitionPlan {
         let targetExpanded = hasCollapsibleDetails && expanded
-        let targetPinned = targetExpanded && pinned
         let targetHeight: CGFloat = targetExpanded ? measuredDetailsHeight() : 0
         let delta = targetHeight - detailsHeightConstraint.constant
         drawerAnimationToken &+= 1
@@ -204,8 +220,8 @@ final class DisplayCardView: NSView {
         let apply: (Bool) -> Void = { [weak self] animated in
             guard let self, self.drawerAnimationToken == token else { return }
             self.isExpanded = targetExpanded
-            self.isPinned = targetPinned
             self.isAnimatingDrawer = animated
+            self.cardContainer.setActiveExpanded(targetExpanded, animated: animated)
             self.updateCollapseButtonVisuals(animated: animated)
 
             if animated {
@@ -220,23 +236,34 @@ final class DisplayCardView: NSView {
         let complete: () -> Void = { [weak self] in
             guard let self, self.drawerAnimationToken == token else { return }
             self.isAnimatingDrawer = false
+            if collapseNestedColorMode && !self.isExpanded {
+                self.colorModeSection.setExpanded(false, animated: false)
+            }
             self.reconcileSettledDrawerHeight(notifyParent: false)
         }
 
         return DrawerTransitionPlan(delta: delta, applyInContext: apply, complete: complete)
     }
 
-    func resetToCollapsedUnpinned() {
+    func applySteadyExpandedState(_ expanded: Bool) {
         drawerAnimationToken &+= 1
         isAnimatingDrawer = false
-        isExpanded = false
-        isPinned = false
+        let targetExpanded = hasCollapsibleDetails && expanded
+        isExpanded = targetExpanded
         setHovered(false, animated: false)
         colorModeSection.setExpanded(false, animated: false)
-        detailsHeightConstraint.constant = 0
-        detailsContentView.alphaValue = 0
+        let targetHeight: CGFloat = targetExpanded ? measuredBaselineDetailsHeight() : 0
+        detailsHeightConstraint.constant = targetHeight
+        detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
+        cardContainer.setActiveExpanded(targetExpanded, animated: false)
         updateCollapseButtonVisuals(animated: false)
         resetInteractionStates()
+    }
+
+    func collapseNestedColorModeSilently() {
+        guard colorModeSection.isExpanded else { return }
+        colorModeSection.setExpanded(false, animated: false)
+        reconcileSettledDrawerHeight(notifyParent: false)
     }
 
     func resetInteractionStates() {
@@ -734,9 +761,9 @@ final class DisplayCardView: NSView {
             drawerAnimationToken &+= 1
             isAnimatingDrawer = false
             isExpanded = false
-            isPinned = false
             detailsHeightConstraint.constant = 0
             detailsContentView.alphaValue = 0
+            cardContainer.setActiveExpanded(false, animated: false)
         }
 
         if !isAnimatingDrawer {
@@ -750,16 +777,13 @@ final class DisplayCardView: NSView {
 
     private func updateCollapseButtonVisuals(animated: Bool) {
         collapseButton.setIconRotation(expanded: isExpanded, animated: animated)
-        collapseButton.customIconTint = isPinned ? .controlAccentColor : nil
-        if isPinned {
-            collapseButton.setAccessibilityLabel("取消固定并折叠显示设置")
-            collapseButton.toolTip = "已固定展开（点击折叠）"
-        } else if isExpanded {
-            collapseButton.setAccessibilityLabel("固定展开显示设置")
-            collapseButton.toolTip = "点击固定展开"
+        collapseButton.customIconTint = nil
+        if isExpanded {
+            collapseButton.setAccessibilityLabel("当前已展开")
+            collapseButton.toolTip = "当前已展开"
         } else {
             collapseButton.setAccessibilityLabel("展开显示设置")
-            collapseButton.toolTip = "悬停或点击展开显示设置"
+            collapseButton.toolTip = "悬停或点击展开"
         }
     }
 
@@ -1090,10 +1114,10 @@ final class DisplayCardView: NSView {
 
     private func toggleCollapsed() {
         guard hasCollapsibleDetails else { return }
-        if let onClickTogglePin {
-            onClickTogglePin(self)
+        if let onClickActivate {
+            onClickActivate(self)
         } else {
-            let plan = prepareDrawerTransition(expanded: !isExpanded, pinned: !isExpanded)
+            let plan = prepareDrawerTransition(expanded: !isExpanded, collapseNestedColorMode: isExpanded)
             plan.applyInContext(false)
             plan.complete()
             onLayoutHeightMayHaveChanged?()

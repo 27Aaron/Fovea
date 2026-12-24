@@ -103,8 +103,8 @@ final class ColorModeSectionView: NSView {
             bodyContainer.trailingAnchor.constraint(equalTo: bodyClipView.trailingAnchor),
             bodyContainer.topAnchor.constraint(equalTo: bodyClipView.topAnchor),
 
-            bodyStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor, constant: TemotoGestalt.siblingGap),
-            bodyStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor, constant: -TemotoGestalt.siblingGap),
+            bodyStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor, constant: TemotoSpace.x1),
+            bodyStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor, constant: -TemotoSpace.x1),
             bodyStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor, constant: TemotoGestalt.subSurfacePadding),
             bodyStack.bottomAnchor.constraint(equalTo: bodyContainer.bottomAnchor, constant: -TemotoGestalt.subSurfacePadding)
         ])
@@ -136,7 +136,7 @@ final class ColorModeSectionView: NSView {
             .withSymbolConfiguration(cfg)
         img?.isTemplate = true
         infoIcon.image = img
-        infoIcon.contentTintColor = .secondaryLabelColor
+        infoIcon.contentTintColor = TemotoColor.subtleIcon
         infoIcon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             infoIcon.widthAnchor.constraint(equalToConstant: 13),
@@ -214,7 +214,7 @@ final class ColorModeSectionView: NSView {
             .withSymbolConfiguration(cfg)
         img?.isTemplate = true
         icon.image = img
-        icon.contentTintColor = .secondaryLabelColor
+        icon.contentTintColor = TemotoColor.subtleIcon
         icon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 14),
@@ -275,7 +275,7 @@ final class ColorModeSectionView: NSView {
             .withSymbolConfiguration(cfg)
         img?.isTemplate = true
         icon.image = img
-        icon.contentTintColor = .secondaryLabelColor
+        icon.contentTintColor = TemotoColor.subtleIcon
         icon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             icon.widthAnchor.constraint(equalToConstant: 15),
@@ -648,7 +648,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             protectedDot.heightAnchor.constraint(equalToConstant: 12)
         ])
 
-        summaryLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        summaryLabel.font = TemotoTypography.inlineControlMono
         summaryLabel.alignment = .right
         summaryLabel.usesSingleLineMode = true
         summaryLabel.cell?.wraps = false
@@ -988,10 +988,20 @@ private final class ColorModeOptionRowView: NSControl {
         )
 
         if let chroma = mode.chromaSubsampling {
+            let chromaStyle: TemotoBadgeView.Style
+            if chroma == "4:4:4" {
+                chromaStyle = .green
+            } else if chroma == "4:2:2" {
+                chromaStyle = .orange
+            } else if chroma == "4:2:0" {
+                chromaStyle = .red
+            } else {
+                chromaStyle = .neutral
+            }
             badgeViews.append(
                 TemotoBadgeView(
                     text: chroma,
-                    style: .green,
+                    style: chromaStyle,
                     compact: true
                 )
             )
@@ -1019,10 +1029,10 @@ private final class ColorModeOptionRowView: NSControl {
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: TemotoGestalt.controlHeight),
-            leftStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoGestalt.siblingGap),
+            leftStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: TemotoSpace.x1),
             leftStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             badgesStack.leadingAnchor.constraint(greaterThanOrEqualTo: leftStack.trailingAnchor, constant: TemotoSpace.x1),
-            badgesStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoGestalt.siblingGap),
+            badgesStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -TemotoSpace.x1),
             badgesStack.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
 

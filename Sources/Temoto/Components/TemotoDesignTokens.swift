@@ -15,6 +15,7 @@ enum TemotoGestalt {
     static let siblingGap: CGFloat = 6
     static let groupGap: CGFloat = 10
     static let cardGap: CGFloat = TemotoSpace.x2
+    static let settingsCardGap: CGFloat = TemotoSpace.x3
     static let sectionGap: CGFloat = TemotoSpace.x4
 
     static let panelWidth: CGFloat = 304
@@ -23,18 +24,20 @@ enum TemotoGestalt {
     static let cardPadding: CGFloat = 10
     static let cardRadius: CGFloat = 13
     static let subSurfacePadding: CGFloat = TemotoSpace.x2
-    static let subSurfaceRadius: CGFloat = TemotoSpace.x2
     static let controlRadius: CGFloat = TemotoSpace.x2
+    static let inlineControlRadius: CGFloat = 6
     static let badgeRadius: CGFloat = 5
     static let windowPadding: CGFloat = TemotoSpace.x5
+    static let glassBorderWidth: CGFloat = 0.5
 
     static let headerHeight: CGFloat = 42
     static let sliderHeight: CGFloat = 28
     static let sliderRadius: CGFloat = 14
     static let controlHeight: CGFloat = 28
+    static let inlineControlHeight: CGFloat = 22
+    static let compactButtonHeight: CGFloat = TemotoSpace.x6
     static let actionButtonHeight: CGFloat = 30
     static let iconButtonSize: CGFloat = 26
-    static let formLabelWidth: CGFloat = 36
     static let trailingBadgeWidth: CGFloat = 38
 }
 
@@ -45,6 +48,9 @@ enum TemotoTypography {
     static let formLabel = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     static let control = NSFont.systemFont(ofSize: 12, weight: .medium)
     static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+    static let inlineControl = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    static let inlineControlCompact = NSFont.systemFont(ofSize: 11, weight: .medium)
+    static let inlineControlMono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     static let actionButton = NSFont.systemFont(ofSize: 11.5, weight: .medium)
     static let sliderValue = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
     static let badge = NSFont.systemFont(ofSize: 10, weight: .semibold)
@@ -56,6 +62,11 @@ enum TemotoTypography {
 }
 
 enum TemotoColor {
+    static func glassBorder(isDark: Bool) -> CGColor {
+        (isDark ? NSColor.white : NSColor.black)
+            .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+    }
+
     static let formLabel = NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return isDark

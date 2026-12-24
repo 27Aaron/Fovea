@@ -158,7 +158,7 @@ final class AlignmentControlPillPanel: NSPanel {
         effectView.clipsToBounds = true
         effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.borderWidth = 1.0
+        effectView.layer?.borderWidth = TemotoGestalt.glassBorderWidth
         effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(effectView)
@@ -203,14 +203,12 @@ final class AlignmentControlPillPanel: NSPanel {
         doneButton.configure(title: "完成", symbolName: "checkmark", active: true, accent: .controlAccentColor)
         doneButton.onClick = { [weak self] in self?.actions.onFinish() }
 
-        let vDivider = NSView()
-        vDivider.wantsLayer = true
-        vDivider.layer?.backgroundColor = NSColor.separatorColor.cgColor
-        vDivider.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            vDivider.widthAnchor.constraint(equalToConstant: 1),
-            vDivider.heightAnchor.constraint(equalToConstant: TemotoSpace.x5)
-        ])
+        let vDivider = TemotoSeparatorView(
+            thickness: 0.5,
+            alpha: 0.14,
+            horizontal: false,
+            length: TemotoSpace.x5
+        )
 
         let buttonRow = NSStackView(views: [
             leadingButton,
@@ -272,8 +270,7 @@ final class AlignmentControlPillPanel: NSPanel {
         root.effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = root.temotoIsDarkAppearance
             temotoWithoutImplicitLayerActions {
-                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
+                self.effectView.layer?.borderColor = TemotoColor.glassBorder(isDark: isDark)
             }
         }
     }

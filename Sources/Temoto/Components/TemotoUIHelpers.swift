@@ -936,7 +936,7 @@ final class TemotoActionPillButton: NSControl {
         style: Style = .bordered
     ) {
         self.style = style
-        self.buttonHeight = height ?? (style == .inline ? 22 : TemotoGestalt.actionButtonHeight)
+        self.buttonHeight = height ?? (style == .inline ? TemotoGestalt.inlineControlHeight : TemotoGestalt.actionButtonHeight)
         super.init(frame: .zero)
         configure(title: title, symbolName: symbolName)
     }
@@ -969,7 +969,7 @@ final class TemotoActionPillButton: NSControl {
     private func configure(title: String, symbolName: String?) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = style == .inline ? 6 : TemotoGestalt.controlRadius
+        layer?.cornerRadius = style == .inline ? TemotoGestalt.inlineControlRadius : TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = style == .inline ? 0 : 0.5
 
@@ -984,7 +984,7 @@ final class TemotoActionPillButton: NSControl {
         spinner.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.font = style == .inline
-            ? NSFont.systemFont(ofSize: 11, weight: .medium)
+            ? TemotoTypography.inlineControlCompact
             : TemotoTypography.actionButton
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
@@ -1287,14 +1287,14 @@ final class TemotoPopUpButton: NSControl {
             return NSSize(width: width, height: TemotoGestalt.controlHeight)
         case .inline:
             let width = max(38, textW + 5 + 3 + 9 + 4)
-            return NSSize(width: width, height: 22)
+            return NSSize(width: width, height: TemotoGestalt.inlineControlHeight)
         }
     }
 
     private func configure(monospacedDigits: Bool) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = style == .inline ? 6 : TemotoGestalt.controlRadius
+        layer?.cornerRadius = style == .inline ? TemotoGestalt.inlineControlRadius : TemotoGestalt.controlRadius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = style == .inline ? 0 : 0.5
         setAccessibilityRole(.popUpButton)
@@ -1305,8 +1305,8 @@ final class TemotoPopUpButton: NSControl {
             titleLabel.alignment = .left
         case .inline:
             titleLabel.font = monospacedDigits
-                ? NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-                : NSFont.systemFont(ofSize: 11.5, weight: .medium)
+                ? TemotoTypography.inlineControlMono
+                : TemotoTypography.inlineControl
             titleLabel.alignment = .right
         }
         titleLabel.textColor = .labelColor
@@ -1335,7 +1335,7 @@ final class TemotoPopUpButton: NSControl {
 
         if style == .inline {
             NSLayoutConstraint.activate([
-                heightAnchor.constraint(equalToConstant: 22),
+                heightAnchor.constraint(equalToConstant: TemotoGestalt.inlineControlHeight),
                 titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
                 titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
                 titleLabel.trailingAnchor.constraint(equalTo: chevronView.leadingAnchor, constant: -3),

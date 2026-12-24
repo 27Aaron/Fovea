@@ -178,9 +178,9 @@ private final class DisplayIdentifierCardView: NSView {
         effectView.state = .active
         effectView.wantsLayer = true
         effectView.clipsToBounds = true
-        effectView.layer?.cornerRadius = 20
+        effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.borderWidth = 1.0
+        effectView.layer?.borderWidth = TemotoGestalt.glassBorderWidth
         effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
@@ -285,8 +285,7 @@ private final class DisplayIdentifierCardView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
             temotoWithoutImplicitLayerActions {
-                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
+                self.effectView.layer?.borderColor = TemotoColor.glassBorder(isDark: isDark)
                 self.badgeTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
                     .withAlphaComponent(isDark ? 0.12 : 0.07).cgColor
             }

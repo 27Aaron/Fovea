@@ -171,7 +171,7 @@ private final class OSDHUDContentView: NSView {
         effectView.clipsToBounds = true
         effectView.layer?.cornerRadius = TemotoGestalt.panelRadius
         effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.borderWidth = 1
+        effectView.layer?.borderWidth = TemotoGestalt.glassBorderWidth
         effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
@@ -236,8 +236,7 @@ private final class OSDHUDContentView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.temotoIsDarkAppearance
             temotoWithoutImplicitLayerActions {
-                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+                self.effectView.layer?.borderColor = TemotoColor.glassBorder(isDark: isDark)
             }
         }
     }

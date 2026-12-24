@@ -118,6 +118,10 @@ final class DisplayCardView: NSView {
         detailsClipView.isHidden ? 0 : detailsHeightConstraint.constant
     }
 
+    var isColorModeExpanded: Bool {
+        colorModeSection.isExpanded
+    }
+
     var onLayoutHeightMayHaveChanged: (() -> Void)?
     var onHoverChanged: ((DisplayCardView, Bool) -> Void)?
     var onClickActivate: ((DisplayCardView) -> Void)?

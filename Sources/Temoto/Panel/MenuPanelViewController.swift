@@ -92,6 +92,13 @@ final class MenuPanelViewController: NSViewController {
         isAnySliderDragging || isPanelSuppressingDismiss || PanelDismissSuppressor.shared.isSuppressed
     }
 
+    private var isActiveCardColorModeExpanded: Bool {
+        guard let activeUUID = activeExpandedUUID, let card = cardsByUUID[activeUUID] else {
+            return false
+        }
+        return card.isColorModeExpanded
+    }
+
     init(cardActions: DisplayCardActions, settings: AppSettings? = nil) {
         self.cardActions = cardActions
         self.settings = settings ?? .shared
@@ -160,6 +167,8 @@ final class MenuPanelViewController: NSViewController {
             }
         }
         view.layoutSubtreeIfNeeded()
+        scrollView.contentView.setBoundsOrigin(.zero)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
         updateBottomOverflowFade()
     }
 
@@ -653,7 +662,7 @@ final class MenuPanelViewController: NSViewController {
         card.setHovered(isHovered, animated: true)
 
         if isHovered {
-            guard !isInteractionFrozen, card.hasCollapsibleDetails else { return }
+            guard !isInteractionFrozen, !isActiveCardColorModeExpanded, card.hasCollapsibleDetails else { return }
             let elapsedSinceSwitch = CACurrentMediaTime() - lastSwitchTimestamp
             guard elapsedSinceSwitch >= TemotoMotion.postSwitchCooldown else { return }
             scheduleHoverDwell(for: uuid)
@@ -681,6 +690,7 @@ final class MenuPanelViewController: NSViewController {
         pendingHoverCardUUID = nil
 
         guard !isInteractionFrozen,
+              !isActiveCardColorModeExpanded,
               uuid != activeExpandedUUID,
               (CACurrentMediaTime() - lastSwitchTimestamp) >= TemotoMotion.postSwitchCooldown,
               let targetCard = cardsByUUID[uuid],
@@ -849,6 +859,9 @@ final class MenuPanelViewController: NSViewController {
             apply()
             finish()
             onPreferredHeightChanged?(targetPanelHeight)
+            if delta > 0.5 {
+                scrollCardIntoViewIfNeeded(card, animated: false)
+            }
             updateBottomOverflowFade()
             return
         }
@@ -866,10 +879,57 @@ final class MenuPanelViewController: NSViewController {
             MainActor.assumeIsolated {
                 finish()
                 self?.isAccordionAnimating = false
+                if delta > 0.5 {
+                    self?.scrollCardIntoViewIfNeeded(card, animated: true)
+                }
                 self?.reconcileAllHoverStates()
                 self?.updateBottomOverflowFade()
             }
         })
+    }
+
+    private func scrollCardIntoViewIfNeeded(_ card: DisplayCardView, animated: Bool) {
+        view.layoutSubtreeIfNeeded()
+        let clipView = scrollView.contentView
+        let visibleRect = clipView.bounds
+        let docHeight = documentContainer.bounds.height
+        let maxOffsetY = max(0, docHeight - visibleRect.height)
+        guard maxOffsetY > 1 else { return }
+
+        let cardRect = card.convert(card.bounds, to: documentContainer)
+        let pad = TemotoGestalt.panelPadding
+        var targetY = visibleRect.origin.y
+
+        if cardRect.maxY + pad > visibleRect.maxY {
+            targetY = min(cardRect.minY - pad, (cardRect.maxY + pad) - visibleRect.height)
+            if cardRect.height + pad * 2 <= visibleRect.height {
+                targetY = (cardRect.maxY + pad) - visibleRect.height
+            }
+        } else if cardRect.minY - pad < visibleRect.minY {
+            targetY = cardRect.minY - pad
+        }
+
+        targetY = round(min(maxOffsetY, max(0, targetY)))
+        guard abs(targetY - visibleRect.origin.y) > 1 else { return }
+
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = TemotoMotion.silkyDeceleration
+                ctx.allowsImplicitAnimation = false
+                clipView.animator().setBoundsOrigin(NSPoint(x: 0, y: targetY))
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+                    self.reconcileAllHoverStates()
+                    self.updateBottomOverflowFade()
+                }
+            })
+        } else {
+            clipView.setBoundsOrigin(NSPoint(x: 0, y: targetY))
+            scrollView.reflectScrolledClipView(clipView)
+        }
     }
 
     private func updateGlassBorder() {

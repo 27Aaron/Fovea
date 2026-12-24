@@ -30,6 +30,7 @@ final class ScreenAlignmentController {
 
     private static let seamProximityThresholdPt: Double = 140.0
     private static let inactivityTimeout: TimeInterval = 600.0
+    private static let maxUndoDepth = 40
 
     private(set) var isActive = false
     private var lastActivityUptime: TimeInterval = 0
@@ -37,6 +38,9 @@ final class ScreenAlignmentController {
     private var initialSnapshot: [AlignedDisplaySnapshot] = []
     private var committedSnapshot: [AlignedDisplaySnapshot] = []
     private var workingSnapshot: [AlignedDisplaySnapshot] = []
+    private var undoStack: [[AlignedDisplaySnapshot]] = []
+    private var redoStack: [[AlignedDisplaySnapshot]] = []
+    private var isOverlaysTemporarilyHidden = false
     private var seams: [DisplaySeam] = []
     private var activeSeamID: String?
     private var focusedDisplayID: CGDirectDisplayID?
@@ -93,6 +97,9 @@ final class ScreenAlignmentController {
         initialSnapshot = displays
         committedSnapshot = displays
         workingSnapshot = displays
+        undoStack = []
+        redoStack = []
+        isOverlaysTemporarilyHidden = false
         seams = DisplayAlignmentMath.detectSeams(in: displays)
         activeSeamID = seams.first?.id
         lastLaserGlobalAxis = seams.first.map { ($0.passableRange.lowerBound + $0.passableRange.upperBound) * 0.5 }
@@ -113,8 +120,12 @@ final class ScreenAlignmentController {
 
     func finish() {
         guard isActive else { return }
+        if nudgeDebounceTimer != nil {
+            cancelPendingNudgeDebounce()
+        }
         let finalSnapshot = workingSnapshot
         let shouldPersist = hasModifications
+        _ = DisplayAlignmentEngine.saveProfile(for: finalSnapshot)
         tearDownOverlaysAndState()
 
         if shouldPersist {
@@ -261,12 +272,15 @@ final class ScreenAlignmentController {
         }
         laserOverlays.removeAll()
 
-        controlPill?.orderOut(nil)
+        controlPill?.tearDown()
         controlPill = nil
 
         initialSnapshot = []
         committedSnapshot = []
         workingSnapshot = []
+        undoStack = []
+        redoStack = []
+        isOverlaysTemporarilyHidden = false
         seams = []
         activeSeamID = nil
         focusedDisplayID = nil
@@ -429,6 +443,18 @@ final class ScreenAlignmentController {
                 onSwapSides: { [weak self] in
                     self?.performSwapSides()
                 },
+                onUndo: { [weak self] in
+                    self?.performUndo()
+                },
+                onRedo: { [weak self] in
+                    self?.performRedo()
+                },
+                onCalibrateSizes: { [weak self] in
+                    self?.promptInlinePhysicalSizeCalibration()
+                },
+                onRestoreSaved: { [weak self] in
+                    self?.performRestoreSavedProfile()
+                },
                 onReset: { [weak self] in
                     self?.performResetToInitial()
                 },
@@ -439,8 +465,27 @@ final class ScreenAlignmentController {
             controlPill = AlignmentControlPillPanel(actions: pillActions)
         }
 
+        if isOverlaysTemporarilyHidden {
+            applyTemporaryOverlayVisibility()
+        }
         updateControlPillAndPosition()
         controlPill?.orderFrontRegardless()
+    }
+
+    private var canRestoreSavedProfile: Bool {
+        guard let profile = DisplayAlignmentEngine.savedProfile(for: workingSnapshot) else {
+            return false
+        }
+        return DisplayAlignmentMath.applySavedProfile(profile, to: workingSnapshot) != nil
+    }
+
+    private func recordUndoSnapshotIfChanged(from previous: [AlignedDisplaySnapshot], to next: [AlignedDisplaySnapshot]) {
+        guard originsDiffer(previous, next) else { return }
+        undoStack.append(previous)
+        if undoStack.count > Self.maxUndoDepth {
+            undoStack.removeFirst(undoStack.count - Self.maxUndoDepth)
+        }
+        redoStack.removeAll()
     }
 
     private func refreshEdgeVisualsInPlace() {
@@ -459,7 +504,11 @@ final class ScreenAlignmentController {
             seams: seams,
             activeSeam: activeSeam,
             displays: workingSnapshot,
-            canReset: hasModifications
+            canUndo: !undoStack.isEmpty,
+            canRedo: !redoStack.isEmpty,
+            canRestoreSaved: canRestoreSavedProfile,
+            canReset: hasModifications,
+            overlaysHidden: isOverlaysTemporarilyHidden
         )
     }
 
@@ -596,7 +645,11 @@ final class ScreenAlignmentController {
             seams: seams,
             activeSeam: activeSeam,
             displays: workingSnapshot,
-            canReset: hasModifications
+            canUndo: !undoStack.isEmpty,
+            canRedo: !redoStack.isEmpty,
+            canRestoreSaved: canRestoreSavedProfile,
+            canReset: hasModifications,
+            overlaysHidden: isOverlaysTemporarilyHidden
         )
 
         let targetDisplay = anchorDisplayForControlPill()
@@ -777,10 +830,11 @@ final class ScreenAlignmentController {
     }
 
     private func handleDragEnded(draggedDisplayID: CGDirectDisplayID) {
-        guard dragSession != nil else { return }
+        guard let session = dragSession else { return }
         dragSession = nil
         syncDisplayFocusStates(animated: true)
         let target = workingSnapshot
+        recordUndoSnapshotIfChanged(from: session.originSnapshot, to: target)
         commitSessionInFrame(
             target,
             preferredLaserAxis: lastLaserGlobalAxis,
@@ -802,6 +856,15 @@ final class ScreenAlignmentController {
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
         markUserActivity()
+        // Do not intercept typing when an inline calibration alert text field is focused.
+        if let keyWindow = NSApp.keyWindow,
+           keyWindow !== controlPill,
+           keyWindow.firstResponder is NSTextView {
+            return false
+        }
+
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+
         switch event.keyCode {
         case 53: // Escape
             cancelAndRestore()
@@ -809,11 +872,63 @@ final class ScreenAlignmentController {
         case 36, 76: // Return / Enter
             finish()
             return true
+        case 48: // Tab / Shift+Tab
+            cycleActiveSeam(backward: mods.contains(.shift))
+            return true
+        case 49: // Space
+            toggleTemporaryOverlayVisibility()
+            return true
+        case 6 where mods.contains(.command): // Cmd+Z / Shift+Cmd+Z
+            if mods.contains(.shift) {
+                performRedo()
+            } else {
+                performUndo()
+            }
+            return true
+        case 18 where !mods.contains(.command) && !mods.contains(.control): // 1
+            performQuickAlign(.leading)
+            return true
+        case 19 where !mods.contains(.command) && !mods.contains(.control): // 2
+            performQuickAlign(.center)
+            return true
+        case 20 where !mods.contains(.command) && !mods.contains(.control): // 3
+            performQuickAlign(.trailing)
+            return true
         case 126, 125, 123, 124: // Up, Down, Left, Right
+            if isOverlaysTemporarilyHidden {
+                toggleTemporaryOverlayVisibility()
+            }
             handleArrowNudge(keyCode: event.keyCode, modifiers: event.modifierFlags)
             return true
         default:
             return false
+        }
+    }
+
+    private func cycleActiveSeam(backward: Bool) {
+        guard seams.count > 1 else { return }
+        let currentIndex = activeSeamID.flatMap { id in seams.firstIndex(where: { $0.id == id }) } ?? 0
+        let step = backward ? -1 : 1
+        let nextIndex = (currentIndex + step + seams.count) % seams.count
+        selectSeam(id: seams[nextIndex].id)
+    }
+
+    private func toggleTemporaryOverlayVisibility() {
+        isOverlaysTemporarilyHidden.toggle()
+        applyTemporaryOverlayVisibility()
+        updateControlPillAndPosition()
+    }
+
+    private func applyTemporaryOverlayVisibility() {
+        let alpha: CGFloat = isOverlaysTemporarilyHidden ? 0.0 : 1.0
+        for entry in stateOverlays.values {
+            entry.panel.alphaValue = alpha
+        }
+        for entry in edgeOverlays.values {
+            entry.panel.alphaValue = alpha
+        }
+        for entry in laserOverlays.values {
+            entry.panel.alphaValue = alpha
         }
     }
 
@@ -916,8 +1031,12 @@ final class ScreenAlignmentController {
         guard isActive, nudgeDebounceTimer != nil else { return }
         let readout = pendingNudgeReadout
         let anchorID = pendingNudgeTargetDisplayID
+        let originBeforeNudge = nudgeOriginSnapshot
         let target = workingSnapshot
         cancelPendingNudgeDebounce()
+        if let originBeforeNudge {
+            recordUndoSnapshotIfChanged(from: originBeforeNudge, to: target)
+        }
         commitSessionInFrame(
             target,
             preferredLaserAxis: lastLaserGlobalAxis,
@@ -942,7 +1061,9 @@ final class ScreenAlignmentController {
     private func performQuickAlign(_ mode: QuickAlignMode) {
         guard let seam = activeSeam else { return }
         cancelPendingNudgeDebounce()
-        let updated = DisplayAlignmentMath.quickAlign(seam: seam, mode: mode, in: workingSnapshot)
+        let previous = workingSnapshot
+        let updated = DisplayAlignmentMath.quickAlign(seam: seam, mode: mode, in: previous)
+        recordUndoSnapshotIfChanged(from: previous, to: updated)
         let label: String
         switch mode {
         case .leading: label = seam.isVerticalSeam ? "顶对齐" : "左对齐"
@@ -955,14 +1076,147 @@ final class ScreenAlignmentController {
     private func performSwapSides() {
         guard let seam = activeSeam else { return }
         cancelPendingNudgeDebounce()
-        let updated = DisplayAlignmentMath.swapSides(seam: seam, in: workingSnapshot)
+        let previous = workingSnapshot
+        let updated = DisplayAlignmentMath.swapSides(seam: seam, in: previous)
+        recordUndoSnapshotIfChanged(from: previous, to: updated)
         commitSessionInFrame(updated, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已互换位置", snapBadge: nil, preferredAnchorDisplayID: nil)
+    }
+
+    private func performUndo() {
+        cancelPendingNudgeDebounce()
+        guard let previous = undoStack.popLast() else { return }
+        redoStack.append(workingSnapshot)
+        commitSessionInFrame(previous, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已撤销", snapBadge: nil, preferredAnchorDisplayID: nil)
+    }
+
+    private func performRedo() {
+        cancelPendingNudgeDebounce()
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(workingSnapshot)
+        commitSessionInFrame(next, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已重做", snapBadge: nil, preferredAnchorDisplayID: nil)
+    }
+
+    private func performRestoreSavedProfile() {
+        cancelPendingNudgeDebounce()
+        guard let profile = DisplayAlignmentEngine.savedProfile(for: workingSnapshot),
+              let restored = DisplayAlignmentMath.applySavedProfile(profile, to: workingSnapshot) else {
+            return
+        }
+        recordUndoSnapshotIfChanged(from: workingSnapshot, to: restored)
+        commitSessionInFrame(restored, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已恢复保存的排列", snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performResetToInitial() {
         guard hasModifications else { return }
         cancelPendingNudgeDebounce()
+        recordUndoSnapshotIfChanged(from: workingSnapshot, to: initialSnapshot)
         commitSessionInFrame(initialSnapshot, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已还原初始排列", snapBadge: nil, preferredAnchorDisplayID: nil)
+    }
+
+    private func promptInlinePhysicalSizeCalibration() {
+        guard let seam = activeSeam,
+              let dispA = workingSnapshot.first(where: { $0.displayID == seam.displayA }),
+              let dispB = workingSnapshot.first(where: { $0.displayID == seam.displayB }) else {
+            return
+        }
+        markUserActivity()
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "校准接缝两屏物理尺寸"
+        alert.informativeText = "输入屏幕对角线英寸数（5–120），留空则恢复 EDID 自动读取。修改后毫米/厘米标尺即时重算。"
+        alert.addButton(withTitle: "应用")
+        alert.addButton(withTitle: "取消")
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = TemotoSpace.x2
+        stack.frame = NSRect(x: 0, y: 0, width: 320, height: 64)
+
+        func makeRow(for disp: AlignedDisplaySnapshot) -> (NSStackView, NSTextField) {
+            let label = NSTextField(labelWithString: disp.displayTitleWithTag)
+            label.font = TemotoTypography.settingTitle
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+            let saved = AppSettings.shared.manualDiagonalInches(for: disp.uuid)
+            let field = NSTextField(string: saved.map { String(format: "%.1f", $0) } ?? "")
+            field.placeholderString = String(format: "自动 %.1f\"", disp.diagonalInches)
+            field.font = TemotoTypography.inlineControlMono
+            field.alignment = .right
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.widthAnchor.constraint(equalToConstant: 86).isActive = true
+
+            let unit = NSTextField(labelWithString: "英寸")
+            unit.font = TemotoTypography.caption
+            unit.textColor = .secondaryLabelColor
+
+            let row = NSStackView(views: [label, NSView(), field, unit])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = TemotoSpace.x2
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            return (row, field)
+        }
+
+        let (rowA, fieldA) = makeRow(for: dispA)
+        let (rowB, fieldB) = makeRow(for: dispB)
+        stack.addArrangedSubview(rowA)
+        stack.addArrangedSubview(rowB)
+        alert.accessoryView = stack
+        alert.window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 5)
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            controlPill?.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        func applyField(_ field: NSTextField, for disp: AlignedDisplaySnapshot) {
+            let raw = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if raw.isEmpty {
+                AppSettings.shared.setManualDiagonalInches(nil, for: disp.uuid)
+            } else if let inches = Double(raw), inches >= 5.0, inches <= 120.0 {
+                AppSettings.shared.setManualDiagonalInches(inches, for: disp.uuid)
+            }
+        }
+
+        applyField(fieldA, for: dispA)
+        applyField(fieldB, for: dispB)
+
+        // Refresh physical sizes while preserving in-progress frame origins.
+        let refreshed = DisplayAlignmentEngine.captureActiveDisplays()
+        let sizeByID = Dictionary(uniqueKeysWithValues: refreshed.map { ($0.displayID, $0.physicalSizeMM) })
+        func refreshSizes(_ list: inout [AlignedDisplaySnapshot]) {
+            list = list.map { snap in
+                guard let newSize = sizeByID[snap.displayID] else { return snap }
+                return AlignedDisplaySnapshot(
+                    displayID: snap.displayID,
+                    uuid: snap.uuid,
+                    name: snap.name,
+                    spatialTag: snap.spatialTag,
+                    frame: snap.frame,
+                    physicalSizeMM: newSize
+                )
+            }
+        }
+        refreshSizes(&initialSnapshot)
+        refreshSizes(&committedSnapshot)
+        refreshSizes(&workingSnapshot)
+        for idx in undoStack.indices {
+            refreshSizes(&undoStack[idx])
+        }
+        for idx in redoStack.indices {
+            refreshSizes(&redoStack[idx])
+        }
+
+        refreshEdgeVisualsInPlace()
+        updateControlPillAndPosition()
+        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: "标尺尺寸已更新", snapBadge: nil)
+        scheduleReadoutClear()
+        controlPill?.makeKeyAndOrderFront(nil)
     }
 
     private func captureCursorCompensationAnchor(preferredDisplayID: CGDirectDisplayID?) -> CursorCompensationAnchor? {

@@ -140,6 +140,11 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != gpuDitheringEnabled { emitChange() } }
     }
 
+    /// Relative spatial position tag when multiple external displays have distinct bounds (e.g. left/right/top/bottom).
+    public var spatialTag: String? {
+        didSet { if oldValue != spatialTag { emitChange() } }
+    }
+
     private let notificationCenter: NotificationCenter
     private var observers: [UUID: @MainActor (DisplayInfo) -> Void] = [:]
     private var batchDepth = 0
@@ -177,6 +182,7 @@ public final class DisplayInfo: Identifiable {
         colorModeSnapshot: DisplayColorModeSnapshot? = nil,
         isColorModeProtected: Bool = false,
         gpuDitheringEnabled: Bool? = nil,
+        spatialTag: String? = nil,
         notificationCenter: NotificationCenter = .default
     ) {
         self.displayID = displayID
@@ -210,6 +216,7 @@ public final class DisplayInfo: Identifiable {
         self.colorModeSnapshot = colorModeSnapshot
         self.isColorModeProtected = isColorModeProtected
         self.gpuDitheringEnabled = gpuDitheringEnabled
+        self.spatialTag = spatialTag
         self.notificationCenter = notificationCenter
     }
 

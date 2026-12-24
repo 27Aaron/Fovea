@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         setupNotifications()
         MediaKeyService.shared.syncWithSettings()
+        setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
     }
 
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         ScreenAlignmentController.shared.cancelIfActive()
         MediaKeyService.shared.stop()
+        GlobalHotkeyService.shared.stop()
         DisplayManager.shared.prepareForTermination()
 
         for token in notificationTokens {
@@ -360,13 +362,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func setupGlobalHotkeys() {
+        GlobalHotkeyService.shared.onTrigger = { action in
+            Task { @MainActor in
+                let cursorDisplayID = MediaKeyService.shared.displayUnderMouseCursor()?.displayID
+                await InputSourceService.shared.triggerInputHotkey(
+                    action,
+                    displays: DisplayManager.shared.displays,
+                    cursorDisplayID: cursorDisplayID
+                )
+            }
+        }
+        GlobalHotkeyService.shared.syncWithSettings()
+    }
+
     private func handleSelectInputSource(display: DisplayInfo, source: DDCInputSource) {
         let uuid = display.displayUUID
         Task { @MainActor [weak self] in
-            let ok = await InputSourceService.shared.setInputSource(source, for: display)
-            if !ok {
-                self?.panelViewController?.cardView(forDisplayUUID: uuid)?
-                    .showTransientMessage("切换信号源失败，请确认显示器支持 DDC/CI", isError: true)
+            let result = await InputSourceService.shared.setInputSourceSynchronized(
+                source,
+                initiatedOn: display,
+                among: DisplayManager.shared.displays
+            )
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            if result.succeeded.isEmpty {
+                card?.showTransientMessage("切换信号源失败，请确认显示器支持 DDC/CI", isError: true)
+            } else if result.succeeded.count > 1 && result.failed.isEmpty {
+                card?.showTransientMessage("已同步切换 \(result.succeeded.count) 台屏幕至 \(source.name)")
+            } else if !result.failed.isEmpty {
+                card?.showTransientMessage(
+                    "已切换 \(result.succeeded.count) 台屏幕，\(result.failed.count) 台未响应",
+                    isError: true
+                )
             }
         }
     }
@@ -532,6 +559,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 onMediaKeySettingsChanged: {
                     MediaKeyService.shared.syncWithSettings()
+                },
+                onInputHotkeysChanged: {
+                    GlobalHotkeyService.shared.syncWithSettings()
+                },
+                onCustomInputPortsChanged: { display in
+                    InputSourceService.shared.rebuildSelectableInputs(for: display)
                 },
                 onDisplayAdvancedSettingChanged: { display, change in
                     switch change {

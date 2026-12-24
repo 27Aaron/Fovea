@@ -13,6 +13,9 @@ public final class AppSettings {
         static let allowSubZeroDimming = "temoto.allowSubZeroDimming"
         static let launchAtLogin = "temoto.launchAtLogin"
         static let showOSD = "temoto.showOSD"
+        static let syncInputSwitchAcrossDisplays = "temoto.syncInputSwitchAcrossDisplays"
+        static let inputHotkeyBindings = "temoto.inputHotkeys.bindings.v1"
+        static let inputHotkeyTarget = "temoto.inputHotkeys.target.v1"
 
         static let ddcDisabledUUIDs = "temoto.perDisplay.ddcDisabledUUIDs"
         static let volumeForcedUUIDs = "temoto.perDisplay.volumeForcedUUIDs"
@@ -24,6 +27,8 @@ public final class AppSettings {
         static let virtualMirrorSizes = "temoto.perDisplay.virtualMirrorSizes"
         static let savedInputSources = "temoto.perDisplay.savedInputSources"
         static let cachedInputSources = "temoto.perDisplay.cachedInputSources"
+        static let customInputPorts = "temoto.perDisplay.customInputPorts"
+        static let hiddenInputSourceCodes = "temoto.perDisplay.hiddenInputSourceCodes"
         static let savedColorModes = "temoto.perDisplay.savedColorModes"
         static let colorModeProtectionDisabledUUIDs = "temoto.perDisplay.colorModeProtectionDisabledUUIDs"
         static let gpuDitheringDisabledUUIDs = "temoto.perDisplay.gpuDitheringDisabledUUIDs"
@@ -78,6 +83,81 @@ public final class AppSettings {
             defaults.set(newValue, forKey: Keys.showOSD)
             postChanged()
         }
+    }
+
+    public var syncInputSwitchAcrossDisplays: Bool {
+        get { defaults.object(forKey: Keys.syncInputSwitchAcrossDisplays) as? Bool ?? false }
+        set {
+            guard newValue != syncInputSwitchAcrossDisplays else { return }
+            defaults.set(newValue, forKey: Keys.syncInputSwitchAcrossDisplays)
+            postChanged()
+        }
+    }
+
+    public var inputHotkeyTarget: InputHotkeyTarget {
+        get {
+            guard let data = defaults.data(forKey: Keys.inputHotkeyTarget),
+                  let decoded = try? JSONDecoder().decode(InputHotkeyTarget.self, from: data) else {
+                return .cursor
+            }
+            return decoded
+        }
+        set {
+            guard newValue != inputHotkeyTarget else { return }
+            if let encoded = try? JSONEncoder().encode(newValue) {
+                defaults.set(encoded, forKey: Keys.inputHotkeyTarget)
+                postChanged()
+            }
+        }
+    }
+
+    public func inputHotkeyBindings() -> [InputHotkeyAction: HotkeyBinding] {
+        guard let data = defaults.data(forKey: Keys.inputHotkeyBindings),
+              let rawMap = try? JSONDecoder().decode([String: HotkeyBinding].self, from: data) else {
+            return [:]
+        }
+        var result: [InputHotkeyAction: HotkeyBinding] = [:]
+        var usedCombos = Set<HotkeyBinding>()
+        for action in InputHotkeyAction.allCases {
+            if let binding = rawMap[action.rawValue],
+               binding.isValid,
+               !usedCombos.contains(binding) {
+                result[action] = binding
+                usedCombos.insert(binding)
+            }
+        }
+        return result
+    }
+
+    public func inputHotkeyBinding(for action: InputHotkeyAction) -> HotkeyBinding? {
+        inputHotkeyBindings()[action]
+    }
+
+    @discardableResult
+    public func setInputHotkeyBinding(_ binding: HotkeyBinding?, for action: InputHotkeyAction) -> Bool {
+        var current = inputHotkeyBindings()
+        if let binding {
+            guard binding.isValid else { return false }
+            for (otherAction, otherBinding) in current where otherAction != action && otherBinding == binding {
+                current.removeValue(forKey: otherAction)
+            }
+            current[action] = binding
+        } else {
+            current.removeValue(forKey: action)
+        }
+        if current.isEmpty {
+            defaults.removeObject(forKey: Keys.inputHotkeyBindings)
+        } else {
+            var rawMap: [String: HotkeyBinding] = [:]
+            for (act, bind) in current where bind.isValid {
+                rawMap[act.rawValue] = bind
+            }
+            if let encoded = try? JSONEncoder().encode(rawMap) {
+                defaults.set(encoded, forKey: Keys.inputHotkeyBindings)
+            }
+        }
+        postChanged()
+        return true
     }
 
     public func isDDCDisabled(for uuid: String) -> Bool {
@@ -189,6 +269,43 @@ public final class AppSettings {
         var dict = defaults.dictionary(forKey: Keys.cachedInputSources) as? [String: [Int]] ?? [:]
         dict[uuid] = codes.map(Int.init)
         defaults.set(dict, forKey: Keys.cachedInputSources)
+    }
+
+    public func customInputPorts(for uuid: String) -> [CustomInputPort] {
+        let dict = defaults.dictionary(forKey: Keys.customInputPorts) as? [String: Data] ?? [:]
+        guard let data = dict[uuid],
+              let decoded = try? JSONDecoder().decode([CustomInputPort].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    public func setCustomInputPorts(_ ports: [CustomInputPort], for uuid: String) {
+        var dict = defaults.dictionary(forKey: Keys.customInputPorts) as? [String: Data] ?? [:]
+        if ports.isEmpty {
+            dict.removeValue(forKey: uuid)
+        } else if let encoded = try? JSONEncoder().encode(ports) {
+            dict[uuid] = encoded
+        }
+        defaults.set(dict, forKey: Keys.customInputPorts)
+        postChanged()
+    }
+
+    public func hiddenInputSourceCodes(for uuid: String) -> Set<UInt16> {
+        let dict = defaults.dictionary(forKey: Keys.hiddenInputSourceCodes) as? [String: [Int]] ?? [:]
+        guard let raw = dict[uuid] else { return [] }
+        return Set(raw.compactMap(UInt16.init(exactly:)))
+    }
+
+    public func setHiddenInputSourceCodes(_ codes: Set<UInt16>, for uuid: String) {
+        var dict = defaults.dictionary(forKey: Keys.hiddenInputSourceCodes) as? [String: [Int]] ?? [:]
+        if codes.isEmpty {
+            dict.removeValue(forKey: uuid)
+        } else {
+            dict[uuid] = codes.sorted().map(Int.init)
+        }
+        defaults.set(dict, forKey: Keys.hiddenInputSourceCodes)
+        postChanged()
     }
 
     public func savedColorMode(for uuid: String) -> SavedColorMode? {

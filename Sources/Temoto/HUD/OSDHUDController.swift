@@ -270,6 +270,14 @@ private final class OSDHUDContentView: NSView {
                 segmentBar.isDimmed = false
                 segmentBar.level = event.value
             }
+
+        case .inputSource:
+            symbolName = event.isMuted ? "exclamationmark.triangle.fill" : "cable.connector"
+            tint = event.isMuted ? .systemOrange : .controlAccentColor
+            detailText = event.subtitle ?? "切换信号源"
+            segmentBar.accentTint = event.isMuted ? .systemOrange : .controlAccentColor
+            segmentBar.isDimmed = event.isMuted
+            segmentBar.level = event.value
         }
 
         let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .semibold)

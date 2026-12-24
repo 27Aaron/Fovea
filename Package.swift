@@ -33,6 +33,7 @@ let package = Package(
             path: "Sources/TemotoCore",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("Carbon"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("ColorSync"),
                 .linkedFramework("IOKit"),

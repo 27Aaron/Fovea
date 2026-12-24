@@ -19,6 +19,8 @@ struct SettingsActions {
     var requestAccessibilityPermission: () -> Void
     var openAccessibilitySettings: () -> Void
     var onMediaKeySettingsChanged: () -> Void
+    var onInputHotkeysChanged: () -> Void
+    var onCustomInputPortsChanged: (DisplayInfo) -> Void
     var onDisplayAdvancedSettingChanged: (DisplayInfo, DisplayAdvancedSettingChange) -> Void
     var buildDiagnosticsReport: () -> String
 }
@@ -76,6 +78,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
+    private var syncInputSwitch: NSSwitch?
+    private var hotkeyTargetPopUp: TemotoPopUpButton?
+    private var hotkeyTargetOptions: [InputHotkeyTarget] = []
+    private var hotkeyRecorderButtons: [InputHotkeyAction: TemotoActionPillButton] = [:]
+    private var recordingHotkeyAction: InputHotkeyAction?
+    private var hotkeyKeyMonitor: Any?
     private var axIconTile: TemotoIconTileView?
     private var axStatusBadge: TemotoBadgeView?
     private var axStatusSubtitleLabel: NSTextField?
@@ -129,6 +137,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     func tearDown() {
+        stopRecordingHotkey()
         stopAccessibilityPolling()
         copyResetWorkItem?.cancel()
         copyResetWorkItem = nil
@@ -162,6 +171,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     func selectTab(_ tab: Tab, animated: Bool = true) {
+        stopRecordingHotkey()
         activeTab = tab
         copyResetWorkItem?.cancel()
         copyResetWorkItem = nil
@@ -215,6 +225,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     func windowWillClose(_ notification: Notification) {
+        stopRecordingHotkey()
         stopAccessibilityPolling()
     }
 
@@ -251,12 +262,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     private func clearTabReferences() {
+        stopRecordingHotkey()
         launchAtLoginSwitch = nil
         launchStatusLabel = nil
         showOSDSwitch = nil
         subZeroDimmingSwitch = nil
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
+        syncInputSwitch = nil
+        hotkeyTargetPopUp = nil
+        hotkeyTargetOptions = []
+        hotkeyRecorderButtons = [:]
         axIconTile = nil
         axStatusBadge = nil
         axStatusSubtitleLabel = nil
@@ -449,6 +465,26 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func buildShortcutsTabView() -> NSView {
         let root = NSView()
 
+        let scrollView = TemotoOverlayScrollView()
+        let clipView = FlippedClipView()
+        clipView.drawsBackground = false
+        scrollView.contentView = clipView
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        let docContainer = FlippedStackContainerView()
+        docContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        let bodyStack = NSStackView()
+        bodyStack.orientation = .vertical
+        bodyStack.alignment = .leading
+        bodyStack.spacing = TemotoGestalt.cardGap
+        bodyStack.translatesAutoresizingMaskIntoConstraints = false
+
         let keysCard = TemotoCardContainerView()
         keysCard.translatesAutoresizingMaskIntoConstraints = false
 
@@ -486,7 +522,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         keysCard.addSubview(keysStack)
-        root.addSubview(keysCard)
+        NSLayoutConstraint.activate([
+            keysStack.leadingAnchor.constraint(equalTo: keysCard.leadingAnchor, constant: TemotoSpace.x4),
+            keysStack.trailingAnchor.constraint(equalTo: keysCard.trailingAnchor, constant: -TemotoSpace.x4),
+            keysStack.topAnchor.constraint(equalTo: keysCard.topAnchor, constant: TemotoSpace.x4),
+            keysStack.bottomAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: -TemotoSpace.x4)
+        ])
+
+        let inputHotkeysCard = buildInputHotkeysCard()
 
         let axCard = TemotoCardContainerView()
         axCard.translatesAutoresizingMaskIntoConstraints = false
@@ -565,7 +608,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         statusSub.widthAnchor.constraint(equalTo: axStack.widthAnchor).isActive = true
 
         axCard.addSubview(axStack)
-        root.addSubview(axCard)
+        NSLayoutConstraint.activate([
+            axStack.leadingAnchor.constraint(equalTo: axCard.leadingAnchor, constant: TemotoSpace.x4),
+            axStack.trailingAnchor.constraint(equalTo: axCard.trailingAnchor, constant: -TemotoSpace.x4),
+            axStack.topAnchor.constraint(equalTo: axCard.topAnchor, constant: TemotoSpace.x4),
+            axStack.bottomAnchor.constraint(equalTo: axCard.bottomAnchor, constant: -TemotoSpace.x4)
+        ])
+
+        bodyStack.addArrangedSubview(keysCard)
+        bodyStack.addArrangedSubview(inputHotkeysCard)
+        bodyStack.addArrangedSubview(axCard)
+        for arranged in bodyStack.arrangedSubviews {
+            arranged.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        }
+
+        docContainer.addSubview(bodyStack)
+        scrollView.documentView = docContainer
+        root.addSubview(scrollView)
 
         let footer = makeUnifiedFooterBar(
             leadingIcon: "info.circle",
@@ -575,23 +634,20 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         root.addSubview(footer)
 
         NSLayoutConstraint.activate([
-            keysCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
-            keysCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
-            keysCard.topAnchor.constraint(equalTo: root.topAnchor, constant: TemotoGestalt.windowPadding),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scrollView.topAnchor.constraint(equalTo: root.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
 
-            keysStack.leadingAnchor.constraint(equalTo: keysCard.leadingAnchor, constant: TemotoSpace.x4),
-            keysStack.trailingAnchor.constraint(equalTo: keysCard.trailingAnchor, constant: -TemotoSpace.x4),
-            keysStack.topAnchor.constraint(equalTo: keysCard.topAnchor, constant: TemotoSpace.x4),
-            keysStack.bottomAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: -TemotoSpace.x4),
+            docContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
+            docContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
+            docContainer.topAnchor.constraint(equalTo: clipView.topAnchor),
+            docContainer.widthAnchor.constraint(equalTo: scrollView.widthAnchor),
 
-            axCard.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
-            axCard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
-            axCard.topAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: TemotoGestalt.cardGap),
-
-            axStack.leadingAnchor.constraint(equalTo: axCard.leadingAnchor, constant: TemotoSpace.x4),
-            axStack.trailingAnchor.constraint(equalTo: axCard.trailingAnchor, constant: -TemotoSpace.x4),
-            axStack.topAnchor.constraint(equalTo: axCard.topAnchor, constant: TemotoSpace.x4),
-            axStack.bottomAnchor.constraint(equalTo: axCard.bottomAnchor, constant: -TemotoSpace.x4),
+            bodyStack.leadingAnchor.constraint(equalTo: docContainer.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            bodyStack.trailingAnchor.constraint(equalTo: docContainer.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            bodyStack.topAnchor.constraint(equalTo: docContainer.topAnchor, constant: TemotoGestalt.windowPadding),
+            bodyStack.bottomAnchor.constraint(equalTo: docContainer.bottomAnchor, constant: -TemotoGestalt.windowPadding),
 
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -600,6 +656,106 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ])
 
         return root
+    }
+
+    private func buildInputHotkeysCard() -> NSView {
+        let card = TemotoCardContainerView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = TemotoGestalt.siblingGap
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let iconTile = TemotoIconTileView(symbolName: "cable.connector", tint: .systemIndigo)
+        let titleLabel = NSTextField(labelWithString: "全局信号源快捷键")
+        titleLabel.font = TemotoTypography.cardTitle
+        titleLabel.textColor = .labelColor
+        let zeroAXBadge = TemotoBadgeView(text: "免辅助功能权限", style: .green, compact: true)
+
+        let headRow = NSStackView(views: [iconTile, titleLabel, NSView(), zeroAXBadge])
+        headRow.orientation = .horizontal
+        headRow.alignment = .centerY
+        headRow.spacing = TemotoSpace.x3
+
+        let targetLabel = NSTextField(labelWithString: "作用目标")
+        targetLabel.font = TemotoTypography.formLabel
+        targetLabel.textColor = TemotoColor.formLabel
+
+        let targetPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: true)
+        targetPopUp.onSelectTag = { [weak self] idx in
+            guard let self, idx >= 0, idx < self.hotkeyTargetOptions.count else { return }
+            self.settings.inputHotkeyTarget = self.hotkeyTargetOptions[idx]
+        }
+        hotkeyTargetPopUp = targetPopUp
+
+        let targetRow = NSStackView(views: [targetLabel, targetPopUp])
+        targetRow.orientation = .horizontal
+        targetRow.alignment = .centerY
+        targetRow.spacing = TemotoSpace.x3
+
+        let (syncRow, syncSwitch) = makeSettingRow(
+            iconName: "link",
+            iconTint: .systemTeal,
+            title: "控制面板多屏同步切源",
+            subtitle: "在主面板切换任意外接屏信号源时，联动切换所有外接显示器",
+            isOn: settings.syncInputSwitchAcrossDisplays,
+            action: #selector(handleSyncInputSwitchToggled(_:))
+        )
+        syncInputSwitch = syncSwitch
+
+        stack.addArrangedSubview(headRow)
+        stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(targetRow)
+        stack.addArrangedSubview(syncRow)
+        stack.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
+
+        hotkeyRecorderButtons.removeAll()
+        for action in InputHotkeyAction.allCases {
+            let nameLabel = NSTextField(labelWithString: action.displayName)
+            nameLabel.font = TemotoTypography.settingTitle
+            nameLabel.textColor = .labelColor
+
+            let recorderBtn = TemotoActionPillButton(title: "点击录制", symbolName: nil, height: 24)
+            recorderBtn.onClick = { [weak self] in
+                self?.toggleHotkeyRecording(for: action)
+            }
+            hotkeyRecorderButtons[action] = recorderBtn
+
+            let clearBtn = TemotoIconButton(
+                symbolName: "xmark",
+                accessibilityLabel: "清除 \(action.displayName) 快捷键",
+                tooltip: "清除快捷键",
+                pointSize: 10,
+                weight: .semibold,
+                dimension: 24
+            )
+            clearBtn.onClick = { [weak self] in
+                self?.clearHotkeyBinding(for: action)
+            }
+
+            let row = NSStackView(views: [nameLabel, NSView(), recorderBtn, clearBtn])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = TemotoGestalt.siblingGap
+            stack.addArrangedSubview(row)
+        }
+
+        for arranged in stack.arrangedSubviews {
+            arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: TemotoSpace.x4),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -TemotoSpace.x4),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: TemotoSpace.x4),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -TemotoSpace.x4)
+        ])
+
+        refreshInputHotkeysUI()
+        return card
     }
 
     private func buildDisplaysTabView() -> NSView {
@@ -628,10 +784,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         selectorScroll.documentView = selectorDoc
         root.addSubview(selectorScroll)
 
-        let cardHost = NSView()
+        let cardScroll = TemotoOverlayScrollView()
+        let cardClip = FlippedClipView()
+        cardClip.drawsBackground = false
+        cardScroll.contentView = cardClip
+        cardScroll.drawsBackground = false
+        cardScroll.borderType = .noBorder
+        cardScroll.hasVerticalScroller = true
+        cardScroll.hasHorizontalScroller = false
+        cardScroll.autohidesScrollers = true
+        cardScroll.translatesAutoresizingMaskIntoConstraints = false
+
+        let cardHost = FlippedStackContainerView()
         cardHost.translatesAutoresizingMaskIntoConstraints = false
         displayCardHost = cardHost
-        root.addSubview(cardHost)
+        cardScroll.documentView = cardHost
+        root.addSubview(cardScroll)
 
         let copyButton = TemotoActionPillButton(
             title: "复制诊断信息",
@@ -665,10 +833,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             selectorStack.trailingAnchor.constraint(equalTo: selectorDoc.trailingAnchor),
             selectorStack.centerYAnchor.constraint(equalTo: selectorDoc.centerYAnchor),
 
-            cardHost.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
-            cardHost.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
-            cardHost.topAnchor.constraint(equalTo: selectorScroll.bottomAnchor, constant: TemotoGestalt.cardGap),
-            cardHost.bottomAnchor.constraint(lessThanOrEqualTo: footer.topAnchor, constant: -TemotoSpace.x3),
+            cardScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: TemotoGestalt.windowPadding),
+            cardScroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -TemotoGestalt.windowPadding),
+            cardScroll.topAnchor.constraint(equalTo: selectorScroll.bottomAnchor, constant: TemotoGestalt.cardGap),
+            cardScroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -TemotoSpace.x2),
+
+            cardHost.leadingAnchor.constraint(equalTo: cardClip.leadingAnchor),
+            cardHost.trailingAnchor.constraint(equalTo: cardClip.trailingAnchor),
+            cardHost.topAnchor.constraint(equalTo: cardClip.topAnchor),
+            cardHost.widthAnchor.constraint(equalTo: cardScroll.widthAnchor),
 
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -784,13 +957,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         for display in displays {
             let isSelected = (display.displayUUID == selectedDisplayUUID)
             let symbol = display.isBuiltin ? "laptopcomputer" : "display"
+            let pillTitle = display.spatialTag.map { "\(display.name)（\($0)）" } ?? display.name
             let pill = TemotoActionPillButton(
-                title: display.name,
+                title: pillTitle,
                 symbolName: symbol,
                 height: Self.selectorPillHeight
             )
             pill.configure(
-                title: display.name,
+                title: pillTitle,
                 symbolName: symbol,
                 active: isSelected,
                 accent: .controlAccentColor
@@ -958,6 +1132,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             inner.addArrangedSubview(disableVolRow)
             inner.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(disableDDCRow)
+            inner.addArrangedSubview(TemotoSeparatorView(thickness: 0.5, alpha: 0.08))
+            inner.addArrangedSubview(buildCustomInputPortsSection(for: display))
         }
 
         for arranged in inner.arrangedSubviews {
@@ -1123,6 +1299,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
+        syncInputSwitch?.state = settings.syncInputSwitchAcrossDisplays ? .on : .off
+        refreshInputHotkeysUI()
         refreshAccessibilityUI()
         if activeTab == .displays {
             rebuildDisplaysSelectionUI(animated: false)
@@ -1205,6 +1383,253 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     @objc private func handleInterceptVolumeToggled(_ sender: NSSwitch) {
         settings.interceptVolumeKeys = (sender.state == .on)
         actions.onMediaKeySettingsChanged()
+    }
+
+    @objc private func handleSyncInputSwitchToggled(_ sender: NSSwitch) {
+        settings.syncInputSwitchAcrossDisplays = (sender.state == .on)
+    }
+
+    private func refreshInputHotkeysUI() {
+        let bindings = settings.inputHotkeyBindings()
+        for action in InputHotkeyAction.allCases {
+            guard let button = hotkeyRecorderButtons[action] else { continue }
+            if recordingHotkeyAction == action {
+                button.configure(
+                    title: "请按下组合键…",
+                    symbolName: nil,
+                    active: true,
+                    accent: .systemOrange
+                )
+            } else if let binding = bindings[action] {
+                button.configure(
+                    title: binding.displayString,
+                    symbolName: nil,
+                    active: true,
+                    accent: .controlAccentColor
+                )
+            } else {
+                button.configure(
+                    title: "点击录制",
+                    symbolName: nil,
+                    active: false,
+                    accent: .controlAccentColor
+                )
+            }
+        }
+
+        guard let popUp = hotkeyTargetPopUp else { return }
+        var options: [InputHotkeyTarget] = [.cursor, .allExternal]
+        var titles: [String] = ["光标所在外接屏", "所有外接显示器"]
+        let externals = actions.currentDisplays().filter { !$0.isBuiltin && !$0.isVirtual }
+        for ext in externals {
+            options.append(.display(uuid: ext.displayUUID))
+            let suffix = ext.spatialTag.map { "（\($0)）" } ?? ""
+            titles.append("\(ext.name)\(suffix)")
+        }
+        hotkeyTargetOptions = options
+
+        let menu = NSMenu()
+        let currentTarget = settings.inputHotkeyTarget
+        var selectedIdx = 0
+        for (idx, title) in titles.enumerated() {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.tag = idx
+            if options[idx] == currentTarget {
+                item.state = .on
+                selectedIdx = idx
+            }
+            menu.addItem(item)
+        }
+        popUp.setMenu(menu)
+        popUp.selectItem(withTag: selectedIdx)
+    }
+
+    private func toggleHotkeyRecording(for action: InputHotkeyAction) {
+        if recordingHotkeyAction == action {
+            stopRecordingHotkey()
+            refreshInputHotkeysUI()
+            return
+        }
+        stopRecordingHotkey()
+        recordingHotkeyAction = action
+        GlobalHotkeyService.shared.suspend()
+        refreshInputHotkeysUI()
+
+        hotkeyKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let activeAction = self.recordingHotkeyAction else { return event }
+            if event.keyCode == HotkeyBinding.escapeKeyCode {
+                self.stopRecordingHotkey()
+                self.refreshInputHotkeysUI()
+                return nil
+            }
+            if event.keyCode == 51 || event.keyCode == 117 {
+                self.clearHotkeyBinding(for: activeAction)
+                return nil
+            }
+            let carbonMods = HotkeyBinding.carbonModifiers(from: event.modifierFlags)
+            if let binding = HotkeyBinding.makeValid(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods) {
+                self.settings.setInputHotkeyBinding(binding, for: activeAction)
+                self.stopRecordingHotkey()
+                self.actions.onInputHotkeysChanged()
+                self.refreshInputHotkeysUI()
+                return nil
+            }
+            NSSound.beep()
+            return nil
+        }
+    }
+
+    private func stopRecordingHotkey() {
+        if let monitor = hotkeyKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            hotkeyKeyMonitor = nil
+        }
+        if recordingHotkeyAction != nil {
+            recordingHotkeyAction = nil
+            GlobalHotkeyService.shared.resume()
+        }
+    }
+
+    private func clearHotkeyBinding(for action: InputHotkeyAction) {
+        stopRecordingHotkey()
+        settings.setInputHotkeyBinding(nil, for: action)
+        actions.onInputHotkeysChanged()
+        refreshInputHotkeysUI()
+    }
+
+    private func buildCustomInputPortsSection(for display: DisplayInfo) -> NSView {
+        let container = NSStackView()
+        container.orientation = .vertical
+        container.alignment = .leading
+        container.spacing = TemotoGestalt.siblingGap
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        let uuid = display.displayUUID
+        let customPorts = settings.customInputPorts(for: uuid)
+        let customByCode = Dictionary(customPorts.map { ($0.code, $0) }, uniquingKeysWith: { _, latest in latest })
+        let hiddenCodes = settings.hiddenInputSourceCodes(for: uuid)
+        let baseCodes = settings.cachedInputSources(for: uuid) ?? DDCVendorPreset.presetCodes(for: display.vendorID)
+        var allCodes: [UInt16] = []
+        for code in baseCodes where !allCodes.contains(code) { allCodes.append(code) }
+        for port in customPorts where !allCodes.contains(port.code) { allCodes.append(port.code) }
+
+        let titleLabel = NSTextField(labelWithString: "信号源端口列表（支持隐藏预设或自定义 VCP 0x60 端口码）")
+        titleLabel.font = TemotoTypography.settingTitle
+        titleLabel.textColor = .labelColor
+
+        let addBtn = TemotoActionPillButton(title: "添加自定义端口", symbolName: "plus", height: 24)
+        addBtn.onClick = { [weak self] in
+            self?.promptAddCustomInputPort(for: display)
+        }
+
+        let resetBtn = TemotoActionPillButton(title: "重置默认", symbolName: "arrow.counterclockwise", height: 24)
+        resetBtn.onClick = { [weak self] in
+            guard let self else { return }
+            self.settings.setCustomInputPorts([], for: uuid)
+            self.settings.setHiddenInputSourceCodes([], for: uuid)
+            self.actions.onCustomInputPortsChanged(display)
+            self.rebuildDisplaysSelectionUI(animated: false)
+        }
+
+        let headRow = NSStackView(views: [titleLabel, NSView(), addBtn, resetBtn])
+        headRow.orientation = .horizontal
+        headRow.alignment = .centerY
+        headRow.spacing = TemotoGestalt.siblingGap
+        container.addArrangedSubview(headRow)
+        headRow.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+
+        for code in allCodes {
+            let isCustom = customByCode[code] != nil
+            let isHidden = hiddenCodes.contains(code) && !isCustom
+            let labelText = customByCode[code]?.label ?? DDCVendorPreset.defaultLabel(for: code, vendorID: display.vendorID)
+            let codeText = String(format: "0x%02X", code)
+
+            let nameField = NSTextField(labelWithString: labelText)
+            nameField.font = TemotoTypography.caption
+            nameField.textColor = isHidden ? .tertiaryLabelColor : .labelColor
+
+            let codeBadge = TemotoBadgeView(text: codeText, style: isCustom ? .indigo : .neutral, compact: true)
+
+            let actionTitle: String
+            if isCustom {
+                actionTitle = "删除"
+            } else {
+                actionTitle = isHidden ? "显示" : "隐藏"
+            }
+            let toggleBtn = TemotoActionPillButton(title: actionTitle, symbolName: nil, height: 22)
+            toggleBtn.onClick = { [weak self] in
+                guard let self else { return }
+                if isCustom {
+                    var nextCustom = self.settings.customInputPorts(for: uuid)
+                    nextCustom.removeAll { $0.code == code }
+                    self.settings.setCustomInputPorts(nextCustom, for: uuid)
+                } else {
+                    var nextHidden = self.settings.hiddenInputSourceCodes(for: uuid)
+                    if isHidden {
+                        nextHidden.remove(code)
+                    } else {
+                        nextHidden.insert(code)
+                    }
+                    self.settings.setHiddenInputSourceCodes(nextHidden, for: uuid)
+                }
+                self.actions.onCustomInputPortsChanged(display)
+                self.rebuildDisplaysSelectionUI(animated: false)
+            }
+
+            let row = NSStackView(views: [nameField, codeBadge, NSView(), toggleBtn])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = TemotoGestalt.siblingGap
+            container.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+        }
+
+        return container
+    }
+
+    private func promptAddCustomInputPort(for display: DisplayInfo) {
+        let alert = NSAlert()
+        alert.messageText = "添加或重命名信号源端口"
+        alert.informativeText = "输入端口名称与 VCP 0x60 十六进制或十进制端口码（如 USB-C / 0x19 或 0xD0）："
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+
+        let nameField = NSTextField(string: "")
+        nameField.placeholderString = "名称（如 USB-C / PS5）"
+        nameField.frame = NSRect(x: 0, y: 32, width: 220, height: 24)
+
+        let codeField = NSTextField(string: "")
+        codeField.placeholderString = "端口码（如 0x19 / 0xD0 / 27）"
+        codeField.frame = NSRect(x: 0, y: 0, width: 220, height: 24)
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 60))
+        container.addSubview(nameField)
+        container.addSubview(codeField)
+        alert.accessoryView = container
+
+        let response = alert.runModal()
+        guard response == .alertFirstButtonReturn else { return }
+
+        let label = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let code = CustomInputPort.parseCode(codeField.stringValue), !label.isEmpty else {
+            NSSound.beep()
+            return
+        }
+
+        let uuid = display.displayUUID
+        var ports = settings.customInputPorts(for: uuid)
+        ports.removeAll { $0.code == code }
+        ports.append(CustomInputPort(code: code, label: label))
+        settings.setCustomInputPorts(ports, for: uuid)
+
+        var hidden = settings.hiddenInputSourceCodes(for: uuid)
+        if hidden.remove(code) != nil {
+            settings.setHiddenInputSourceCodes(hidden, for: uuid)
+        }
+
+        actions.onCustomInputPortsChanged(display)
+        rebuildDisplaysSelectionUI(animated: false)
     }
 
     @objc private func handleRequestAccessibility() {

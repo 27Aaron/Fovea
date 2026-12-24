@@ -22,6 +22,7 @@ public struct OSDEvent: Equatable, Sendable {
         case softwareDimming
         case volume
         case mute
+        case inputSource
     }
 
     public let kind: Kind

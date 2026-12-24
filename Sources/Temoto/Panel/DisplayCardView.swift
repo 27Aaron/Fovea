@@ -33,6 +33,7 @@ final class DisplayCardView: NSView {
     private let displayIconView = NSImageView()
     private let nameLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
+    private let spatialTagBadge = TemotoBadgeView(text: "", style: .teal, compact: true)
     private let hidpiBadge = TemotoBadgeView(text: "HiDPI", style: .accent, compact: true)
     private let virtualBadge = TemotoBadgeView(text: "虚拟镜像", style: .indigo, compact: true)
     private let powerButton = TemotoIconButton(
@@ -82,6 +83,14 @@ final class DisplayCardView: NSView {
 
     private let inputRowStack = NSStackView()
     private let inputPopUp = TemotoPopUpButton(monospacedDigits: false, expandsToFill: true)
+    private let inputSyncButton = TemotoIconButton(
+        symbolName: "link",
+        accessibilityLabel: "多屏同步切换信号源",
+        tooltip: "多屏同步切换信号源（开启后将同步切换所有外接屏）",
+        pointSize: 11.5,
+        weight: .medium,
+        dimension: TemotoGestalt.controlHeight
+    )
     private var displayedInputSources: [DDCInputSource] = []
 
     private let resolutionRowStack = NSStackView()
@@ -279,6 +288,7 @@ final class DisplayCardView: NSView {
         powerButton.resetInteractionState()
         cardSettingsButton.resetInteractionState()
         collapseButton.resetInteractionState()
+        inputSyncButton.resetInteractionState()
     }
 
     override func updateTrackingAreas() {
@@ -376,7 +386,7 @@ final class DisplayCardView: NSView {
         subtitleLabel.maximumNumberOfLines = 1
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let subtitleRow = NSStackView(views: [subtitleLabel, hidpiBadge, virtualBadge])
+        let subtitleRow = NSStackView(views: [subtitleLabel, spatialTagBadge, hidpiBadge, virtualBadge])
         subtitleRow.orientation = .horizontal
         subtitleRow.alignment = .centerY
         subtitleRow.spacing = TemotoGestalt.atomicGap
@@ -528,6 +538,9 @@ final class DisplayCardView: NSView {
         inputPopUp.onSelectTag = { [weak self] idx in
             self?.handleInputSourcePicked(tag: idx)
         }
+        inputSyncButton.onClick = { [weak self] in
+            self?.handleToggleInputSync()
+        }
 
         inputRowStack.orientation = .horizontal
         inputRowStack.alignment = .centerY
@@ -535,6 +548,7 @@ final class DisplayCardView: NSView {
         inputRowStack.translatesAutoresizingMaskIntoConstraints = false
         inputRowStack.addArrangedSubview(inputLabel)
         inputRowStack.addArrangedSubview(inputPopUp)
+        inputRowStack.addArrangedSubview(inputSyncButton)
 
         let resLabel = makeRowCaption("分辨率")
         resolutionPopUp.onSelectTag = { [weak self] idx in
@@ -713,6 +727,12 @@ final class DisplayCardView: NSView {
             hidpiBadge.isHidden = true
         }
 
+        if let tag = info.spatialTag, !tag.isEmpty {
+            spatialTagBadge.set(text: tag, style: .teal)
+            spatialTagBadge.isHidden = false
+        } else {
+            spatialTagBadge.isHidden = true
+        }
         virtualBadge.isHidden = !info.isVirtualHiDPIMirrorActive
         cardContainer.isHighlightedBorder = info.isVirtualHiDPIMirrorActive
         powerButton.isHidden = info.isVirtual
@@ -745,6 +765,14 @@ final class DisplayCardView: NSView {
         inputRowStack.isHidden = !shouldShowInputs
         if shouldShowInputs {
             syncInputSources(from: info)
+            let eligibleExternalCount = DisplayManager.shared.displays.filter {
+                InputSourceService.shared.isAvailable(for: $0)
+            }.count
+            inputSyncButton.isHidden = eligibleExternalCount < 2
+            inputSyncButton.isActiveState = settings.syncInputSwitchAcrossDisplays
+            inputSyncButton.toolTip = settings.syncInputSwitchAcrossDisplays
+                ? "多屏同步切源已开启（点击关闭）"
+                : "多屏同步切换信号源（开启后将同步切换所有外接屏）"
         }
 
         let hasModes = !info.availableModes.isEmpty || (info.isVirtualHiDPIMirrorActive && info.currentMode != nil)
@@ -1148,6 +1176,13 @@ final class DisplayCardView: NSView {
             plan.complete()
             onLayoutHeightMayHaveChanged?()
         }
+    }
+
+    private func handleToggleInputSync() {
+        let next = !settings.syncInputSwitchAcrossDisplays
+        settings.syncInputSwitchAcrossDisplays = next
+        inputSyncButton.isActiveState = next
+        showTransientMessage(next ? "已开启多屏同步切换信号源" : "已关闭多屏同步切换信号源")
     }
 
     private func handleInputSourcePicked(tag idx: Int) {

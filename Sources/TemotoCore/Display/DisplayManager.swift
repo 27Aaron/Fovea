@@ -152,9 +152,10 @@ public final class DisplayManager {
         BrightnessService.shared.stopObservingAllNativeBrightness()
     }
 
-    /// Stops media keys, restores soft-disabled displays, tears down virtual displays, and synchronously restores gamma tables.
+    /// Stops media keys, global hotkeys, restores soft-disabled displays, tears down virtual displays, and synchronously restores gamma tables.
     public func prepareForTermination() {
         MediaKeyService.shared.stop()
+        GlobalHotkeyService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()
         onWillTerminate?()
         _ = DisplayPowerService.shared.restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: true)
@@ -227,16 +228,28 @@ public final class DisplayManager {
                     initialMode = .ddc
                 }
 
-                let cachedInputs = settings.cachedInputSources(for: uuid)?
-                    .map { DDCInputSource.from(code: $0) }
-                let savedInput = settings.savedDDCInputSource(for: uuid)
-                    .map { DDCInputSource.from(code: $0) }
+                let vendorID = CGHelpers.vendorID(for: displayID)
+                let cachedCodes = settings.cachedInputSources(for: uuid) ?? []
+                let customPorts = settings.customInputPorts(for: uuid)
+                let hiddenCodes = settings.hiddenInputSourceCodes(for: uuid)
+                let savedInputCode = settings.savedDDCInputSource(for: uuid)
+                let resolvedInputs = DDCInputSource.resolveSelectableInputs(
+                    vendorID: vendorID,
+                    capabilityCodes: cachedCodes,
+                    currentCode: savedInputCode,
+                    customPorts: customPorts,
+                    hiddenCodes: hiddenCodes
+                )
+                let savedInput = savedInputCode.map { code in
+                    resolvedInputs.first(where: { $0.code == code })
+                        ?? DDCInputSource.from(code: code, vendorID: vendorID)
+                }
 
                 info = DisplayInfo(
                     displayID: displayID,
                     displayUUID: uuid,
                     name: name,
-                    vendorID: CGHelpers.vendorID(for: displayID),
+                    vendorID: vendorID,
                     productID: CGHelpers.productID(for: displayID),
                     serialNumber: CGHelpers.serialNumber(for: displayID),
                     isBuiltin: isBuiltin,
@@ -255,11 +268,26 @@ public final class DisplayManager {
                     ddcSupported: false,
                     ddcDisabledByUser: ddcDisabled,
                     currentInputSource: savedInput,
-                    supportedInputSources: (cachedInputs?.isEmpty == false ? cachedInputs! : DDCInputSource.standardSources)
+                    supportedInputSources: resolvedInputs.isEmpty ? DDCInputSource.standardSources : resolvedInputs
                 )
             }
 
             updatedList.append(info)
+        }
+
+        let spatialEntries = updatedList.filter { !$0.isVirtual }.map {
+            DisplaySpatialTagging.DisplayBoundsEntry(
+                displayID: $0.displayID,
+                isBuiltin: $0.isBuiltin,
+                bounds: CGDisplayBounds($0.displayID)
+            )
+        }
+        let spatialTags = DisplaySpatialTagging.computeTags(for: spatialEntries)
+        for info in updatedList {
+            let tag = spatialTags[info.displayID]
+            if info.spatialTag != tag {
+                info.spatialTag = tag
+            }
         }
 
         updatedList.sort { lhs, rhs in

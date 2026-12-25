@@ -30,6 +30,11 @@ public final class AppSettings {
         static let savedAlignmentProfiles = "fovea.savedAlignmentProfiles.v1"
         static let inputHotkeyBindings = "fovea.inputHotkeys.bindings.v1"
         static let inputHotkeyTarget = "fovea.inputHotkeys.target.v1"
+        static let brightnessKeyTarget = "fovea.mediaKeys.brightnessTarget.v1"
+        static let volumeKeyTarget = "fovea.mediaKeys.volumeTarget.v1"
+        static let globalActionHotkeys = "fovea.globalHotkeys.actions.v1"
+        static let presetHotkeys = "fovea.globalHotkeys.presets.v1"
+        static let preferredLanguage = "fovea.preferredLanguage"
 
         static let ddcDisabledUUIDs = "fovea.perDisplay.ddcDisabledUUIDs"
         static let brightnessSoftwareForcedUUIDs = "fovea.perDisplay.brightnessSoftwareForcedUUIDs"
@@ -259,6 +264,59 @@ public final class AppSettings {
         }
     }
 
+    public var brightnessKeyTarget: BrightnessKeyTarget {
+        get {
+            guard let data = defaults.data(forKey: Keys.brightnessKeyTarget),
+                  let decoded = try? JSONDecoder().decode(BrightnessKeyTarget.self, from: data) else {
+                return .cursor
+            }
+            return decoded
+        }
+        set {
+            guard newValue != brightnessKeyTarget else { return }
+            if let encoded = try? JSONEncoder().encode(newValue) {
+                defaults.set(encoded, forKey: Keys.brightnessKeyTarget)
+                postChanged()
+            }
+        }
+    }
+
+    public var volumeKeyTarget: VolumeKeyTarget {
+        get {
+            guard let data = defaults.data(forKey: Keys.volumeKeyTarget),
+                  let decoded = try? JSONDecoder().decode(VolumeKeyTarget.self, from: data) else {
+                return .activeOutput
+            }
+            return decoded
+        }
+        set {
+            guard newValue != volumeKeyTarget else { return }
+            if let encoded = try? JSONEncoder().encode(newValue) {
+                defaults.set(encoded, forKey: Keys.volumeKeyTarget)
+                postChanged()
+            }
+        }
+    }
+
+    /// Optional explicit UI language override (`nil` = system locale; `"zh-Hans"`, `"en"`, `"zh-Hant"`).
+    public var preferredLanguage: String? {
+        get {
+            let raw = defaults.string(forKey: Keys.preferredLanguage)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (raw?.isEmpty == false) ? raw : nil
+        }
+        set {
+            let normalized = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleaned = (normalized?.isEmpty == false) ? normalized : nil
+            guard cleaned != preferredLanguage else { return }
+            if let cleaned {
+                defaults.set(cleaned, forKey: Keys.preferredLanguage)
+            } else {
+                defaults.removeObject(forKey: Keys.preferredLanguage)
+            }
+            postChanged()
+        }
+    }
+
     public func inputHotkeyBindings() -> [InputHotkeyAction: HotkeyBinding] {
         guard let data = defaults.data(forKey: Keys.inputHotkeyBindings),
               let rawMap = try? JSONDecoder().decode([String: HotkeyBinding].self, from: data) else {
@@ -286,6 +344,7 @@ public final class AppSettings {
         var current = inputHotkeyBindings()
         if let binding {
             guard binding.isValid else { return false }
+            removeConflictingCombo(binding, excludingInput: action)
             for (otherAction, otherBinding) in current where otherAction != action && otherBinding == binding {
                 current.removeValue(forKey: otherAction)
             }
@@ -293,6 +352,130 @@ public final class AppSettings {
         } else {
             current.removeValue(forKey: action)
         }
+        persistInputHotkeyBindings(current)
+        postChanged()
+        return true
+    }
+
+    public func globalActionHotkeyBindings() -> [GlobalActionHotkey: HotkeyBinding] {
+        guard let data = defaults.data(forKey: Keys.globalActionHotkeys),
+              let rawMap = try? JSONDecoder().decode([String: HotkeyBinding].self, from: data) else {
+            return [:]
+        }
+        var result: [GlobalActionHotkey: HotkeyBinding] = [:]
+        var usedCombos = Set<HotkeyBinding>()
+        for action in GlobalActionHotkey.allCases {
+            if let binding = rawMap[action.rawValue],
+               binding.isValid,
+               !usedCombos.contains(binding) {
+                result[action] = binding
+                usedCombos.insert(binding)
+            }
+        }
+        return result
+    }
+
+    public func globalActionHotkeyBinding(for action: GlobalActionHotkey) -> HotkeyBinding? {
+        globalActionHotkeyBindings()[action]
+    }
+
+    @discardableResult
+    public func setGlobalActionHotkeyBinding(_ binding: HotkeyBinding?, for action: GlobalActionHotkey) -> Bool {
+        var current = globalActionHotkeyBindings()
+        if let binding {
+            guard binding.isValid else { return false }
+            removeConflictingCombo(binding, excludingGlobal: action)
+            for (otherAction, otherBinding) in current where otherAction != action && otherBinding == binding {
+                current.removeValue(forKey: otherAction)
+            }
+            current[action] = binding
+        } else {
+            current.removeValue(forKey: action)
+        }
+        persistGlobalActionHotkeyBindings(current)
+        postChanged()
+        return true
+    }
+
+    public func presetHotkeyBindings() -> [UUID: HotkeyBinding] {
+        guard let data = defaults.data(forKey: Keys.presetHotkeys),
+              let rawMap = try? JSONDecoder().decode([String: HotkeyBinding].self, from: data) else {
+            return [:]
+        }
+        var result: [UUID: HotkeyBinding] = [:]
+        var usedCombos = Set<HotkeyBinding>()
+        for key in rawMap.keys.sorted() {
+            if let uuid = UUID(uuidString: key),
+               let binding = rawMap[key],
+               binding.isValid,
+               !usedCombos.contains(binding) {
+                result[uuid] = binding
+                usedCombos.insert(binding)
+            }
+        }
+        return result
+    }
+
+    public func presetHotkeyBinding(for presetID: UUID) -> HotkeyBinding? {
+        presetHotkeyBindings()[presetID]
+    }
+
+    @discardableResult
+    public func setPresetHotkeyBinding(_ binding: HotkeyBinding?, for presetID: UUID) -> Bool {
+        var current = presetHotkeyBindings()
+        if let binding {
+            guard binding.isValid else { return false }
+            removeConflictingCombo(binding, excludingPreset: presetID)
+            for (otherID, otherBinding) in current where otherID != presetID && otherBinding == binding {
+                current.removeValue(forKey: otherID)
+            }
+            current[presetID] = binding
+        } else {
+            current.removeValue(forKey: presetID)
+        }
+        persistPresetHotkeyBindings(current)
+        postChanged()
+        return true
+    }
+
+    private func removeConflictingCombo(
+        _ combo: HotkeyBinding,
+        excludingInput: InputHotkeyAction? = nil,
+        excludingGlobal: GlobalActionHotkey? = nil,
+        excludingPreset: UUID? = nil
+    ) {
+        var inputMap = inputHotkeyBindings()
+        var inputChanged = false
+        for (act, bind) in inputMap where act != excludingInput && bind == combo {
+            inputMap.removeValue(forKey: act)
+            inputChanged = true
+        }
+        if inputChanged {
+            persistInputHotkeyBindings(inputMap)
+        }
+
+        var globalMap = globalActionHotkeyBindings()
+        var globalChanged = false
+        for (act, bind) in globalMap where act != excludingGlobal && bind == combo {
+            globalMap.removeValue(forKey: act)
+            globalChanged = true
+        }
+        if globalChanged {
+            persistGlobalActionHotkeyBindings(globalMap)
+        }
+
+        var presetMap = presetHotkeyBindings()
+        var presetChanged = false
+        for (pid, bind) in presetMap where pid != excludingPreset && bind == combo {
+            presetMap.removeValue(forKey: pid)
+            presetChanged = true
+        }
+        if presetChanged {
+            persistPresetHotkeyBindings(presetMap)
+        }
+    }
+
+    private func persistInputHotkeyBindings(_ current: [InputHotkeyAction: HotkeyBinding]) {
         if current.isEmpty {
             defaults.removeObject(forKey: Keys.inputHotkeyBindings)
         } else {
@@ -304,8 +487,34 @@ public final class AppSettings {
                 defaults.set(encoded, forKey: Keys.inputHotkeyBindings)
             }
         }
-        postChanged()
-        return true
+    }
+
+    private func persistGlobalActionHotkeyBindings(_ current: [GlobalActionHotkey: HotkeyBinding]) {
+        if current.isEmpty {
+            defaults.removeObject(forKey: Keys.globalActionHotkeys)
+        } else {
+            var rawMap: [String: HotkeyBinding] = [:]
+            for (act, bind) in current where bind.isValid {
+                rawMap[act.rawValue] = bind
+            }
+            if let encoded = try? JSONEncoder().encode(rawMap) {
+                defaults.set(encoded, forKey: Keys.globalActionHotkeys)
+            }
+        }
+    }
+
+    private func persistPresetHotkeyBindings(_ current: [UUID: HotkeyBinding]) {
+        if current.isEmpty {
+            defaults.removeObject(forKey: Keys.presetHotkeys)
+        } else {
+            var rawMap: [String: HotkeyBinding] = [:]
+            for (pid, bind) in current where bind.isValid {
+                rawMap[pid.uuidString] = bind
+            }
+            if let encoded = try? JSONEncoder().encode(rawMap) {
+                defaults.set(encoded, forKey: Keys.presetHotkeys)
+            }
+        }
     }
 
     public func isDDCDisabled(for uuid: String) -> Bool {

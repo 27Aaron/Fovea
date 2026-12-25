@@ -456,6 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 AutoBrightnessService.shared.syncWithSettings()
                 EdgeCrossingService.shared.syncWithSettings()
+                GlobalHotkeyService.shared.syncWithSettings()
                 DisplayPowerService.shared.reconcileDockedBuiltin(displays: DisplayManager.shared.displays)
                 self?.panelViewController?.refreshAllCards()
             }
@@ -555,7 +556,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
             }
         }
+        GlobalHotkeyService.shared.onGlobalActionTrigger = { [weak self] action in
+            self?.handleGlobalActionHotkey(action)
+        }
+        GlobalHotkeyService.shared.onPresetTrigger = { [weak self] presetID in
+            self?.handlePresetHotkey(presetID)
+        }
         GlobalHotkeyService.shared.syncWithSettings()
+    }
+
+    private func handleGlobalActionHotkey(_ action: GlobalActionHotkey) {
+        switch action {
+        case .brightnessUp:
+            _ = MediaKeyService.shared.triggerBrightnessStep(up: true, fine: false)
+        case .brightnessDown:
+            _ = MediaKeyService.shared.triggerBrightnessStep(up: false, fine: false)
+        case .volumeUp:
+            _ = MediaKeyService.shared.triggerVolumeStep(up: true, fine: false)
+        case .volumeDown:
+            _ = MediaKeyService.shared.triggerVolumeStep(up: false, fine: false)
+        case .muteToggle:
+            _ = MediaKeyService.shared.triggerMuteToggle()
+        case .toggleBuiltinDisplay:
+            Task { @MainActor [weak self] in
+                let displays = DisplayManager.shared.displays
+                if let builtin = displays.first(where: { $0.isBuiltin && !$0.isVirtual }) {
+                    _ = await DisplayPowerService.shared.setDisplayEnabled(builtin.displayID, enabled: false)
+                } else if let disabledBuiltin = DisplayPowerService.shared.trackedDisabledDisplays.first(where: { $0.isBuiltin }) {
+                    _ = await DisplayPowerService.shared.setDisplayEnabled(disabledBuiltin.displayID, enabled: true)
+                }
+                self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
+            }
+        case .toggleCursorHiDPI:
+            guard let cursorDisplay = MediaKeyService.shared.displayUnderMouseCursor(),
+                  !cursorDisplay.isBuiltin,
+                  !cursorDisplay.isVirtual else { return }
+            let enable = !cursorDisplay.isHiDPIOverrideEnabled
+            handleToggleNativeHiDPI(display: cursorDisplay, enable: enable)
+        case .toggleDarkMode:
+            CoreBrightnessService.shared.setDarkMode(!CoreBrightnessService.shared.darkModeEnabled)
+        case .toggleNightShift:
+            CoreBrightnessService.shared.setNightShift(!CoreBrightnessService.shared.nightShiftEnabled)
+        case .toggleKeepAwake:
+            KeepAwakeService.shared.toggle()
+        }
+    }
+
+    private func handlePresetHotkey(_ presetID: UUID) {
+        guard let preset = PresetService.shared.presets.first(where: { $0.id == presetID }) else { return }
+        Task { @MainActor [weak self] in
+            _ = await PresetService.shared.applyPreset(preset, to: DisplayManager.shared.displays)
+            self?.panelViewController?.refreshAllCards()
+        }
     }
 
     private func setupInputSwitchVerificationFeedback() {

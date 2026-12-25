@@ -87,14 +87,28 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var kvmDisconnectSwitch: NSSwitch?
     private var dockedBuiltinOffSwitch: NSSwitch?
 
+    private enum RecordingHotkeySlot: Equatable {
+        case input(InputHotkeyAction)
+        case globalAction(GlobalActionHotkey)
+        case preset(UUID)
+    }
+
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
     private var holdBlankSwitch: NSSwitch?
+    private var brightnessTargetPopUp: FoveaPopUpButton?
+    private var brightnessTargetOptions: [BrightnessKeyTarget] = []
+    private var volumeTargetPopUp: FoveaPopUpButton?
+    private var volumeTargetOptions: [VolumeKeyTarget] = []
     private var hotkeyTargetPopUp: FoveaPopUpButton?
     private var hotkeyTargetOptions: [InputHotkeyTarget] = []
     private var hotkeyRecorderButtons: [InputHotkeyAction: FoveaActionPillButton] = [:]
     private var hotkeyClearButtons: [InputHotkeyAction: FoveaIconButton] = [:]
-    private var recordingHotkeyAction: InputHotkeyAction?
+    private var globalHotkeyRecorderButtons: [GlobalActionHotkey: FoveaActionPillButton] = [:]
+    private var globalHotkeyClearButtons: [GlobalActionHotkey: FoveaIconButton] = [:]
+    private var presetHotkeyRecorderButtons: [UUID: FoveaActionPillButton] = [:]
+    private var presetHotkeyClearButtons: [UUID: FoveaIconButton] = [:]
+    private var recordingHotkeySlot: RecordingHotkeySlot?
     nonisolated(unsafe) private var hotkeyKeyMonitor: Any?
     private var axIconTile: FoveaIconTileView?
     private var axStatusBadge: FoveaBadgeView?
@@ -262,16 +276,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if recordingHotkeyAction != nil {
+        if recordingHotkeySlot != nil {
             stopRecordingHotkey()
-            refreshInputHotkeysUI()
+            refreshAllHotkeysUI()
         }
     }
 
     func windowWillMiniaturize(_ notification: Notification) {
-        if recordingHotkeyAction != nil {
+        if recordingHotkeySlot != nil {
             stopRecordingHotkey()
-            refreshInputHotkeysUI()
+            refreshAllHotkeysUI()
         }
     }
 
@@ -332,10 +346,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
+        brightnessTargetPopUp = nil
+        brightnessTargetOptions = []
+        volumeTargetPopUp = nil
+        volumeTargetOptions = []
         hotkeyTargetPopUp = nil
         hotkeyTargetOptions = []
         hotkeyRecorderButtons = [:]
         hotkeyClearButtons = [:]
+        globalHotkeyRecorderButtons = [:]
+        globalHotkeyClearButtons = [:]
+        presetHotkeyRecorderButtons = [:]
+        presetHotkeyClearButtons = [:]
         axIconTile = nil
         axStatusBadge = nil
         axStatusSubtitleLabel = nil
@@ -756,9 +778,39 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         holdBlankSwitch = holdSwitch
 
+        let brightnessTargetLabel = NSTextField(labelWithString: "亮度键作用目标")
+        brightnessTargetLabel.font = FoveaTypography.formLabel
+        brightnessTargetLabel.textColor = FoveaColor.formLabel
+        let brightTargetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: true)
+        brightTargetPopUp.onSelectTag = { [weak self] idx in
+            guard let self, idx >= 0, idx < self.brightnessTargetOptions.count else { return }
+            self.settings.brightnessKeyTarget = self.brightnessTargetOptions[idx]
+        }
+        brightnessTargetPopUp = brightTargetPopUp
+        let brightTargetRow = NSStackView(views: [brightnessTargetLabel, brightTargetPopUp])
+        brightTargetRow.orientation = .horizontal
+        brightTargetRow.alignment = .centerY
+        brightTargetRow.spacing = FoveaSpace.x3
+
+        let volumeTargetLabel = NSTextField(labelWithString: "音量键作用目标")
+        volumeTargetLabel.font = FoveaTypography.formLabel
+        volumeTargetLabel.textColor = FoveaColor.formLabel
+        let volTargetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: true)
+        volTargetPopUp.onSelectTag = { [weak self] idx in
+            guard let self, idx >= 0, idx < self.volumeTargetOptions.count else { return }
+            self.settings.volumeKeyTarget = self.volumeTargetOptions[idx]
+        }
+        volumeTargetPopUp = volTargetPopUp
+        let volTargetRow = NSStackView(views: [volumeTargetLabel, volTargetPopUp])
+        volTargetRow.orientation = .horizontal
+        volTargetRow.alignment = .centerY
+        volTargetRow.spacing = FoveaSpace.x3
+
         keysStack.addArrangedSubview(brightRow)
+        keysStack.addArrangedSubview(brightTargetRow)
         keysStack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         keysStack.addArrangedSubview(volRow)
+        keysStack.addArrangedSubview(volTargetRow)
         keysStack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         keysStack.addArrangedSubview(holdBlankRow)
         for arranged in keysStack.arrangedSubviews {
@@ -773,6 +825,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             keysStack.bottomAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: -FoveaSpace.x4)
         ])
 
+        let globalActionsCard = buildGlobalActionHotkeysCard()
         let inputHotkeysCard = buildInputHotkeysCard()
 
         let axCard = FoveaCardContainerView()
@@ -860,6 +913,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ])
 
         bodyStack.addArrangedSubview(keysCard)
+        bodyStack.addArrangedSubview(globalActionsCard)
         bodyStack.addArrangedSubview(inputHotkeysCard)
         bodyStack.addArrangedSubview(axCard)
         for arranged in bodyStack.arrangedSubviews {
@@ -900,6 +954,124 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ])
 
         return root
+    }
+
+    private func buildGlobalActionHotkeysCard() -> NSView {
+        let card = FoveaCardContainerView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = FoveaGestalt.siblingGap
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let iconTile = FoveaIconTileView(symbolName: "command.square.fill", tint: .systemBlue)
+        let titleLabel = NSTextField(labelWithString: "全局控制与预设快捷键")
+        titleLabel.font = FoveaTypography.cardTitle
+        titleLabel.textColor = .labelColor
+        let zeroAXBadge = FoveaBadgeView(text: "免辅助功能权限", style: .green, compact: true)
+
+        let headRow = NSStackView(views: [iconTile, titleLabel, NSView(), zeroAXBadge])
+        headRow.orientation = .horizontal
+        headRow.alignment = .centerY
+        headRow.spacing = FoveaSpace.x3
+
+        stack.addArrangedSubview(headRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+
+        globalHotkeyRecorderButtons.removeAll()
+        globalHotkeyClearButtons.removeAll()
+        for action in GlobalActionHotkey.allCases {
+            let nameLabel = NSTextField(labelWithString: action.displayName)
+            nameLabel.font = FoveaTypography.settingTitle
+            nameLabel.textColor = .labelColor
+
+            let recorderBtn = FoveaActionPillButton(
+                title: "点击录制",
+                symbolName: nil,
+                height: FoveaGestalt.compactButtonHeight
+            )
+            recorderBtn.onClick = { [weak self] in
+                self?.toggleHotkeyRecording(for: .globalAction(action))
+            }
+            globalHotkeyRecorderButtons[action] = recorderBtn
+
+            let clearBtn = FoveaIconButton(
+                symbolName: "xmark",
+                accessibilityLabel: "清除 \(action.displayName) 快捷键",
+                tooltip: "清除快捷键",
+                pointSize: 10,
+                weight: .semibold,
+                dimension: FoveaGestalt.compactButtonHeight
+            )
+            clearBtn.onClick = { [weak self] in
+                self?.clearHotkeyBinding(for: .globalAction(action))
+            }
+            globalHotkeyClearButtons[action] = clearBtn
+
+            let row = NSStackView(views: [nameLabel, NSView(), recorderBtn, clearBtn])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = FoveaGestalt.siblingGap
+            stack.addArrangedSubview(row)
+        }
+
+        presetHotkeyRecorderButtons.removeAll()
+        presetHotkeyClearButtons.removeAll()
+        let savedPresets = PresetService.shared.presets
+        if !savedPresets.isEmpty {
+            stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+            for preset in savedPresets {
+                let nameLabel = NSTextField(labelWithString: "预设：\(preset.name)")
+                nameLabel.font = FoveaTypography.settingTitle
+                nameLabel.textColor = .labelColor
+                nameLabel.lineBreakMode = .byTruncatingTail
+
+                let recorderBtn = FoveaActionPillButton(
+                    title: "点击录制",
+                    symbolName: nil,
+                    height: FoveaGestalt.compactButtonHeight
+                )
+                recorderBtn.onClick = { [weak self] in
+                    self?.toggleHotkeyRecording(for: .preset(preset.id))
+                }
+                presetHotkeyRecorderButtons[preset.id] = recorderBtn
+
+                let clearBtn = FoveaIconButton(
+                    symbolName: "xmark",
+                    accessibilityLabel: "清除预设 \(preset.name) 快捷键",
+                    tooltip: "清除快捷键",
+                    pointSize: 10,
+                    weight: .semibold,
+                    dimension: FoveaGestalt.compactButtonHeight
+                )
+                clearBtn.onClick = { [weak self] in
+                    self?.clearHotkeyBinding(for: .preset(preset.id))
+                }
+                presetHotkeyClearButtons[preset.id] = clearBtn
+
+                let row = NSStackView(views: [nameLabel, NSView(), recorderBtn, clearBtn])
+                row.orientation = .horizontal
+                row.alignment = .centerY
+                row.spacing = FoveaGestalt.siblingGap
+                stack.addArrangedSubview(row)
+            }
+        }
+
+        for arranged in stack.arrangedSubviews {
+            arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: FoveaSpace.x4),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -FoveaSpace.x4),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: FoveaSpace.x4),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -FoveaSpace.x4)
+        ])
+
+        return card
     }
 
     private func buildInputHotkeysCard() -> NSView {
@@ -957,7 +1129,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 height: FoveaGestalt.compactButtonHeight
             )
             recorderBtn.onClick = { [weak self] in
-                self?.toggleHotkeyRecording(for: action)
+                self?.toggleHotkeyRecording(for: .input(action))
             }
             hotkeyRecorderButtons[action] = recorderBtn
 
@@ -970,7 +1142,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 dimension: FoveaGestalt.compactButtonHeight
             )
             clearBtn.onClick = { [weak self] in
-                self?.clearHotkeyBinding(for: action)
+                self?.clearHotkeyBinding(for: .input(action))
             }
             hotkeyClearButtons[action] = clearBtn
 
@@ -993,7 +1165,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -FoveaSpace.x4)
         ])
 
-        refreshInputHotkeysUI()
+        refreshAllHotkeysUI()
         return card
     }
 
@@ -1602,7 +1774,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
-        refreshInputHotkeysUI()
+        refreshAllHotkeysUI()
         refreshAccessibilityUI()
         if activeTab == .displays && !isUpdatingDisplayAdvancedSetting {
             rebuildDisplaysSelectionUI(preserveScrollPosition: true)
@@ -1793,33 +1965,139 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
 
+    private func refreshAllHotkeysUI() {
+        refreshMediaKeyTargetsUI()
+        refreshGlobalActionHotkeysUI()
+        refreshInputHotkeysUI()
+    }
+
+    private func refreshMediaKeyTargetsUI() {
+        let displays = actions.currentDisplays().filter { !$0.isVirtual }
+
+        if let brightPopUp = brightnessTargetPopUp {
+            var options: [BrightnessKeyTarget] = [.cursor, .all]
+            var titles: [String] = ["光标所在屏幕", "全部显示器同步"]
+            for display in displays {
+                options.append(.displays(uuids: [display.displayUUID]))
+                let suffix = display.spatialTag.map { "（\($0)）" } ?? ""
+                titles.append("仅 \(display.name)\(suffix)")
+            }
+            let current = settings.brightnessKeyTarget
+            if !options.contains(current) {
+                options.append(current)
+                titles.append("指定显示器组合")
+            }
+            brightnessTargetOptions = options
+
+            let menu = NSMenu()
+            var selectedIdx = 0
+            for (idx, title) in titles.enumerated() {
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.tag = idx
+                if options[idx] == current {
+                    item.state = .on
+                    selectedIdx = idx
+                }
+                menu.addItem(item)
+            }
+            brightPopUp.setMenu(menu)
+            brightPopUp.selectItem(withTag: selectedIdx)
+        }
+
+        if let volPopUp = volumeTargetPopUp {
+            var options: [VolumeKeyTarget] = [.activeOutput, .allExternal]
+            var titles: [String] = ["当前系统音频输出屏", "全部可调音量外接屏"]
+            let externals = displays.filter { !$0.isBuiltin }
+            for ext in externals {
+                options.append(.displays(uuids: [ext.displayUUID]))
+                let suffix = ext.spatialTag.map { "（\($0)）" } ?? ""
+                titles.append("仅 \(ext.name)\(suffix)")
+            }
+            let current = settings.volumeKeyTarget
+            if !options.contains(current) {
+                options.append(current)
+                titles.append("指定显示器组合")
+            }
+            volumeTargetOptions = options
+
+            let menu = NSMenu()
+            var selectedIdx = 0
+            for (idx, title) in titles.enumerated() {
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.tag = idx
+                if options[idx] == current {
+                    item.state = .on
+                    selectedIdx = idx
+                }
+                menu.addItem(item)
+            }
+            volPopUp.setMenu(menu)
+            volPopUp.selectItem(withTag: selectedIdx)
+        }
+    }
+
+    private func refreshGlobalActionHotkeysUI() {
+        let globalBindings = settings.globalActionHotkeyBindings()
+        for action in GlobalActionHotkey.allCases {
+            globalHotkeyClearButtons[action]?.isEnabled = (globalBindings[action] != nil)
+            guard let button = globalHotkeyRecorderButtons[action] else { continue }
+            configureRecorderButton(
+                button,
+                isRecording: recordingHotkeySlot == .globalAction(action),
+                binding: globalBindings[action]
+            )
+        }
+
+        let presetBindings = settings.presetHotkeyBindings()
+        for (presetID, button) in presetHotkeyRecorderButtons {
+            presetHotkeyClearButtons[presetID]?.isEnabled = (presetBindings[presetID] != nil)
+            configureRecorderButton(
+                button,
+                isRecording: recordingHotkeySlot == .preset(presetID),
+                binding: presetBindings[presetID]
+            )
+        }
+    }
+
+    private func configureRecorderButton(
+        _ button: FoveaActionPillButton,
+        isRecording: Bool,
+        binding: HotkeyBinding?
+    ) {
+        if isRecording {
+            button.configure(
+                title: "请按下组合键…",
+                symbolName: nil,
+                active: true,
+                accent: .systemOrange
+            )
+        } else if let binding {
+            button.configure(
+                title: binding.displayString,
+                symbolName: nil,
+                active: true,
+                accent: .controlAccentColor
+            )
+        } else {
+            button.configure(
+                title: "点击录制",
+                symbolName: nil,
+                active: false,
+                accent: .controlAccentColor
+            )
+        }
+    }
+
     private func refreshInputHotkeysUI() {
         let bindings = settings.inputHotkeyBindings()
         for action in InputHotkeyAction.allCases {
             hotkeyClearButtons[action]?.isEnabled = (bindings[action] != nil)
             guard let button = hotkeyRecorderButtons[action] else { continue }
-            if recordingHotkeyAction == action {
-                button.configure(
-                    title: "请按下组合键…",
-                    symbolName: nil,
-                    active: true,
-                    accent: .systemOrange
-                )
-            } else if let binding = bindings[action] {
-                button.configure(
-                    title: binding.displayString,
-                    symbolName: nil,
-                    active: true,
-                    accent: .controlAccentColor
-                )
-            } else {
-                button.configure(
-                    title: "点击录制",
-                    symbolName: nil,
-                    active: false,
-                    accent: .controlAccentColor
-                )
-            }
+            configureRecorderButton(
+                button,
+                isRecording: recordingHotkeySlot == .input(action),
+                binding: bindings[action]
+            )
         }
 
         guard let popUp = hotkeyTargetPopUp else { return }
@@ -1862,48 +2140,59 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         46  // Cmd+M
     ]
 
-    private func toggleHotkeyRecording(for action: InputHotkeyAction) {
-        if recordingHotkeyAction == action {
+    private func toggleHotkeyRecording(for slot: RecordingHotkeySlot) {
+        if recordingHotkeySlot == slot {
             stopRecordingHotkey()
-            refreshInputHotkeysUI()
+            refreshAllHotkeysUI()
             return
         }
         stopRecordingHotkey()
-        recordingHotkeyAction = action
+        recordingHotkeySlot = slot
         GlobalHotkeyService.shared.suspend()
-        refreshInputHotkeysUI()
+        refreshAllHotkeysUI()
 
         hotkeyKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
-                  let activeAction = self.recordingHotkeyAction,
+                  let activeSlot = self.recordingHotkeySlot,
                   event.window === self.window else {
                 return event
             }
             let relevantMods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if event.keyCode == HotkeyBinding.escapeKeyCode && relevantMods.isEmpty {
                 self.stopRecordingHotkey()
-                self.refreshInputHotkeysUI()
+                self.refreshAllHotkeysUI()
                 return nil
             }
             if relevantMods == .command && Self.reservedSingleCommandKeyCodes.contains(event.keyCode) {
                 self.stopRecordingHotkey()
-                self.refreshInputHotkeysUI()
+                self.refreshAllHotkeysUI()
                 return event
             }
             if (event.keyCode == 51 || event.keyCode == 117) && relevantMods.isEmpty {
-                self.clearHotkeyBinding(for: activeAction)
+                self.clearHotkeyBinding(for: activeSlot)
                 return nil
             }
             let carbonMods = HotkeyBinding.carbonModifiers(from: event.modifierFlags)
             if let binding = HotkeyBinding.makeValid(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods) {
                 self.stopRecordingHotkey(resumeService: false)
-                self.settings.setInputHotkeyBinding(binding, for: activeAction)
+                self.applyHotkeyBinding(binding, to: activeSlot)
                 self.actions.onInputHotkeysChanged()
-                self.refreshInputHotkeysUI()
+                self.refreshAllHotkeysUI()
                 return nil
             }
             NSSound.beep()
             return nil
+        }
+    }
+
+    private func applyHotkeyBinding(_ binding: HotkeyBinding?, to slot: RecordingHotkeySlot) {
+        switch slot {
+        case .input(let action):
+            settings.setInputHotkeyBinding(binding, for: action)
+        case .globalAction(let action):
+            settings.setGlobalActionHotkeyBinding(binding, for: action)
+        case .preset(let presetID):
+            settings.setPresetHotkeyBinding(binding, for: presetID)
         }
     }
 
@@ -1912,19 +2201,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             NSEvent.removeMonitor(monitor)
             hotkeyKeyMonitor = nil
         }
-        if recordingHotkeyAction != nil {
-            recordingHotkeyAction = nil
+        if recordingHotkeySlot != nil {
+            recordingHotkeySlot = nil
             if resumeService {
                 GlobalHotkeyService.shared.resume()
             }
         }
     }
 
-    private func clearHotkeyBinding(for action: InputHotkeyAction) {
+    private func clearHotkeyBinding(for slot: RecordingHotkeySlot) {
         stopRecordingHotkey(resumeService: false)
-        settings.setInputHotkeyBinding(nil, for: action)
+        applyHotkeyBinding(nil, to: slot)
         actions.onInputHotkeysChanged()
-        refreshInputHotkeysUI()
+        refreshAllHotkeysUI()
     }
 
     private func buildCustomInputPortsSection(for display: DisplayInfo) -> NSView {

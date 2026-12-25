@@ -1026,14 +1026,61 @@ public final class MediaKeyService: @unchecked Sendable {
         }
     }
 
+    private func resolveBrightnessTargets() -> [DisplayInfo] {
+        let displays = DisplayManager.shared.displays
+        guard !displays.isEmpty else { return [] }
+        let candidates = displays.map {
+            MediaKeyTargetRouting.BrightnessCandidate(
+                displayID: $0.displayID,
+                uuid: $0.displayUUID,
+                isVirtual: $0.isVirtual
+            )
+        }
+        let cursorID = displayUnderMouseCursor()?.displayID
+        let targetIDs = MediaKeyTargetRouting.resolveBrightnessTargets(
+            target: AppSettings.shared.brightnessKeyTarget,
+            candidates: candidates,
+            cursorDisplayID: cursorID
+        )
+        let byID = Dictionary(uniqueKeysWithValues: displays.map { ($0.displayID, $0) })
+        return targetIDs.compactMap { byID[$0] }
+    }
+
+    private func resolveVolumeTargets() -> [DisplayInfo] {
+        let displays = DisplayManager.shared.displays
+        guard !displays.isEmpty else { return [] }
+        let activeDisplay = VolumeService.shared.activeDDCVolumeDisplay(in: displays)
+        let candidates = displays.map { display in
+            let eligible = !display.isBuiltin && !display.isVirtual
+                && display.volumeSupported
+                && !AppSettings.shared.isVolumeDisabled(for: display.displayUUID)
+                && !AppSettings.shared.isDDCDisabled(for: display.displayUUID)
+            return MediaKeyTargetRouting.VolumeCandidate(
+                displayID: display.displayID,
+                uuid: display.displayUUID,
+                isVolumeEligible: eligible
+            )
+        }
+        let targetIDs = MediaKeyTargetRouting.resolveVolumeTargets(
+            target: AppSettings.shared.volumeKeyTarget,
+            candidates: candidates,
+            activeOutputDisplayID: activeDisplay?.displayID
+        )
+        let byID = Dictionary(uniqueKeysWithValues: displays.map { ($0.displayID, $0) })
+        return targetIDs.compactMap { byID[$0] }
+    }
+
     private func canCaptureOnMain(code: MediaKeyCode, fine: Bool) -> Bool {
         let settings = AppSettings.shared
         switch code {
         case .brightnessUp, .brightnessDown:
-            guard settings.interceptBrightnessKeys,
-                  let targetDisplay = displayUnderMouseCursor() else {
-                return false
+            guard settings.interceptBrightnessKeys else { return false }
+            let targets = resolveBrightnessTargets()
+            guard !targets.isEmpty else { return false }
+            if targets.count > 1 {
+                return true
             }
+            let targetDisplay = targets[0]
             if targetDisplay.isBuiltin || targetDisplay.isAppleNativeDisplay {
                 let up = (code == .brightnessUp)
                 let needsSubZero = settings.allowSubZeroDimming
@@ -1043,7 +1090,7 @@ public final class MediaKeyService: @unchecked Sendable {
             return true
         case .volumeUp, .volumeDown, .mute:
             guard settings.interceptVolumeKeys else { return false }
-            return VolumeService.shared.activeDDCVolumeDisplay(in: DisplayManager.shared.displays) != nil
+            return !resolveVolumeTargets().isEmpty
         }
     }
 
@@ -1062,23 +1109,105 @@ public final class MediaKeyService: @unchecked Sendable {
         }
     }
 
+    /// Invoked by global Carbon hotkeys and automation to adjust brightness using the active routing policy.
+    @discardableResult
+    public func triggerBrightnessStep(up: Bool, fine: Bool = false) -> Bool {
+        let targets = resolveBrightnessTargets()
+        guard !targets.isEmpty else { return false }
+        return applyBrightnessStep(to: targets, up: up, fine: fine, showOSD: AppSettings.shared.showOSD)
+    }
+
+    /// Invoked by global Carbon hotkeys and automation to adjust volume using the active routing policy.
+    @discardableResult
+    public func triggerVolumeStep(up: Bool, fine: Bool = false) -> Bool {
+        var targets = resolveVolumeTargets()
+        if targets.isEmpty, let active = VolumeService.shared.activeDDCVolumeDisplay(in: DisplayManager.shared.displays) {
+            targets = [active]
+        }
+        guard !targets.isEmpty else { return false }
+        return applyVolumeKey(kind: up ? .up(fine: fine) : .down(fine: fine), to: targets, showOSD: AppSettings.shared.showOSD)
+    }
+
+    /// Invoked by global Carbon hotkeys and automation to toggle mute using the active routing policy.
+    @discardableResult
+    public func triggerMuteToggle() -> Bool {
+        var targets = resolveVolumeTargets()
+        if targets.isEmpty, let active = VolumeService.shared.activeDDCVolumeDisplay(in: DisplayManager.shared.displays) {
+            targets = [active]
+        }
+        guard !targets.isEmpty else { return false }
+        return applyVolumeKey(kind: .mute, to: targets, showOSD: AppSettings.shared.showOSD)
+    }
+
     private func handleBrightnessKey(up: Bool, fine: Bool) -> Bool {
         let settings = AppSettings.shared
         guard settings.interceptBrightnessKeys else { return false }
 
-        guard let targetDisplay = displayUnderMouseCursor() else {
-            return false
+        let targets = resolveBrightnessTargets()
+        guard !targets.isEmpty else { return false }
+
+        if targets.count == 1 {
+            let targetDisplay = targets[0]
+            if targetDisplay.isBuiltin || targetDisplay.isAppleNativeDisplay {
+                let needsSubZero = settings.allowSubZeroDimming
+                    && (targetDisplay.softwareDimmingFactor < 0.999 || (!up && targetDisplay.brightness == 0))
+                guard needsSubZero else { return false }
+            }
         }
 
-        if targetDisplay.isBuiltin || targetDisplay.isAppleNativeDisplay {
-            let needsSubZero = settings.allowSubZeroDimming
-                && (targetDisplay.softwareDimmingFactor < 0.999 || (!up && targetDisplay.brightness == 0))
-            guard needsSubZero else { return false }
+        return applyBrightnessStep(to: targets, up: up, fine: fine, showOSD: settings.showOSD)
+    }
+
+    private func applyBrightnessStep(
+        to targets: [DisplayInfo],
+        up: Bool,
+        fine: Bool,
+        showOSD: Bool
+    ) -> Bool {
+        guard !targets.isEmpty else { return false }
+        let settings = AppSettings.shared
+
+        if targets.count > 1 && settings.matchBrightnessByLuminance {
+            let delta = fine ? 2.0 : 6.0
+            let current = CombinedBrightnessService.shared.groupControlValue(for: targets)
+            let next = min(100.0, max(0.0, current + (up ? delta : -delta)))
+            CombinedBrightnessService.shared.applyCombinedBrightness(next, to: targets, smooth: settings.smoothBrightnessChanges)
+            if showOSD, let primary = displayUnderMouseCursor() ?? targets.first {
+                let event = OSDEvent(
+                    kind: .brightness,
+                    displayID: primary.displayID,
+                    displayName: "全部显示器 (\(targets.count))",
+                    value: next / 100.0,
+                    isMuted: false,
+                    subtitle: nil
+                )
+                DisplayNotifications.postOSD(event)
+            }
+            return true
         }
 
-        let osdEvent = BrightnessService.shared.stepBrightness(for: targetDisplay, up: up, fine: fine)
-        if settings.showOSD {
-            DisplayNotifications.postOSD(osdEvent)
+        var primaryEvent: OSDEvent?
+        let cursorID = displayUnderMouseCursor()?.displayID
+        for display in targets {
+            let event = BrightnessService.shared.stepBrightness(for: display, up: up, fine: fine)
+            if display.displayID == cursorID || primaryEvent == nil {
+                primaryEvent = event
+            }
+        }
+        if showOSD, let primaryEvent {
+            if targets.count > 1 {
+                let multiEvent = OSDEvent(
+                    kind: primaryEvent.kind,
+                    displayID: primaryEvent.displayID,
+                    displayName: "全部显示器 (\(targets.count))",
+                    value: primaryEvent.value,
+                    isMuted: primaryEvent.isMuted,
+                    subtitle: primaryEvent.subtitle
+                )
+                DisplayNotifications.postOSD(multiEvent)
+            } else {
+                DisplayNotifications.postOSD(primaryEvent)
+            }
         }
         return true
     }
@@ -1093,24 +1222,44 @@ public final class MediaKeyService: @unchecked Sendable {
         let settings = AppSettings.shared
         guard settings.interceptVolumeKeys else { return false }
 
-        guard let targetDisplay = VolumeService.shared.activeDDCVolumeDisplay(
-            in: DisplayManager.shared.displays
-        ) else {
-            return false
+        let targets = resolveVolumeTargets()
+        guard !targets.isEmpty else { return false }
+
+        return applyVolumeKey(kind: kind, to: targets, showOSD: settings.showOSD)
+    }
+
+    private func applyVolumeKey(kind: VolumeKeyKind, to targets: [DisplayInfo], showOSD: Bool) -> Bool {
+        guard !targets.isEmpty else { return false }
+        var primaryEvent: OSDEvent?
+        for display in targets {
+            let osdEvent: OSDEvent
+            switch kind {
+            case .up(let fine):
+                osdEvent = VolumeService.shared.stepVolume(for: display, up: true, fine: fine)
+            case .down(let fine):
+                osdEvent = VolumeService.shared.stepVolume(for: display, up: false, fine: fine)
+            case .mute:
+                osdEvent = VolumeService.shared.toggleMuteWithOSD(for: display)
+            }
+            if primaryEvent == nil {
+                primaryEvent = osdEvent
+            }
         }
 
-        let osdEvent: OSDEvent
-        switch kind {
-        case .up(let fine):
-            osdEvent = VolumeService.shared.stepVolume(for: targetDisplay, up: true, fine: fine)
-        case .down(let fine):
-            osdEvent = VolumeService.shared.stepVolume(for: targetDisplay, up: false, fine: fine)
-        case .mute:
-            osdEvent = VolumeService.shared.toggleMuteWithOSD(for: targetDisplay)
-        }
-
-        if settings.showOSD {
-            DisplayNotifications.postOSD(osdEvent)
+        if showOSD, let primaryEvent {
+            if targets.count > 1 {
+                let multiEvent = OSDEvent(
+                    kind: primaryEvent.kind,
+                    displayID: primaryEvent.displayID,
+                    displayName: "外接显示器 (\(targets.count))",
+                    value: primaryEvent.value,
+                    isMuted: primaryEvent.isMuted,
+                    subtitle: primaryEvent.subtitle
+                )
+                DisplayNotifications.postOSD(multiEvent)
+            } else {
+                DisplayNotifications.postOSD(primaryEvent)
+            }
         }
         return true
     }

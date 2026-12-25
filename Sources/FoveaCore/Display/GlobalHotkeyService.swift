@@ -552,30 +552,63 @@ public final class GlobalHotkeyService {
     public static let shared = GlobalHotkeyService()
 
     private static let hotKeySignature: OSType = 0x4656_484B // 'FVHK'
+    private static let presetIDBase: UInt32 = 1000
+    private static let autoRepeatInitialDelay: TimeInterval = 0.35
+    private static let autoRepeatInterval: TimeInterval = 0.08
 
     public var onTrigger: ((InputHotkeyAction) -> Void)?
+    public var onGlobalActionTrigger: ((GlobalActionHotkey) -> Void)?
+    public var onPresetTrigger: ((UUID) -> Void)?
 
     private var eventHandlerRef: EventHandlerRef?
     private var registeredRefs: [UInt32: EventHotKeyRef] = [:]
-    private var idToAction: [UInt32: InputHotkeyAction] = [:]
-    private var currentBindings: [InputHotkeyAction: HotkeyBinding] = [:]
+    private var idToInputAction: [UInt32: InputHotkeyAction] = [:]
+    private var idToGlobalAction: [UInt32: GlobalActionHotkey] = [:]
+    private var idToPresetID: [UInt32: UUID] = [:]
+
+    private var currentInputBindings: [InputHotkeyAction: HotkeyBinding] = [:]
+    private var currentGlobalBindings: [GlobalActionHotkey: HotkeyBinding] = [:]
+    private var currentPresetBindings: [UUID: HotkeyBinding] = [:]
+
+    private var activeRepeatID: UInt32?
+    private var repeatDelayWorkItem: DispatchWorkItem?
+    private var repeatTimer: Timer?
+
     public private(set) var isSuspended = false
 
     private init() {}
 
     public func apply(bindings: [InputHotkeyAction: HotkeyBinding]) {
-        currentBindings = bindings.filter { $0.value.isValid }
+        currentInputBindings = bindings.filter { $0.value.isValid }
+        guard !isSuspended else { return }
+        rebuildRegistrations()
+    }
+
+    public func applyAll(
+        inputBindings: [InputHotkeyAction: HotkeyBinding],
+        globalBindings: [GlobalActionHotkey: HotkeyBinding],
+        presetBindings: [UUID: HotkeyBinding]
+    ) {
+        currentInputBindings = inputBindings.filter { $0.value.isValid }
+        currentGlobalBindings = globalBindings.filter { $0.value.isValid }
+        currentPresetBindings = presetBindings.filter { $0.value.isValid }
         guard !isSuspended else { return }
         rebuildRegistrations()
     }
 
     public func syncWithSettings(_ settings: AppSettings? = nil) {
-        apply(bindings: (settings ?? .shared).inputHotkeyBindings())
+        let resolved = settings ?? .shared
+        applyAll(
+            inputBindings: resolved.inputHotkeyBindings(),
+            globalBindings: resolved.globalActionHotkeyBindings(),
+            presetBindings: resolved.presetHotkeyBindings()
+        )
     }
 
     public func suspend() {
         guard !isSuspended else { return }
         isSuspended = true
+        stopAutoRepeat()
         unregisterAll()
     }
 
@@ -586,6 +619,7 @@ public final class GlobalHotkeyService {
     }
 
     public func stop() {
+        stopAutoRepeat()
         unregisterAll()
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
@@ -595,10 +629,16 @@ public final class GlobalHotkeyService {
 
     private func installHandlerIfNeeded() {
         guard eventHandlerRef == nil else { return }
-        var eventSpec = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
+        var eventSpecs = [
+            EventTypeSpec(
+                eventClass: OSType(kEventClassKeyboard),
+                eventKind: UInt32(kEventHotKeyPressed)
+            ),
+            EventTypeSpec(
+                eventClass: OSType(kEventClassKeyboard),
+                eventKind: UInt32(kEventHotKeyReleased)
+            )
+        ]
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         let callback: EventHandlerUPP = { _, eventRef, userData -> OSStatus in
             guard let eventRef, let userData else {
@@ -618,18 +658,23 @@ public final class GlobalHotkeyService {
             guard hotKeyID.signature == GlobalHotkeyService.hotKeySignature else {
                 return OSStatus(eventNotHandledErr)
             }
+            let eventKind = GetEventKind(eventRef)
             let manager = Unmanaged<GlobalHotkeyService>.fromOpaque(userData).takeUnretainedValue()
             let id = hotKeyID.id
             MainActor.assumeIsolated {
-                manager.dispatchHotKey(id: id)
+                if eventKind == UInt32(kEventHotKeyPressed) {
+                    manager.dispatchHotKeyPressed(id: id)
+                } else if eventKind == UInt32(kEventHotKeyReleased) {
+                    manager.dispatchHotKeyReleased(id: id)
+                }
             }
             return noErr
         }
         let status = InstallEventHandler(
             GetApplicationEventTarget(),
             callback,
-            1,
-            &eventSpec,
+            eventSpecs.count,
+            &eventSpecs,
             selfPtr,
             &eventHandlerRef
         )
@@ -638,38 +683,128 @@ public final class GlobalHotkeyService {
         }
     }
 
-    private func dispatchHotKey(id: UInt32) {
-        guard !isSuspended, let action = idToAction[id] else { return }
-        onTrigger?(action)
+    private func dispatchHotKeyPressed(id: UInt32) {
+        guard !isSuspended else { return }
+        if let inputAction = idToInputAction[id] {
+            stopAutoRepeat()
+            onTrigger?(inputAction)
+            return
+        }
+        if let globalAction = idToGlobalAction[id] {
+            onGlobalActionTrigger?(globalAction)
+            if globalAction.supportsAutoRepeat {
+                startAutoRepeat(forID: id, action: globalAction)
+            } else {
+                stopAutoRepeat()
+            }
+            return
+        }
+        if let presetID = idToPresetID[id] {
+            stopAutoRepeat()
+            onPresetTrigger?(presetID)
+        }
+    }
+
+    private func dispatchHotKeyReleased(id: UInt32) {
+        if activeRepeatID == id {
+            stopAutoRepeat()
+        }
+    }
+
+    private func startAutoRepeat(forID id: UInt32, action: GlobalActionHotkey) {
+        stopAutoRepeat()
+        activeRepeatID = id
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.activeRepeatID == id, !self.isSuspended else { return }
+                let timer = Timer.scheduledTimer(withTimeInterval: Self.autoRepeatInterval, repeats: true) { [weak self] t in
+                    MainActor.assumeIsolated {
+                        guard let self, self.activeRepeatID == id, !self.isSuspended else {
+                            t.invalidate()
+                            return
+                        }
+                        self.onGlobalActionTrigger?(action)
+                    }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                self.repeatTimer = timer
+            }
+        }
+        repeatDelayWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.autoRepeatInitialDelay, execute: work)
+    }
+
+    private func stopAutoRepeat() {
+        repeatDelayWorkItem?.cancel()
+        repeatDelayWorkItem = nil
+        repeatTimer?.invalidate()
+        repeatTimer = nil
+        activeRepeatID = nil
     }
 
     private func rebuildRegistrations() {
+        stopAutoRepeat()
         unregisterAll()
-        guard !currentBindings.isEmpty else { return }
+        guard !currentInputBindings.isEmpty || !currentGlobalBindings.isEmpty || !currentPresetBindings.isEmpty else {
+            return
+        }
         installHandlerIfNeeded()
         guard eventHandlerRef != nil else { return }
 
+        var claimedCombos = Set<HotkeyBinding>()
+
         for action in InputHotkeyAction.allCases {
-            guard let binding = currentBindings[action], binding.isValid else { continue }
-            let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: action.carbonHotKeyID)
-            var ref: EventHotKeyRef?
-            let status = RegisterEventHotKey(
-                binding.keyCode,
-                binding.carbonModifiers,
-                hotKeyID,
-                GetApplicationEventTarget(),
-                0,
-                &ref
-            )
-            if status == noErr, let ref {
-                registeredRefs[action.carbonHotKeyID] = ref
-                idToAction[action.carbonHotKeyID] = action
-            } else {
-                FoveaLog.input.error(
-                    "RegisterEventHotKey failed for \(action.rawValue, privacy: .public) (\(binding.displayString, privacy: .public)): \(status, privacy: .public)"
-                )
+            guard let binding = currentInputBindings[action], binding.isValid, !claimedCombos.contains(binding) else {
+                continue
+            }
+            if registerHotKey(id: action.carbonHotKeyID, binding: binding, label: action.rawValue) {
+                idToInputAction[action.carbonHotKeyID] = action
+                claimedCombos.insert(binding)
             }
         }
+
+        for action in GlobalActionHotkey.allCases {
+            guard let binding = currentGlobalBindings[action], binding.isValid, !claimedCombos.contains(binding) else {
+                continue
+            }
+            if registerHotKey(id: action.carbonHotKeyID, binding: binding, label: action.rawValue) {
+                idToGlobalAction[action.carbonHotKeyID] = action
+                claimedCombos.insert(binding)
+            }
+        }
+
+        let sortedPresetIDs = currentPresetBindings.keys.sorted { $0.uuidString < $1.uuidString }
+        for (offset, presetID) in sortedPresetIDs.enumerated() {
+            guard let binding = currentPresetBindings[presetID], binding.isValid, !claimedCombos.contains(binding) else {
+                continue
+            }
+            let hotkeyID = Self.presetIDBase + UInt32(offset)
+            if registerHotKey(id: hotkeyID, binding: binding, label: "preset:\(presetID.uuidString)") {
+                idToPresetID[hotkeyID] = presetID
+                claimedCombos.insert(binding)
+            }
+        }
+    }
+
+    private func registerHotKey(id: UInt32, binding: HotkeyBinding, label: String) -> Bool {
+        let hotKeyID = EventHotKeyID(signature: Self.hotKeySignature, id: id)
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            binding.keyCode,
+            binding.carbonModifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &ref
+        )
+        if status == noErr, let ref {
+            registeredRefs[id] = ref
+            return true
+        }
+        FoveaLog.input.error(
+            "RegisterEventHotKey failed for \(label, privacy: .public) (\(binding.displayString, privacy: .public)): \(status, privacy: .public)"
+        )
+        return false
     }
 
     private func unregisterAll() {
@@ -677,6 +812,8 @@ public final class GlobalHotkeyService {
             UnregisterEventHotKey(ref)
         }
         registeredRefs.removeAll()
-        idToAction.removeAll()
+        idToInputAction.removeAll()
+        idToGlobalAction.removeAll()
+        idToPresetID.removeAll()
     }
 }

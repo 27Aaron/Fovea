@@ -1634,14 +1634,23 @@ final class DisplayCardView: NSView {
     @discardableResult
     private func reconcileSettledDrawerHeight(notifyParent: Bool) -> Bool {
         guard !isAnimatingDrawer else { return false }
+        var moreChanged = false
+        if !moreOptionsClipView.isHidden && !isAnimatingMoreOptions {
+            let targetMore: CGFloat = isMoreOptionsExpanded ? measuredMoreOptionsHeight() : 0
+            if abs(moreOptionsHeightConstraint.constant - targetMore) > 0.5 {
+                moreOptionsHeightConstraint.constant = targetMore
+                moreChanged = true
+            }
+        }
         let shouldShow = isExpanded && hasCollapsibleDetails
         let targetHeight: CGFloat = shouldShow ? measuredDetailsHeight() : 0
-        let changed = abs(detailsHeightConstraint.constant - targetHeight) > 1.0
-        if changed {
+        let detailsChanged = abs(detailsHeightConstraint.constant - targetHeight) > 0.5
+        if detailsChanged {
             detailsHeightConstraint.constant = targetHeight
-            if notifyParent {
-                onLayoutHeightMayHaveChanged?()
-            }
+        }
+        let changed = moreChanged || detailsChanged
+        if changed && notifyParent {
+            onLayoutHeightMayHaveChanged?()
         }
         detailsContentView.alphaValue = shouldShow ? 1.0 : 0.0
         detailsContentView.isHidden = !shouldShow

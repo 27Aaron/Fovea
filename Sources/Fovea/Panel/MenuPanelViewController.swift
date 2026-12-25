@@ -1749,6 +1749,13 @@ final class MenuPanelViewController: NSViewController {
     private func notifyPreferredHeightChanged() {
         let height = preferredPanelHeight()
         onPreferredHeightChanged?(height)
+        view.layoutSubtreeIfNeeded()
+        let clipView = scrollView.contentView
+        let clampedOrigin = clipView.constrainBoundsRect(clipView.bounds).origin
+        if abs(clampedOrigin.y - clipView.bounds.origin.y) > 0.5 {
+            clipView.scroll(to: clampedOrigin)
+            scrollView.reflectScrolledClipView(clipView)
+        }
         updateBottomOverflowFade()
     }
 

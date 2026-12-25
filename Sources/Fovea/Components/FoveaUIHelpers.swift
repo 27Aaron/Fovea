@@ -48,8 +48,8 @@ final class FoveaNativeActionButton: NSButton {
         bezelStyle = .push
         self.controlSize = controlSize
         font = controlSize == .small
-            ? NSFont.systemFont(ofSize: 11.5, weight: .regular)
-            : NSFont.systemFont(ofSize: 12.5, weight: .regular)
+            ? NSFont.systemFont(ofSize: 12, weight: .regular)
+            : NSFont.systemFont(ofSize: 13, weight: .regular)
         if isProminent {
             bezelColor = .controlAccentColor
         }
@@ -780,6 +780,52 @@ final class FoveaSeparatorView: NSView {
             let color: NSColor = self.foveaIsDarkAppearance ? .white : .black
             foveaWithoutImplicitLayerActions {
                 self.layer?.backgroundColor = color.withAlphaComponent(self.hairlineAlpha).cgColor
+            }
+        }
+    }
+}
+
+@MainActor
+final class FoveaStatusDotView: NSView {
+    private var dotColor: NSColor
+    private let diameter: CGFloat
+
+    init(color: NSColor, diameter: CGFloat = 7) {
+        self.dotColor = color
+        self.diameter = diameter
+        super.init(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = diameter * 0.5
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: diameter),
+            heightAnchor.constraint(equalToConstant: diameter)
+        ])
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .vertical)
+        updateColor()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: diameter, height: diameter)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColor()
+    }
+
+    private func updateColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            foveaWithoutImplicitLayerActions {
+                self.layer?.backgroundColor = self.dotColor.cgColor
             }
         }
     }

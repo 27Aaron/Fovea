@@ -2281,6 +2281,28 @@
         }
       }
     },
+    "settings.displays.custom_tag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自訂"
+          }
+        }
+      }
+    },
     "settings.displays.ddc_auto": {
       "localizations": {
         "en": {
@@ -2391,6 +2413,28 @@
         }
       }
     },
+    "settings.displays.diag_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "诊断日志"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診斷日誌"
+          }
+        }
+      }
+    },
     "settings.displays.diagonal_auto": {
       "localizations": {
         "en": {
@@ -2468,13 +2512,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "物理尺寸校准（用于多屏对齐）"
+            "value": "物理尺寸校准"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "物理尺寸校準（用於多螢幕對齊）"
+            "value": "實體尺寸校準"
           }
         }
       }
@@ -2497,6 +2541,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%.1f 英吋"
+          }
+        }
+      }
+    },
+    "settings.displays.edit_action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯…"
           }
         }
       }
@@ -2622,13 +2688,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "信号源端口列表"
+            "value": "信号源端口"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "訊號源連接埠列表"
+            "value": "訊號源連接埠"
           }
         }
       }
@@ -2836,19 +2902,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Peak Brightness Calibration (Nits)"
+            "value": "Peak Brightness Calibration"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "峰值亮度校准（尼特）"
+            "value": "峰值亮度校准"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "峰值亮度校準（尼特）"
+            "value": "峰值亮度校準"
           }
         }
       }
@@ -2893,6 +2959,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "診斷日誌不含個人隱私"
+          }
+        }
+      }
+    },
+    "settings.displays.set_action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定…"
+          }
+        }
+      }
+    },
+    "settings.displays.value_auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動"
+          }
+        }
+      }
+    },
+    "settings.displays.value_unreported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unreported"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未上报"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未回報"
           }
         }
       }
@@ -3667,6 +3799,50 @@
         }
       }
     },
+    "settings.section.calibration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calibration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "亮度与尺寸校准"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "亮度與尺寸校準"
+          }
+        }
+      }
+    },
+    "settings.section.diagnostics": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troubleshooting & Diagnostics"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "故障排查与诊断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "故障排除與診斷"
+          }
+        }
+      }
+    },
     "settings.section.general": {
       "localizations": {
         "en": {
@@ -3685,6 +3861,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "一般與外觀"
+          }
+        }
+      }
+    },
+    "settings.section.hardware": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware Control"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "硬件控制"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "硬體控制"
           }
         }
       }

@@ -342,6 +342,14 @@ final class FoveaNeutralIconWellView: NSView {
     private let iconView = NSImageView()
     private let dimension: CGFloat
 
+    var isAccented: Bool = false {
+        didSet {
+            if oldValue != isAccented {
+                updateAppearance()
+            }
+        }
+    }
+
     init(dimension: CGFloat = 32) {
         self.dimension = dimension
         super.init(frame: NSRect(x: 0, y: 0, width: dimension, height: dimension))
@@ -397,12 +405,24 @@ final class FoveaNeutralIconWellView: NSView {
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
-            let base: NSColor = isDark ? .white : .black
-            foveaWithoutImplicitLayerActions {
-                self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.075 : 0.045).cgColor
-                self.layer?.borderColor = base.withAlphaComponent(isDark ? 0.09 : 0.06).cgColor
+            if self.isAccented {
+                foveaWithoutImplicitLayerActions {
+                    self.layer?.backgroundColor = NSColor.controlAccentColor
+                        .withAlphaComponent(isDark ? 0.20 : 0.12).cgColor
+                    self.layer?.borderColor = NSColor.controlAccentColor
+                        .withAlphaComponent(isDark ? 0.42 : 0.28).cgColor
+                }
+                self.iconView.contentTintColor = isDark
+                    ? (NSColor.controlAccentColor.blended(withFraction: 0.40, of: .white) ?? .controlAccentColor)
+                    : .controlAccentColor
+            } else {
+                let base: NSColor = isDark ? .white : .black
+                foveaWithoutImplicitLayerActions {
+                    self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.075 : 0.045).cgColor
+                    self.layer?.borderColor = base.withAlphaComponent(isDark ? 0.09 : 0.06).cgColor
+                }
+                self.iconView.contentTintColor = base.withAlphaComponent(isDark ? 0.78 : 0.64)
             }
-            self.iconView.contentTintColor = base.withAlphaComponent(isDark ? 0.78 : 0.64)
         }
     }
 }

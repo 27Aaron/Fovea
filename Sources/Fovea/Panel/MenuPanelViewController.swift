@@ -163,10 +163,12 @@ final class MenuPanelViewController: NSViewController {
         }
         view.layoutSubtreeIfNeeded()
 
+        let currentDisplayID = activeDisplayIDUnderMouse()
         let initialUUID = userCollapsedAllCards ? nil : chooseInitialActiveUUID()
         activeExpandedUUID = initialUUID
         for uuid in orderedUUIDs {
             if let card = cardsByUUID[uuid] {
+                card.setCurrentScreen(currentDisplayID != nil && card.display.displayID == currentDisplayID)
                 card.applySteadyExpandedState(uuid == initialUUID)
             }
         }
@@ -1263,6 +1265,12 @@ final class MenuPanelViewController: NSViewController {
             activeExpandedUUID = nil
             userCollapsedAllCards = false
             return
+        }
+        let currentDisplayID = activeDisplayIDUnderMouse()
+        for uuid in orderedUUIDs {
+            if let card = cardsByUUID[uuid] {
+                card.setCurrentScreen(currentDisplayID != nil && card.display.displayID == currentDisplayID)
+            }
         }
         if userCollapsedAllCards {
             activeExpandedUUID = nil

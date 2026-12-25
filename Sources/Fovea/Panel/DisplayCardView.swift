@@ -70,6 +70,7 @@ final class DisplayCardView: NSView {
     )
     private(set) var isExpanded: Bool = false
     private(set) var isHovered: Bool = false
+    private(set) var isCurrentScreen: Bool = false
     private(set) var hasCollapsibleDetails: Bool = false
     private var isAnimatingDrawer: Bool = false
     private var drawerAnimationToken: UInt64 = 0
@@ -252,6 +253,53 @@ final class DisplayCardView: NSView {
         guard isHovered != hovered else { return }
         isHovered = hovered
         cardContainer.setHoveredHighlight(hovered, animated: animated)
+    }
+
+    func setCurrentScreen(_ current: Bool) {
+        guard isCurrentScreen != current else { return }
+        isCurrentScreen = current
+        updateHeaderRoleHighlight(from: display)
+    }
+
+    private func updateHeaderRoleHighlight(from info: DisplayInfo) {
+        let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
+        let isMultiDisplay = physicalCount > 1
+        let isHighlightedCurrent = !info.isVirtual && isMultiDisplay && isCurrentScreen
+        displayIconWell.isAccented = isHighlightedCurrent
+
+        let showMainBadge = !info.isVirtual && info.isMain && isMultiDisplay
+        let mainTag = FoveaL10n.tr("panel.card.main_badge", default: "主屏")
+        let currentTag = FoveaL10n.tr("panel.card.current_badge", default: "当前")
+        let badgeStyle: FoveaBadgeView.Style = isHighlightedCurrent ? .accent : .neutral
+
+        if showMainBadge {
+            let combinedTag: String
+            if let tag = info.spatialTag, !tag.isEmpty {
+                combinedTag = "\(mainTag) · \(tag)"
+            } else {
+                combinedTag = mainTag
+            }
+            spatialTagBadge.set(text: combinedTag, style: badgeStyle)
+            spatialTagBadge.isHidden = false
+            spatialTagTrailingConstraint?.isActive = true
+        } else if isHighlightedCurrent {
+            let combinedTag: String
+            if let tag = info.spatialTag, !tag.isEmpty {
+                combinedTag = "\(currentTag) · \(tag)"
+            } else {
+                combinedTag = currentTag
+            }
+            spatialTagBadge.set(text: combinedTag, style: .accent)
+            spatialTagBadge.isHidden = false
+            spatialTagTrailingConstraint?.isActive = true
+        } else if let tag = info.spatialTag, !tag.isEmpty {
+            spatialTagBadge.set(text: tag, style: .neutral)
+            spatialTagBadge.isHidden = false
+            spatialTagTrailingConstraint?.isActive = true
+        } else {
+            spatialTagTrailingConstraint?.isActive = false
+            spatialTagBadge.isHidden = true
+        }
     }
 
     func containsScreenPoint(_ screenPoint: NSPoint) -> Bool {
@@ -1210,26 +1258,7 @@ final class DisplayCardView: NSView {
         subtitleLabel.toolTip = subtitleLabel.stringValue
 
         let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
-        let showMainBadge = !info.isVirtual && info.isMain && physicalCount > 1
-        let mainTag = FoveaL10n.tr("panel.card.main_badge", default: "主屏")
-        if showMainBadge {
-            let combinedTag: String
-            if let tag = info.spatialTag, !tag.isEmpty {
-                combinedTag = "\(mainTag) · \(tag)"
-            } else {
-                combinedTag = mainTag
-            }
-            spatialTagBadge.set(text: combinedTag, style: .accent)
-            spatialTagBadge.isHidden = false
-            spatialTagTrailingConstraint?.isActive = true
-        } else if let tag = info.spatialTag, !tag.isEmpty {
-            spatialTagBadge.set(text: tag, style: .neutral)
-            spatialTagBadge.isHidden = false
-            spatialTagTrailingConstraint?.isActive = true
-        } else {
-            spatialTagTrailingConstraint?.isActive = false
-            spatialTagBadge.isHidden = true
-        }
+        updateHeaderRoleHighlight(from: info)
         let showVirtualBadge = info.isVirtualHiDPIMirrorActive
         virtualBadge.isHidden = !showVirtualBadge
         virtualBadgeTrailingConstraint?.isActive = showVirtualBadge

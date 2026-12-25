@@ -244,7 +244,6 @@ final class MenuPanel: NSPanel {
 
         if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let expectedGen = visibilityGeneration
-            hasShadow = false
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = FoveaMotion.cardExpandDuration
                 ctx.timingFunction = FoveaMotion.silkyDeceleration
@@ -252,7 +251,6 @@ final class MenuPanel: NSPanel {
             }, completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.visibilityGeneration == expectedGen else { return }
-                    self.hasShadow = true
                     self.invalidateShadow()
                 }
             })

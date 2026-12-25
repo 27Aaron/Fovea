@@ -78,10 +78,7 @@ final class MenuPanelViewController: NSViewController {
     private var orderedUUIDs: [String] = []
 
     private var activeExpandedUUID: String?
-    private var userCollapsedSoleCard = false
-    nonisolated(unsafe) private var hoverDwellTimer: Timer?
-    private var pendingHoverCardUUID: String?
-    private var lastSwitchTimestamp: CFTimeInterval = 0
+    private var userCollapsedAllCards = false
     private var isAnySliderDragging = false
     private var isPanelSuppressingDismiss = false
     private var isAccordionAnimating = false
@@ -93,13 +90,6 @@ final class MenuPanelViewController: NSViewController {
 
     private var isInteractionFrozen: Bool {
         isAnySliderDragging || isPanelSuppressingDismiss || PanelDismissSuppressor.shared.isSuppressed
-    }
-
-    private var isActiveCardColorModeExpanded: Bool {
-        guard let activeUUID = activeExpandedUUID, let card = cardsByUUID[activeUUID] else {
-            return false
-        }
-        return card.isColorModeExpanded
     }
 
     init(cardActions: DisplayCardActions, settings: AppSettings? = nil) {
@@ -114,7 +104,6 @@ final class MenuPanelViewController: NSViewController {
     }
 
     deinit {
-        hoverDwellTimer?.invalidate()
         if let token = suppressObserverToken {
             NotificationCenter.default.removeObserver(token)
         }
@@ -147,7 +136,6 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func tearDown() {
-        cancelHoverDwellTimer()
         if let token = suppressObserverToken {
             NotificationCenter.default.removeObserver(token)
             suppressObserverToken = nil
@@ -165,10 +153,7 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func prepareForPanelOpen() {
-        userCollapsedSoleCard = false
-        cancelHoverDwellTimer()
         isAnySliderDragging = false
-        lastSwitchTimestamp = 0
         resetInteractiveStates()
         let currentDisplays = orderedUUIDs.compactMap { cardsByUUID[$0]?.display }
         syncCombinedBrightnessSlider(from: currentDisplays)
@@ -178,7 +163,7 @@ final class MenuPanelViewController: NSViewController {
         }
         view.layoutSubtreeIfNeeded()
 
-        let initialUUID = chooseInitialActiveUUID()
+        let initialUUID = userCollapsedAllCards ? nil : chooseInitialActiveUUID()
         activeExpandedUUID = initialUUID
         for uuid in orderedUUIDs {
             if let card = cardsByUUID[uuid] {
@@ -192,7 +177,6 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func handlePanelDidDismiss() {
-        cancelHoverDwellTimer()
         isAnySliderDragging = false
         resetInteractiveStates()
         for card in cardsByUUID.values {
@@ -247,9 +231,6 @@ final class MenuPanelViewController: NSViewController {
         let incomingSet = Set(incomingUUIDs)
 
         for existingUUID in orderedUUIDs where !incomingSet.contains(existingUUID) {
-            if pendingHoverCardUUID == existingUUID {
-                cancelHoverDwellTimer()
-            }
             if activeExpandedUUID == existingUUID {
                 activeExpandedUUID = nil
             }
@@ -652,7 +633,9 @@ final class MenuPanelViewController: NSViewController {
             guard let self else { return }
             self.isAnySliderDragging = dragging || self.cardsByUUID.values.contains(where: \.isSliderInteracting)
             if dragging {
-                self.cancelHoverDwellTimer()
+                for item in self.cardsByUUID.values {
+                    item.setHovered(false, animated: false)
+                }
             }
         }
 
@@ -1278,17 +1261,22 @@ final class MenuPanelViewController: NSViewController {
     private func ensureValidActiveCard() {
         guard !orderedUUIDs.isEmpty else {
             activeExpandedUUID = nil
-            userCollapsedSoleCard = false
+            userCollapsedAllCards = false
             return
         }
-        let collapsibleCount = orderedUUIDs.compactMap { cardsByUUID[$0] }.filter(\.hasCollapsibleDetails).count
-        if collapsibleCount != 1 {
-            userCollapsedSoleCard = false
+        if userCollapsedAllCards {
+            activeExpandedUUID = nil
+            for uuid in orderedUUIDs {
+                if let card = cardsByUUID[uuid], card.isExpanded {
+                    card.applySteadyExpandedState(false)
+                }
+            }
+            return
         }
         if let current = activeExpandedUUID,
            let card = cardsByUUID[current],
            card.hasCollapsibleDetails {
-            if !card.isExpanded && !(collapsibleCount == 1 && userCollapsedSoleCard) {
+            if !card.isExpanded {
                 card.applySteadyExpandedState(true)
             }
             return
@@ -1302,88 +1290,37 @@ final class MenuPanelViewController: NSViewController {
         }
     }
 
-    private func cancelHoverDwellTimer() {
-        hoverDwellTimer?.invalidate()
-        hoverDwellTimer = nil
-        pendingHoverCardUUID = nil
-    }
-
     private func handleCardHoverChanged(_ card: DisplayCardView, isHovered: Bool) {
         let uuid = card.display.displayUUID
-
         if uuid == activeExpandedUUID {
             card.setHovered(false, animated: true)
-            if isHovered {
-                cancelHoverDwellTimer()
-            }
             return
         }
-
-        card.setHovered(isHovered, animated: true)
-
-        if isHovered {
-            guard !isInteractionFrozen, !isActiveCardColorModeExpanded, card.hasCollapsibleDetails else { return }
-            let elapsedSinceSwitch = CACurrentMediaTime() - lastSwitchTimestamp
-            guard elapsedSinceSwitch >= FoveaMotion.postSwitchCooldown else { return }
-            scheduleHoverDwell(for: uuid)
-        } else if pendingHoverCardUUID == uuid {
-            cancelHoverDwellTimer()
-        }
-    }
-
-    private func scheduleHoverDwell(for uuid: String) {
-        cancelHoverDwellTimer()
-        pendingHoverCardUUID = uuid
-        hoverDwellTimer = Timer.scheduledTimer(
-            withTimeInterval: FoveaMotion.hoverSwitchDwell,
-            repeats: false
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.fireHoverDwell(for: uuid)
-            }
-        }
-    }
-
-    private func fireHoverDwell(for uuid: String) {
-        hoverDwellTimer = nil
-        guard pendingHoverCardUUID == uuid else { return }
-        pendingHoverCardUUID = nil
-
-        guard !isInteractionFrozen,
-              !isActiveCardColorModeExpanded,
-              uuid != activeExpandedUUID,
-              (CACurrentMediaTime() - lastSwitchTimestamp) >= FoveaMotion.postSwitchCooldown,
-              let targetCard = cardsByUUID[uuid],
-              targetCard.hasCollapsibleDetails,
-              targetCard.containsScreenPoint(NSEvent.mouseLocation) else {
-            return
-        }
-
-        switchActiveCard(to: uuid, animated: true)
+        card.setHovered(isHovered && !isInteractionFrozen, animated: true)
     }
 
     private func handleCardClickActivate(_ card: DisplayCardView) {
-        cancelHoverDwellTimer()
         guard card.hasCollapsibleDetails else { return }
 
         let uuid = card.display.displayUUID
         if uuid != activeExpandedUUID {
+            userCollapsedAllCards = false
             switchActiveCard(to: uuid, animated: true)
             return
         }
 
-        let collapsibleCount = orderedUUIDs.compactMap { cardsByUUID[$0] }.filter(\.hasCollapsibleDetails).count
-        if collapsibleCount == 1 {
-            let nextExpanded = !card.isExpanded
-            userCollapsedSoleCard = !nextExpanded
-            animateCardPlans([(card, nextExpanded, card.isExpanded)], animated: true)
-        }
+        let nextExpanded = !card.isExpanded
+        userCollapsedAllCards = !nextExpanded
+        activeExpandedUUID = nextExpanded ? uuid : nil
+        animateCardPlans([(card, nextExpanded, card.isExpanded)], animated: true)
     }
 
     private func handleCardSliderDragChanged(_ card: DisplayCardView, isDragging: Bool) {
         isAnySliderDragging = isDragging || cardsByUUID.values.contains { $0.isSliderInteracting }
         if isAnySliderDragging {
-            cancelHoverDwellTimer()
+            for item in cardsByUUID.values {
+                item.setHovered(false, animated: false)
+            }
         } else if !isInteractionFrozen {
             refreshHoverHighlightsFromMouse()
         }
@@ -1391,9 +1328,7 @@ final class MenuPanelViewController: NSViewController {
 
     private func handlePanelSuppressionChanged(isSuppressed: Bool) {
         isPanelSuppressingDismiss = isSuppressed
-        if isSuppressed {
-            cancelHoverDwellTimer()
-        } else if !isInteractionFrozen {
+        if !isSuppressed && !isInteractionFrozen {
             refreshHoverHighlightsFromMouse()
         }
     }
@@ -1410,9 +1345,6 @@ final class MenuPanelViewController: NSViewController {
         guard let newCard = cardsByUUID[newUUID], newCard.hasCollapsibleDetails else { return }
         let previousUUID = activeExpandedUUID
         activeExpandedUUID = newUUID
-        if animated {
-            lastSwitchTimestamp = CACurrentMediaTime()
-        }
 
         var transitions: [(card: DisplayCardView, expanded: Bool, collapseNested: Bool)] = []
         if let previousUUID,
@@ -1496,7 +1428,6 @@ final class MenuPanelViewController: NSViewController {
     }
 
     private func handlePointerExitedPanel() {
-        cancelHoverDwellTimer()
         resetInteractiveStates()
         for card in cardsByUUID.values {
             card.setHovered(false, animated: true)

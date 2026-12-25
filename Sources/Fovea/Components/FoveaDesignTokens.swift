@@ -97,8 +97,6 @@ enum FoveaColor {
 }
 
 enum FoveaMotion {
-    static let hoverSwitchDwell: TimeInterval = 0.24
-    static let postSwitchCooldown: CFTimeInterval = 0.38
     static let cardExpandDuration: CFTimeInterval = 0.22
     static let colorModeExpandDuration: CFTimeInterval = 0.20
     static let hoverHighlightDuration: CFTimeInterval = 0.18

@@ -2201,11 +2201,19 @@ private final class CardHeaderTapControl: NSControl {
 
     override func mouseDown(with event: NSEvent) {
         isPressed = true
+        alphaValue = 0.72
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isPressed else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        alphaValue = inside ? 0.72 : 1.0
     }
 
     override func mouseUp(with event: NSEvent) {
         let wasPressed = isPressed
         isPressed = false
+        alphaValue = 1.0
         guard wasPressed else { return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) {
             onActivate?()

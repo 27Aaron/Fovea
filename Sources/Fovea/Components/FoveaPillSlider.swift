@@ -529,12 +529,14 @@ final class FoveaPillSlider: NSControl {
     }
 
     private func drawLeadingIcon(in rect: NSRect, color: NSColor) {
-        if let symbolImage = foveaCenteredSymbolImage(symbolName, pointSize: 12, weight: .semibold, boxSize: 16) {
+        let iconBox = min(16, max(12, rect.height - 8))
+        let symbolPointSize: CGFloat = rect.height < 24 ? 10.5 : 12
+        if let symbolImage = foveaCenteredSymbolImage(symbolName, pointSize: symbolPointSize, weight: .semibold, boxSize: iconBox) {
             let tinted = tintedTemplateImage(symbolImage, color: color)
             let imgSize = tinted.size
             let imgOrigin = NSPoint(
-                x: rect.minX + max(7.5, (rect.height - imgSize.width) * 0.5),
-                y: rect.midY - imgSize.height * 0.5
+                x: round((rect.minX + (rect.height - imgSize.width) * 0.5) * 2.0) / 2.0,
+                y: round((rect.midY - imgSize.height * 0.5) * 2.0) / 2.0
             )
             tinted.draw(
                 in: NSRect(origin: imgOrigin, size: imgSize),

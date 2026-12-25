@@ -512,12 +512,8 @@ final class FoveaPillSlider: NSControl {
 
         ctx.saveGState()
         trackPath.addClip()
-        drawOverlayContent(in: rect, color: overTrackColor)
-        ctx.restoreGState()
-
-        ctx.saveGState()
-        fillPath.addClip()
-        drawOverlayContent(in: rect, color: overFillColor)
+        drawLeadingIcon(in: rect, color: overFillColor)
+        drawValueText(in: rect, fillMaxX: fillRect.maxX, overTrackColor: overTrackColor, overFillColor: overFillColor)
         ctx.restoreGState()
     }
 
@@ -525,7 +521,7 @@ final class FoveaPillSlider: NSControl {
         tint.withAlphaComponent(isDark ? 0.88 : 0.86)
     }
 
-    private func drawOverlayContent(in rect: NSRect, color: NSColor) {
+    private func drawLeadingIcon(in rect: NSRect, color: NSColor) {
         if let symbolImage = foveaCenteredSymbolImage(symbolName, pointSize: 12, weight: .semibold, boxSize: 16) {
             let tinted = tintedTemplateImage(symbolImage, color: color)
             let imgSize = tinted.size
@@ -540,15 +536,44 @@ final class FoveaPillSlider: NSControl {
                 fraction: 1.0
             )
         }
+    }
 
+    private func drawValueText(in rect: NSRect, fillMaxX: CGFloat, overTrackColor: NSColor, overFillColor: NSColor) {
         let text = formattedValueText() as NSString
+        guard text.length > 0 else { return }
+
+        let baseAttrs: [NSAttributedString.Key: Any] = [.font: FoveaTypography.sliderValue]
+        let textSize = text.size(withAttributes: baseAttrs)
+        let defaultRightX = rect.maxX - textSize.width - 13
+        let minInsideFillX = rect.minX + rect.height + 6
+        let capClearance: CGFloat = 10
+
+        let textX: CGFloat
+        let textColor: NSColor
+
+        if fillMaxX >= defaultRightX + textSize.width + 6 {
+            // Fill fully covers the default trailing label area.
+            textX = defaultRightX
+            textColor = overFillColor
+        } else if fillMaxX <= defaultRightX - 4 {
+            // Fill stays cleanly to the left of the trailing label.
+            textX = defaultRightX
+            textColor = overTrackColor
+        } else if fillMaxX - textSize.width - capClearance >= minInsideFillX {
+            // Keep the label completely inside the fill cap so glyphs are never split across the edge.
+            textX = min(defaultRightX, fillMaxX - textSize.width - capClearance)
+            textColor = overFillColor
+        } else {
+            textX = defaultRightX
+            textColor = (fillMaxX >= defaultRightX + textSize.width * 0.5) ? overFillColor : overTrackColor
+        }
+
         let attrs: [NSAttributedString.Key: Any] = [
             .font: FoveaTypography.sliderValue,
-            .foregroundColor: color
+            .foregroundColor: textColor
         ]
-        let textSize = text.size(withAttributes: attrs)
         let textRect = NSRect(
-            x: rect.maxX - textSize.width - 13,
+            x: textX,
             y: rect.midY - textSize.height * 0.5 - 0.5,
             width: ceil(textSize.width),
             height: ceil(textSize.height)

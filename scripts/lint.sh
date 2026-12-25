@@ -550,6 +550,10 @@ if violations:
 print("PASS: static, comment, architecture, and packaging policy checks passed (0 violations).")
 PY
 
+if [[ -f "${ROOT_DIR}/scripts/check-localization.py" ]]; then
+    python3 "${ROOT_DIR}/scripts/check-localization.py" "${ROOT_DIR}"
+fi
+
 if [[ "${RUN_FULL}" -eq 1 ]]; then
     if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer" ]]; then
         export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"

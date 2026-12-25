@@ -4,6 +4,12 @@
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>zh_CN</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>en</string>
+        <string>zh-Hant</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>Fovea</string>
     <key>CFBundleExecutable</key>

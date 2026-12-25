@@ -86,27 +86,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "偏好设置…", action: #selector(handleOpenSettings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.settings", default: "偏好设置…"), action: #selector(handleOpenSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 Fovea", action: #selector(handleQuit), keyEquivalent: "q")
+        appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.quit", default: "退出 Fovea"), action: #selector(handleQuit), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        let editMenu = NSMenu(title: FoveaL10n.tr("app.menu.edit", default: "编辑"))
+        editMenu.addItem(withTitle: FoveaL10n.tr("app.menu.undo", default: "撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: FoveaL10n.tr("app.menu.redo", default: "重做"), action: Selector(("redo:")), keyEquivalent: "Z")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: FoveaL10n.tr("app.menu.cut", default: "剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: FoveaL10n.tr("app.menu.copy", default: "拷贝"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: FoveaL10n.tr("app.menu.paste", default: "粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: FoveaL10n.tr("app.menu.select_all", default: "全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
         mainMenu.addItem(editMenuItem)
 
         let windowMenuItem = NSMenuItem()
-        let windowMenu = NSMenu(title: "窗口")
-        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let windowMenu = NSMenu(title: FoveaL10n.tr("app.menu.window", default: "窗口"))
+        windowMenu.addItem(withTitle: FoveaL10n.tr("app.menu.close_window", default: "关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         windowMenuItem.submenu = windowMenu
         mainMenu.addItem(windowMenuItem)
 
@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )?.withSymbolConfiguration(symbolConfig)
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "Fovea 显示器控制（左键打开面板，右键快捷菜单）"
+            button.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea 显示器控制（左键打开面板，右键快捷菜单）")
             button.target = self
             button.action = #selector(handleStatusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         let toggleItem = NSMenuItem(
-            title: "打开控制面板",
+            title: FoveaL10n.tr("app.status.open_panel", default: "打开控制面板"),
             action: #selector(handleOpenPanelFromMenu),
             keyEquivalent: ""
         )
@@ -154,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if DisplayPowerService.shared.hasTrackedDisabledDisplays {
             let restorePowerItem = NSMenuItem(
-                title: "恢复所有已关闭屏幕",
+                title: FoveaL10n.tr("app.status.restore_disabled", default: "恢复所有已关闭屏幕"),
                 action: #selector(handleRestoreAllDisabledDisplays),
                 keyEquivalent: ""
             )
@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let identifyItem = NSMenuItem(
-            title: "识别所有屏幕",
+            title: FoveaL10n.tr("app.status.identify", default: "识别所有屏幕"),
             action: #selector(handleIdentifyScreens),
             keyEquivalent: ""
         )
@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(identifyItem)
 
         let alignItem = NSMenuItem(
-            title: "屏幕对齐校准…",
+            title: FoveaL10n.tr("app.status.align", default: "屏幕对齐校准…"),
             action: #selector(handleStartScreenAlignment),
             keyEquivalent: ""
         )
@@ -181,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(alignItem)
 
         let refreshItem = NSMenuItem(
-            title: "刷新显示器",
+            title: FoveaL10n.tr("app.status.refresh", default: "刷新显示器"),
             action: #selector(handleRefreshDisplays),
             keyEquivalent: "r"
         )
@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(refreshItem)
 
         let settingsItem = NSMenuItem(
-            title: "偏好设置…",
+            title: FoveaL10n.tr("app.menu.settings", default: "偏好设置…"),
             action: #selector(handleOpenSettings),
             keyEquivalent: ","
         )
@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "退出 Fovea",
+            title: FoveaL10n.tr("app.menu.quit", default: "退出 Fovea"),
             action: #selector(handleQuit),
             keyEquivalent: "q"
         )

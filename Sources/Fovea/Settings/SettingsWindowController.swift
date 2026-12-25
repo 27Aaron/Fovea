@@ -36,9 +36,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         var title: String {
             switch self {
-            case .general: return "常规"
-            case .shortcuts: return "快捷键"
-            case .displays: return "显示器高级"
+            case .general: return FoveaL10n.tr("settings.tab.general", default: "常规")
+            case .shortcuts: return FoveaL10n.tr("settings.tab.shortcuts", default: "快捷键")
+            case .displays: return FoveaL10n.tr("settings.tab.displays", default: "显示器高级")
             }
         }
 
@@ -86,6 +86,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var edgeCrossingSwitch: NSSwitch?
     private var kvmDisconnectSwitch: NSSwitch?
     private var dockedBuiltinOffSwitch: NSSwitch?
+    private var languagePopUp: FoveaPopUpButton?
 
     private enum RecordingHotkeySlot: Equatable {
         case input(InputHotkeyAction)
@@ -138,7 +139,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             backing: .buffered,
             defer: false
         )
-        window.title = "Fovea 偏好设置"
+        window.title = FoveaL10n.tr("settings.window.title", default: "Fovea 偏好设置")
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
         window.setContentSize(Self.contentSize)
@@ -343,6 +344,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         edgeCrossingSwitch = nil
         kvmDisconnectSwitch = nil
         dockedBuiltinOffSwitch = nil
+        languagePopUp = nil
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
@@ -533,8 +535,37 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         #endif
         dockedBuiltinOffSwitch = dockedSwitch
 
+        let languagePop = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false)
+        let langMenu = NSMenu()
+        let selectedLang = FoveaLanguage.from(overrideCode: settings.preferredLanguage)
+        for (idx, lang) in FoveaLanguage.allCases.enumerated() {
+            let item = NSMenuItem(title: lang.displayName, action: nil, keyEquivalent: "")
+            item.tag = idx
+            if lang == selectedLang {
+                item.state = .on
+            }
+            langMenu.addItem(item)
+        }
+        languagePop.setMenu(langMenu)
+        if let selectedIndex = FoveaLanguage.allCases.firstIndex(of: selectedLang) {
+            languagePop.selectItem(withTag: selectedIndex)
+        }
+        languagePop.onSelectTag = { [weak self] idx in
+            guard let self, idx >= 0, idx < FoveaLanguage.allCases.count else { return }
+            self.settings.preferredLanguage = FoveaLanguage.allCases[idx].localeCode
+        }
+        languagePopUp = languagePop
+        let languageRow = wrapSettingRow(
+            iconTile: FoveaIconTileView(symbolName: "globe", tint: .systemBlue),
+            title: FoveaL10n.tr("settings.language.label", default: "界面语言"),
+            subtitle: FoveaL10n.tr("settings.language.subtitle", default: "默认跟随 macOS 系统语言，也可手动指定中/英文（重新打开窗口生效）"),
+            control: languagePop
+        )
+
         stack.addArrangedSubview(launchRow)
         stack.addArrangedSubview(launchHint)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(languageRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(osdRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -583,7 +614,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let footer = makeUnifiedFooterBar(
             leadingIcon: "checkmark.circle",
-            leadingText: "所有偏好设置会即时生效并自动保存",
+            leadingText: FoveaL10n.tr("settings.footer.saved", default: "所有偏好设置会即时生效并自动保存"),
             trailingControl: nil
         )
         root.addSubview(footer)

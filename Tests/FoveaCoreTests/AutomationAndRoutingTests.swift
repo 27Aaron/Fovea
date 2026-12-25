@@ -149,4 +149,53 @@ final class AutomationAndRoutingTests: XCTestCase {
         XCTAssertTrue(resp.ok)
         XCTAssertEqual(resp.message, "echo:brightness.set:75")
     }
+
+    func testLocalizationLanguageResolutionAndBundleLookup() throws {
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: "en", systemLanguages: ["zh-Hans-CN"]),
+            "en"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["zh-TW", "en-US"]),
+            "zh-Hant"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["en-US"]),
+            "en"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["zh-Hans-CN"]),
+            "zh-Hans"
+        )
+
+        let tmpRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fovea-l10n-\(UUID().uuidString).bundle", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+        let enDir = tmpRoot.appendingPathComponent("en.lproj", isDirectory: true)
+        let zhDir = tmpRoot.appendingPathComponent("zh-Hans.lproj", isDirectory: true)
+        try FileManager.default.createDirectory(at: enDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: zhDir, withIntermediateDirectories: true)
+
+        try "\"panel.display_count\" = \"%d Displays\";\n".write(
+            to: enDir.appendingPathComponent("Localizable.strings"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "\"panel.display_count\" = \"%d 台\";\n".write(
+            to: zhDir.appendingPathComponent("Localizable.strings"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let testBundle = try XCTUnwrap(Bundle(url: tmpRoot))
+        XCTAssertEqual(
+            FoveaL10n.trFormat("panel.display_count", default: "%d 台", bundle: testBundle, languageOverride: "en", 3),
+            "3 Displays"
+        )
+        XCTAssertEqual(
+            FoveaL10n.trFormat("panel.display_count", default: "%d 台", bundle: testBundle, languageOverride: "zh-Hans", 3),
+            "3 台"
+        )
+    }
 }

@@ -41,7 +41,7 @@ final class MenuPanelViewController: NSViewController {
     private let virtualDisplayButton = FoveaIconButton(
         symbolName: "plus.rectangle.on.rectangle",
         accessibilityLabel: "虚拟显示器",
-        tooltip: "创建或管理独立虚拟屏",
+        tooltip: FoveaL10n.tr("panel.virtual.tooltip", default: "创建或管理独立虚拟屏"),
         pointSize: 12,
         weight: .medium,
         dimension: 24
@@ -49,7 +49,7 @@ final class MenuPanelViewController: NSViewController {
     private let presetsButton = FoveaIconButton(
         symbolName: "square.stack.3d.up",
         accessibilityLabel: "多屏预设",
-        tooltip: "保存或一键切换多屏场景预设",
+        tooltip: FoveaL10n.tr("panel.presets.tooltip", default: "保存或一键切换多屏场景预设"),
         pointSize: 12,
         weight: .medium,
         dimension: 24
@@ -86,10 +86,10 @@ final class MenuPanelViewController: NSViewController {
     private let combinedBrightnessSlider = FoveaPillSlider()
     private let combinedBrightnessBadge = FoveaBadgeView(text: "同步", style: .neutral, isPill: true, fixedHeight: 24)
     private let systemToolsCard = FoveaCardContainerView()
-    private let darkModeToolButton = FoveaActionPillButton(title: "深色", symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
-    private let nightShiftToolButton = FoveaActionPillButton(title: "夜览", symbolName: "sun.horizon.fill", height: FoveaGestalt.actionButtonHeight)
-    private let trueToneToolButton = FoveaActionPillButton(title: "原彩", symbolName: "circle.lefthalf.filled", height: FoveaGestalt.actionButtonHeight)
-    private let keepAwakeToolButton = FoveaActionPillButton(title: "防休眠", symbolName: "cup.and.saucer.fill", height: FoveaGestalt.actionButtonHeight)
+    private let darkModeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色"), symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
+    private let nightShiftToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.night_shift", default: "夜览"), symbolName: "sun.horizon.fill", height: FoveaGestalt.actionButtonHeight)
+    private let trueToneToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.true_tone", default: "原彩"), symbolName: "circle.lefthalf.filled", height: FoveaGestalt.actionButtonHeight)
+    private let keepAwakeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.keep_awake", default: "防休眠"), symbolName: "cup.and.saucer.fill", height: FoveaGestalt.actionButtonHeight)
     private let disabledDisplaysCard = FoveaCardContainerView()
     private let disabledDisplaysStack = NSStackView()
     private var lastDisabledDisplays: [SoftDisabledDisplaySummary] = []

@@ -117,6 +117,12 @@ GIT_SHA="$(git -C "${ROOT_DIR}" rev-parse --short=7 HEAD 2>/dev/null || echo dev
 cp "${ICON_FILE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 
+if [[ -f "${ROOT_DIR}/Resources/Localizable.xcstrings" && -f "${ROOT_DIR}/scripts/xcstrings-compile.py" ]]; then
+    python3 "${ROOT_DIR}/scripts/xcstrings-compile.py" \
+        "${ROOT_DIR}/Resources/Localizable.xcstrings" \
+        "${APP_BUNDLE}/Contents/Resources"
+fi
+
 if [[ -x "${ROOT_DIR}/scripts/appintents.sh" ]]; then
     INTENTS_SCRATCH="${BUILD_BASE}"
     INTENTS_ARCH="$(uname -m)"

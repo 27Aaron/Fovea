@@ -1586,8 +1586,9 @@ final class FoveaActionPillButton: NSControl {
         titleLabel.stringValue = title
         setAccessibilityLabel(title)
         if let symbolName {
-            let pointSize: CGFloat = style == .inline ? 10 : 11.5
-            let box: CGFloat = style == .inline ? 13 : 14
+            let isCompact = style == .inline || style == .compactPill || buttonHeight <= FoveaGestalt.inlineControlHeight
+            let pointSize: CGFloat = style == .compactPill ? 9.5 : (isCompact ? 10 : 11.5)
+            let box: CGFloat = style == .compactPill ? 11 : (isCompact ? 12 : 14)
             iconView.image = foveaCenteredSymbolImage(symbolName, pointSize: pointSize, weight: .semibold, boxSize: box)
             iconView.isHidden = isBusy
         } else {
@@ -1618,10 +1619,12 @@ final class FoveaActionPillButton: NSControl {
         spinner.isHidden = true
         spinner.translatesAutoresizingMaskIntoConstraints = false
 
+        let isCompactBordered = style == .bordered && buttonHeight <= FoveaGestalt.inlineControlHeight
         titleLabel.font = switch style {
         case .compactPill: FoveaTypography.badge
         case .inline: FoveaTypography.inlineControlCompact
-        case .bordered, .primary: FoveaTypography.actionButton
+        case .bordered: isCompactBordered ? FoveaTypography.inlineControlCompact : FoveaTypography.actionButton
+        case .primary: FoveaTypography.actionButton
         }
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
@@ -1629,16 +1632,17 @@ final class FoveaActionPillButton: NSControl {
 
         stackView.orientation = .horizontal
         stackView.alignment = .centerY
-        stackView.spacing = style == .inline ? 3.5 : 5
+        stackView.spacing = (style == .inline || style == .compactPill || isCompactBordered) ? 3.5 : 5
         stackView.translatesAutoresizingMaskIntoConstraints = false
         stackView.addArrangedSubview(spinner)
         stackView.addArrangedSubview(iconView)
         stackView.addArrangedSubview(titleLabel)
 
         let hInset: CGFloat = switch style {
-        case .compactPill: 4
+        case .compactPill: 7
         case .inline: 5
-        case .bordered, .primary: FoveaSpace.x2
+        case .bordered: isCompactBordered ? 7 : FoveaSpace.x2
+        case .primary: FoveaSpace.x2
         }
         addSubview(stackView)
         NSLayoutConstraint.activate([
@@ -1656,16 +1660,19 @@ final class FoveaActionPillButton: NSControl {
     }
 
     override var intrinsicContentSize: NSSize {
+        let isCompactBordered = style == .bordered && buttonHeight <= FoveaGestalt.inlineControlHeight
         let contentW = ceil(stackView.fittingSize.width)
         let pad: CGFloat = switch style {
-        case .compactPill: 8
+        case .compactPill: 14
         case .inline: 10
-        case .bordered, .primary: FoveaSpace.x2 * 2
+        case .bordered: isCompactBordered ? 14 : FoveaSpace.x2 * 2
+        case .primary: FoveaSpace.x2 * 2
         }
         let minW: CGFloat = switch style {
         case .compactPill: FoveaGestalt.trailingBadgeWidth
         case .inline: 44
-        case .bordered, .primary: 52
+        case .bordered: isCompactBordered ? 48 : 52
+        case .primary: 52
         }
         return NSSize(width: max(minW, contentW + pad), height: buttonHeight)
     }

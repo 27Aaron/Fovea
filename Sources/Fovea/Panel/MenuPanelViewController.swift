@@ -64,7 +64,7 @@ final class MenuPanelViewController: NSViewController {
     private let combinedBrightnessTitleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器"))
     private let combinedBrightnessValueLabel = NSTextField(labelWithString: "")
     private let combinedBrightnessSlider = FoveaPillSlider()
-    private let combinedBrightnessModeButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.brightness.sync", default: "同步"), symbolName: nil, height: 20, style: .inline)
+    private let combinedBrightnessModeButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.brightness.sync", default: "同步"), symbolName: "arrow.left.arrow.right", height: 20, style: .compactPill)
     private let emptyStateLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.empty.title", default: "未检测到显示器"))
     private let emptyStateRescanButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.empty.rescan", default: "重新扫描"), symbolName: "arrow.clockwise")
     private let footerContainer = NSView()
@@ -422,7 +422,7 @@ final class MenuPanelViewController: NSViewController {
             title: luminanceActive
                 ? FoveaL10n.tr("panel.brightness.nits", default: "尼特")
                 : FoveaL10n.tr("panel.brightness.sync", default: "同步"),
-            symbolName: nil,
+            symbolName: "arrow.left.arrow.right",
             active: luminanceActive,
             accent: .controlAccentColor
         )

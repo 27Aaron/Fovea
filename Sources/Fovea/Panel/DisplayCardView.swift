@@ -131,7 +131,7 @@ final class DisplayCardView: NSView {
     private let dividerAfterOrientation = NSView()
     private let mainDisplayRowView = NSView()
     private let mainDisplayTitleLabel = NSTextField(labelWithString: "")
-    private let setMainDisplayButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.card.set_main", default: "设为主屏"), symbolName: nil, style: .inline)
+    private let setMainDisplayButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.card.set_main", default: "设为主屏"), symbolName: nil, height: FoveaGestalt.inlineControlHeight, style: .bordered)
     private let dividerAfterMainDisplay = NSView()
     private let notchRowView = NSView()
     private let notchTitleLabel = NSTextField(labelWithString: "")
@@ -139,9 +139,8 @@ final class DisplayCardView: NSView {
     private let dividerAfterNotch = NSView()
     private let hidpiRowView = NSView()
     private let hidpiTitleLabel = NSTextField(labelWithString: "")
-    private let nativeHiDPIButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.card.hidpi_inject", default: "自定义注入"), symbolName: nil, style: .inline)
-    private let hidpiDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
-    private let virtualHiDPIButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.card.virtual_mirror", default: "虚拟镜像"), symbolName: nil, style: .inline)
+    private let nativeHiDPIButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.card.hidpi_inject", default: "自定义注入"), symbolName: nil, height: FoveaGestalt.inlineControlHeight, style: .bordered)
+    private let virtualHiDPIButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.card.virtual_mirror", default: "虚拟镜像"), symbolName: nil, height: FoveaGestalt.inlineControlHeight, style: .bordered)
 
     private let dividerAfterHiDPI = NSView()
     private let hdrRowView = NSView()
@@ -1023,10 +1022,10 @@ final class DisplayCardView: NSView {
             self?.handleVirtualHiDPIClicked()
         }
 
-        let hidpiControlsStack = NSStackView(views: [nativeHiDPIButton, hidpiDivider, virtualHiDPIButton])
+        let hidpiControlsStack = NSStackView(views: [nativeHiDPIButton, virtualHiDPIButton])
         hidpiControlsStack.orientation = .horizontal
         hidpiControlsStack.alignment = .centerY
-        hidpiControlsStack.spacing = 3
+        hidpiControlsStack.spacing = FoveaGestalt.siblingGap
         hidpiControlsStack.translatesAutoresizingMaskIntoConstraints = false
 
         hidpiRowView.translatesAutoresizingMaskIntoConstraints = false
@@ -2766,7 +2765,7 @@ private final class CardSecondaryDisclosureHeaderView: NSControl {
         setAccessibilityRole(.disclosureTriangle)
         setAccessibilityLabel(FoveaL10n.tr("panel.card.more_options", default: "更多选项"))
 
-        iconView.image = foveaCenteredSymbolImage("ellipsis.circle", pointSize: 11.5, weight: .medium, boxSize: 15)
+        iconView.image = foveaCenteredSymbolImage("slider.horizontal.3", pointSize: 11.5, weight: .medium, boxSize: 15)
         iconView.imageScaling = .scaleNone
         iconView.contentTintColor = FoveaColor.subtleIcon
         iconView.translatesAutoresizingMaskIntoConstraints = false

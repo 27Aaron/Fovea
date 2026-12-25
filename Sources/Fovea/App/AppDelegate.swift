@@ -455,6 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 AutoBrightnessService.shared.syncWithSettings()
                 EdgeCrossingService.shared.syncWithSettings()
+                DisplayPowerService.shared.reconcileDockedBuiltin(displays: DisplayManager.shared.displays)
                 self?.panelViewController?.refreshAllCards()
             }
         }

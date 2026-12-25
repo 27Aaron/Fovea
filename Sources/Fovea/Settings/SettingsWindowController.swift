@@ -84,6 +84,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
     private var edgeCrossingSwitch: NSSwitch?
+    private var kvmDisconnectSwitch: NSSwitch?
+    private var dockedBuiltinOffSwitch: NSSwitch?
 
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
@@ -325,6 +327,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         subZeroDimmingSwitch = nil
         autoRestoreAlignmentSwitch = nil
         edgeCrossingSwitch = nil
+        kvmDisconnectSwitch = nil
+        dockedBuiltinOffSwitch = nil
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
@@ -484,6 +488,29 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         edgeCrossingSwitch = edgeCrossSwitch
 
+        let (kvmRow, kvmSwitch) = makeSettingRow(
+            iconName: "arrow.triangle.swap",
+            iconTint: .systemPink,
+            title: "切信号源自动逻辑断连（KVM 模式）",
+            subtitle: "切换至其他主机后释放该屏桌面空间，点击恢复时自动切回 Mac 信号源",
+            isOn: settings.disconnectOnInputSwitch,
+            action: #selector(handleKVMDisconnectToggled(_:))
+        )
+        kvmDisconnectSwitch = kvmSwitch
+
+        let (dockedRow, dockedSwitch) = makeSettingRow(
+            iconName: "laptopcomputer.slash",
+            iconTint: .systemRed,
+            title: "接入外接屏时自动关闭内置屏",
+            subtitle: "仅 Apple Silicon 生效；外接显示器连接时自动软关闭内置屏，拔线自动恢复",
+            isOn: settings.autoDisableBuiltinWhenDocked,
+            action: #selector(handleDockedBuiltinOffToggled(_:))
+        )
+        #if !arch(arm64)
+        dockedSwitch.isEnabled = false
+        #endif
+        dockedBuiltinOffSwitch = dockedSwitch
+
         stack.addArrangedSubview(launchRow)
         stack.addArrangedSubview(launchHint)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -504,6 +531,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.addArrangedSubview(autoAlignRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(edgeCrossRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(kvmRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(dockedRow)
 
         for arranged in stack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -1566,6 +1597,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
         edgeCrossingSwitch?.state = settings.edgeCrossingEnabled ? .on : .off
+        kvmDisconnectSwitch?.state = settings.disconnectOnInputSwitch ? .on : .off
+        dockedBuiltinOffSwitch?.state = settings.autoDisableBuiltinWhenDocked ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
@@ -1667,6 +1700,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleEdgeCrossingToggled(_ sender: NSSwitch) {
         settings.edgeCrossingEnabled = (sender.state == .on)
+    }
+
+    @objc private func handleKVMDisconnectToggled(_ sender: NSSwitch) {
+        settings.disconnectOnInputSwitch = (sender.state == .on)
+    }
+
+    @objc private func handleDockedBuiltinOffToggled(_ sender: NSSwitch) {
+        settings.autoDisableBuiltinWhenDocked = (sender.state == .on)
     }
 
     @objc private func handleOpenSystemDisplaysSettings() {

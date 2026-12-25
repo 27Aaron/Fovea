@@ -25,6 +25,8 @@ public final class AppSettings {
         static let showOSD = "fovea.showOSD"
         static let autoRestoreAlignmentLayout = "fovea.autoRestoreAlignmentLayout"
         static let edgeCrossingEnabled = "fovea.edgeCrossingEnabled"
+        static let disconnectOnInputSwitch = "fovea.disconnectOnInputSwitch"
+        static let autoDisableBuiltinWhenDocked = "fovea.autoDisableBuiltinWhenDocked"
         static let savedAlignmentProfiles = "fovea.savedAlignmentProfiles.v1"
         static let inputHotkeyBindings = "fovea.inputHotkeys.bindings.v1"
         static let inputHotkeyTarget = "fovea.inputHotkeys.target.v1"
@@ -200,6 +202,24 @@ public final class AppSettings {
         set {
             guard newValue != edgeCrossingEnabled else { return }
             defaults.set(newValue, forKey: Keys.edgeCrossingEnabled)
+            postChanged()
+        }
+    }
+
+    public var disconnectOnInputSwitch: Bool {
+        get { defaults.object(forKey: Keys.disconnectOnInputSwitch) as? Bool ?? false }
+        set {
+            guard newValue != disconnectOnInputSwitch else { return }
+            defaults.set(newValue, forKey: Keys.disconnectOnInputSwitch)
+            postChanged()
+        }
+    }
+
+    public var autoDisableBuiltinWhenDocked: Bool {
+        get { defaults.object(forKey: Keys.autoDisableBuiltinWhenDocked) as? Bool ?? false }
+        set {
+            guard newValue != autoDisableBuiltinWhenDocked else { return }
+            defaults.set(newValue, forKey: Keys.autoDisableBuiltinWhenDocked)
             postChanged()
         }
     }

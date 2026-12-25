@@ -205,6 +205,28 @@ public final class InputSourceService {
             FoveaLog.input.notice(
                 "\(display.name, privacy: .public): sent input switch \(source.name, privacy: .public) (0x\(String(format: "%02X", source.code), privacy: .public))"
             )
+            #if arch(arm64)
+            let canDisconnect = DisplayPowerService.shared.canDisable(displayID: displayID)
+            if let returnCode = KVMReturnInputPolicy.returnInputForDisconnect(
+                disconnectEnabled: AppSettings.shared.disconnectOnInputSwitch,
+                isBuiltin: display.isBuiltin,
+                isVirtual: display.isVirtual,
+                canDisable: canDisconnect,
+                requestedCode: source.code,
+                previousCode: previousRawCode
+            ) {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    _ = await DisplayPowerService.shared.setDisplayEnabled(
+                        displayID,
+                        enabled: false,
+                        returnInputCode: returnCode,
+                        userInitiated: true
+                    )
+                }
+                return true
+            }
+            #endif
             scheduleSwitchVerification(
                 for: display,
                 requested: source,

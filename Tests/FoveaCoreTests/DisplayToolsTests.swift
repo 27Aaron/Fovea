@@ -170,4 +170,59 @@ final class DisplayToolsTests: XCTestCase {
             .expire
         )
     }
+
+    func testKVMReturnInputAndDockedBuiltinPolicies() {
+        XCTAssertEqual(
+            KVMReturnInputPolicy.returnInputForDisconnect(
+                disconnectEnabled: true,
+                isBuiltin: false,
+                isVirtual: false,
+                canDisable: true,
+                requestedCode: 0x11,
+                previousCode: 0x0F
+            ),
+            0x0F
+        )
+        XCTAssertNil(
+            KVMReturnInputPolicy.returnInputForDisconnect(
+                disconnectEnabled: true,
+                isBuiltin: false,
+                isVirtual: false,
+                canDisable: false,
+                requestedCode: 0x11,
+                previousCode: 0x0F
+            )
+        )
+        XCTAssertNil(
+            KVMReturnInputPolicy.returnInputForDisconnect(
+                disconnectEnabled: true,
+                isBuiltin: false,
+                isVirtual: false,
+                canDisable: true,
+                requestedCode: 0x0F,
+                previousCode: 0x0F
+            )
+        )
+
+        var docked = DockedBuiltinPolicy()
+        XCTAssertEqual(
+            docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 1),
+            .disableBuiltin
+        )
+        // User manually re-enables built-in while docked -> stands down until undock.
+        docked.noteManualBuiltinEnable(externalCount: 1)
+        XCTAssertEqual(
+            docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 1),
+            .none
+        )
+        // Undocking clears stand-down so re-docking auto-disables again.
+        XCTAssertEqual(
+            docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 0),
+            .none
+        )
+        XCTAssertEqual(
+            docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 1),
+            .disableBuiltin
+        )
+    }
 }

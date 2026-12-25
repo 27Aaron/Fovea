@@ -326,6 +326,9 @@ public final class DisplayPowerService {
     private var isStarted = false
     private var lastObservedClamshellClosed: Bool = false
     private var recoveryTask: Task<Void, Never>?
+    private var returnInputByDisplayID: [CGDirectDisplayID: UInt16] = [:]
+    private var dockedBuiltinPolicy = DockedBuiltinPolicy()
+    private var dockedDisableTask: Task<Void, Never>?
     nonisolated(unsafe) private var notificationPort: IONotificationPortRef?
     nonisolated(unsafe) private var rootDomainInterestNotifier: io_object_t = 0
 
@@ -592,10 +595,58 @@ public final class DisplayPowerService {
         DisplayPowerPolicy.canDisable(displayID: displayID, among: currentSnapshots())
     }
 
+    public func returnInputCode(for displayID: CGDirectDisplayID) -> UInt16? {
+        returnInputByDisplayID[displayID]
+    }
+
+    /// Reconciles automatic built-in disable on Apple Silicon when docked to external monitors.
+    public func reconcileDockedBuiltin(displays: [DisplayInfo]) {
+        #if arch(arm64)
+        let isAppleSilicon = true
+        #else
+        let isAppleSilicon = false
+        #endif
+
+        let physical = displays.filter { !$0.isVirtual }
+        let activeBuiltin = physical.first(where: { $0.isBuiltin })
+        let activeExternals = physical.filter { !$0.isBuiltin }
+
+        let action = dockedBuiltinPolicy.evaluate(
+            autoDisableEnabled: AppSettings.shared.autoDisableBuiltinWhenDocked,
+            isAppleSilicon: isAppleSilicon,
+            hasActiveBuiltin: activeBuiltin != nil,
+            activeExternalCount: activeExternals.count
+        )
+
+        dockedDisableTask?.cancel()
+        dockedDisableTask = nil
+
+        guard action == .disableBuiltin, let builtinID = activeBuiltin?.displayID else {
+            return
+        }
+
+        dockedDisableTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard AppSettings.shared.autoDisableBuiltinWhenDocked,
+                  self.canDisable(displayID: builtinID) else {
+                return
+            }
+            _ = await self.setDisplayEnabled(builtinID, enabled: false, userInitiated: false)
+        }
+    }
+
     /// Enables or disables a single display for the current session only (`.forSession`).
     @discardableResult
-    public func setDisplayEnabled(_ displayID: CGDirectDisplayID, enabled: Bool) async -> Bool {
-        await withSerializedTransition {
+    public func setDisplayEnabled(
+        _ displayID: CGDirectDisplayID,
+        enabled: Bool,
+        returnInputCode: UInt16? = nil,
+        userInitiated: Bool = true
+    ) async -> Bool {
+        let pendingReturnInput: UInt16? = enabled ? returnInputByDisplayID[displayID] : nil
+
+        let ok = await withSerializedTransition {
             let snapshots = currentSnapshots()
             if !enabled && !DisplayPowerPolicy.canDisable(displayID: displayID, among: snapshots) {
                 FoveaLog.display.notice("Blocked disabling display \(displayID, privacy: .public): last active physical display")
@@ -625,13 +676,21 @@ public final class DisplayPowerService {
                 return false
             }
 
-            let ok = Self.commitDisplayEnabled(displayID, enabled: enabled, option: .forSession)
-            if ok {
+            let committed = Self.commitDisplayEnabled(displayID, enabled: enabled, option: .forSession)
+            if committed {
                 var nextTracked = trackedDisabledIDs
                 if enabled {
                     nextTracked.remove(displayID)
+                    returnInputByDisplayID.removeValue(forKey: displayID)
+                    if userInitiated && knownBuiltinIDs.contains(displayID) {
+                        let externalCount = DisplayManager.shared.displays.filter { !$0.isVirtual && !$0.isBuiltin }.count
+                        dockedBuiltinPolicy.noteManualBuiltinEnable(externalCount: externalCount)
+                    }
                 } else {
                     nextTracked.insert(displayID)
+                    if let returnInputCode, returnInputCode != 0 {
+                        returnInputByDisplayID[displayID] = returnInputCode
+                    }
                 }
                 updatePersistedState(tracked: nextTracked, knownBuiltin: knownBuiltinIDs)
                 FoveaLog.display.notice("Display soft power updated: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
@@ -639,8 +698,20 @@ public final class DisplayPowerService {
             } else {
                 FoveaLog.display.error("Display soft power failed: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
             }
-            return ok
+            return committed
         }
+
+        if ok && enabled && userInitiated, let returnCode = pendingReturnInput {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                _ = await DDCService.shared.write(
+                    displayID: displayID,
+                    command: DDCService.inputSourceVCP,
+                    value: returnCode
+                )
+            }
+        }
+        return ok
     }
 
     @discardableResult

@@ -345,6 +345,7 @@ public final class DisplayManager {
         )
         DisplayPowerService.shared.syncActiveDisplays(onlineSet: onlineSet)
         DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "topology-refresh")
+        DisplayPowerService.shared.reconcileDockedBuiltin(displays: displays)
         onTopologyChanged?(onlineSet)
         BrightnessService.shared.startObservingNativeBrightness(for: displays)
 

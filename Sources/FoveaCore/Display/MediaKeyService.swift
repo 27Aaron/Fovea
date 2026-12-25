@@ -378,46 +378,74 @@ private func foveaHIDBrightnessCallback(
     }
 }
 
-private final class TapDecisionLatch: @unchecked Sendable {
-    enum StartAction {
+/// Coordinates synchronous main-thread media key decisions with the tap thread without double-firing.
+public final class TapDecisionLatch: @unchecked Sendable {
+    public enum StartAction: Equatable, Sendable {
         case answerSync
         case actDeferred
         case skip
     }
 
-    private let lock = NSLock()
-    private let semaphore = DispatchSemaphore(value: 0)
-    private var timedOut = false
-    private var answered = false
-    private var resultValue = false
-    private var lateActionAllowed = false
-
-    func beginOnMain() -> StartAction {
-        lock.lock()
-        defer { lock.unlock() }
-        if !timedOut {
-            return .answerSync
-        }
-        return lateActionAllowed ? .actDeferred : .skip
+    private enum State {
+        case waiting
+        case deciding
+        case answered(Bool)
+        case timedOut(lateActionAllowed: Bool)
     }
 
-    func finishSync(result: Bool) {
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var state: State = .waiting
+
+    public init() {}
+
+    public func beginOnMain() -> StartAction {
         lock.lock()
-        self.resultValue = result
-        self.answered = true
+        defer { lock.unlock() }
+        switch state {
+        case .waiting:
+            state = .deciding
+            return .answerSync
+        case .deciding, .answered:
+            return .skip
+        case .timedOut(let lateActionAllowed):
+            return lateActionAllowed ? .actDeferred : .skip
+        }
+    }
+
+    public func finishSync(result: Bool) {
+        lock.lock()
+        state = .answered(result)
         lock.unlock()
         semaphore.signal()
     }
 
-    func wait(timeout: TimeInterval, lateAnswer: Bool, onTimeout: () -> Void) -> Bool {
-        let waitResult = semaphore.wait(timeout: .now() + timeout)
+    public func wait(
+        timeout: TimeInterval,
+        decidingGraceTimeout: TimeInterval = 1.2,
+        lateAnswer: Bool,
+        onTimeout: () -> Void
+    ) -> Bool {
+        let initialWait = semaphore.wait(timeout: .now() + timeout)
         lock.lock()
-        defer { lock.unlock() }
-        if waitResult == .success && answered {
-            return resultValue
+        if case .answered(let result) = state {
+            lock.unlock()
+            return result
         }
-        timedOut = true
-        lateActionAllowed = lateAnswer
+        if initialWait == .timedOut, case .deciding = state {
+            // Main thread already claimed the key; wait for it to finish so macOS never double-handles the same press.
+            lock.unlock()
+            _ = semaphore.wait(timeout: .now() + decidingGraceTimeout)
+            lock.lock()
+            defer { lock.unlock() }
+            if case .answered(let result) = state {
+                return result
+            }
+            onTimeout()
+            return true
+        }
+        state = .timedOut(lateActionAllowed: lateAnswer)
+        lock.unlock()
         onTimeout()
         return lateAnswer
     }
@@ -440,7 +468,8 @@ public final class MediaKeyService: @unchecked Sendable {
     private var settingsObserver: NSObjectProtocol?
 
     private static let rearmSettleDelay: TimeInterval = 3.0
-    private static let trustWatchdogInterval: TimeInterval = 2.5
+    // Keep polling well below WindowServer's ~1s tap-disable window on trust revocation.
+    private static let trustWatchdogInterval: TimeInterval = 0.5
     private nonisolated static let mainAnswerTimeout: TimeInterval = 0.2
     private nonisolated static let maxQueuedLatePresses = 4
     // Strips device-independent Option plus left/right physical Option bits so macOS skips System Settings.
@@ -709,7 +738,7 @@ public final class MediaKeyService: @unchecked Sendable {
                 self.scheduleRetryUntilArmed()
             }
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 0.1
         trustWatchdogTimer = timer
     }
 
@@ -1171,9 +1200,8 @@ public final class MediaKeyService: @unchecked Sendable {
         let settings = AppSettings.shared
 
         if targets.count > 1 && settings.matchBrightnessByLuminance {
-            let delta = fine ? 2.0 : 6.0
             let current = CombinedBrightnessService.shared.groupControlValue(for: targets)
-            let next = min(100.0, max(0.0, current + (up ? delta : -delta)))
+            let next = BrightnessMath.exactStepDouble(from: current, up: up, fine: fine, maxBrightness: 100.0)
             CombinedBrightnessService.shared.applyCombinedBrightness(next, to: targets, smooth: settings.smoothBrightnessChanges)
             if showOSD, let primary = displayUnderMouseCursor() ?? targets.first {
                 let event = OSDEvent(

@@ -76,9 +76,31 @@ public enum BrightnessMath {
         0, 6, 13, 19, 25, 31, 38, 44, 50, 56, 63, 69, 75, 81, 88, 94, 100
     ]
 
+    public static let standardStepExact: Double = 6.25
+    public static let fineStepExact: Double = 1.5625
     public static let fineStepPercent: Int = 2
     public static let subZeroStandardStep: Double = 0.15
     public static let subZeroFineStep: Double = 0.04
+
+    /// Quantized 16-pip (`6.25%`) and 64-pip (`1.5625%`) step matching macOS native HUD ticks.
+    public static func exactStepDouble(
+        from current: Double,
+        up: Bool,
+        fine: Bool,
+        maxBrightness: Double = 100.0
+    ) -> Double {
+        let ceiling = max(100.0, min(200.0, maxBrightness))
+        let clamped = min(ceiling, max(0.0, current))
+        let step = fine ? fineStepExact : standardStepExact
+        let epsilon = 0.01
+        if up {
+            let index = floor((clamped + epsilon) / step) + 1.0
+            return min(ceiling, index * step)
+        } else {
+            let index = ceil((clamped - epsilon) / step) - 1.0
+            return max(0.0, index * step)
+        }
+    }
 
     public static func ddcRawValue(forPercent percent: Int, maxValue: UInt16) -> UInt16 {
         let clamped = min(100, max(0, percent))

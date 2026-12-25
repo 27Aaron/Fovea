@@ -60,4 +60,45 @@ final class ReliabilityEnhancementTests: XCTestCase {
         XCTAssertEqual(settings.savedLastBrightness(for: "EXT-1"), 73)
         XCTAssertEqual(settings.savedLastVolume(for: "EXT-1"), 42)
     }
+
+    func testTapDecisionLatchWaitsWhenMainIsAlreadyDeciding() {
+        let latch = TapDecisionLatch()
+        XCTAssertEqual(latch.beginOnMain(), .answerSync)
+
+        var timedOut = false
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) {
+            latch.finishSync(result: true)
+        }
+        let result = latch.wait(timeout: 0.01, decidingGraceTimeout: 0.5, lateAnswer: false) {
+            timedOut = true
+        }
+        XCTAssertTrue(result)
+        XCTAssertFalse(timedOut)
+
+        // When main has NOT claimed the key yet, timeout transitions cleanly to timedOut.
+        let latch2 = TapDecisionLatch()
+        var timedOut2 = false
+        let res2 = latch2.wait(timeout: 0.01, decidingGraceTimeout: 0.1, lateAnswer: true) {
+            timedOut2 = true
+        }
+        XCTAssertTrue(timedOut2)
+        XCTAssertTrue(res2)
+        XCTAssertEqual(latch2.beginOnMain(), .actDeferred)
+    }
+
+    func testExact16And64PipBrightnessSteps() {
+        var value = 0.0
+        for _ in 0..<16 {
+            value = BrightnessMath.exactStepDouble(from: value, up: true, fine: false)
+        }
+        XCTAssertEqual(value, 100.0, accuracy: 0.0001)
+
+        var fineValue = 0.0
+        for _ in 0..<64 {
+            fineValue = BrightnessMath.exactStepDouble(from: fineValue, up: true, fine: true)
+        }
+        XCTAssertEqual(fineValue, 100.0, accuracy: 0.0001)
+
+        XCTAssertEqual(BrightnessMath.exactStepDouble(from: 50.0, up: false, fine: false), 43.75, accuracy: 0.0001)
+    }
 }

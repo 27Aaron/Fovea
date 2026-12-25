@@ -147,6 +147,11 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != isExtraBrightnessEnabled { emitChange() } }
     }
 
+    /// Nominal SDR peak luminance in nits (used for luminance-matched combined/auto brightness).
+    public var nominalMaxNits: Double? {
+        didSet { if oldValue != nominalMaxNits { emitChange() } }
+    }
+
     public var currentInputSource: DDCInputSource? {
         didSet { if oldValue != currentInputSource { emitChange() } }
     }
@@ -217,6 +222,7 @@ public final class DisplayInfo: Identifiable {
         isHDREnabled: Bool = false,
         extraBrightnessEligible: Bool = false,
         isExtraBrightnessEnabled: Bool = false,
+        nominalMaxNits: Double? = nil,
         currentInputSource: DDCInputSource? = nil,
         supportedInputSources: [DDCInputSource] = DDCInputSource.standardSources,
         isHiDPIOverrideEnabled: Bool = false,
@@ -260,6 +266,7 @@ public final class DisplayInfo: Identifiable {
         self.isHDREnabled = isHDREnabled
         self.extraBrightnessEligible = extraBrightnessEligible
         self.isExtraBrightnessEnabled = isExtraBrightnessEnabled
+        self.nominalMaxNits = nominalMaxNits
         self.currentInputSource = currentInputSource
         self.supportedInputSources = supportedInputSources
         self.isHiDPIOverrideEnabled = isHiDPIOverrideEnabled

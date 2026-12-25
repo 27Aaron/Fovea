@@ -77,6 +77,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var launchTransientError: String?
     private var showOSDSwitch: NSSwitch?
     private var smoothBrightnessSwitch: NSSwitch?
+    private var combinedBrightnessSwitch: NSSwitch?
+    private var matchLuminanceSwitch: NSSwitch?
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
 
@@ -313,6 +315,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         launchStatusLabel = nil
         showOSDSwitch = nil
         smoothBrightnessSwitch = nil
+        combinedBrightnessSwitch = nil
+        matchLuminanceSwitch = nil
         subZeroDimmingSwitch = nil
         autoRestoreAlignmentSwitch = nil
         brightnessKeySwitch = nil
@@ -403,6 +407,26 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         smoothBrightnessSwitch = smoothSwitch
 
+        let (combinedRow, combinedSwitch) = makeSettingRow(
+            iconName: "slider.horizontal.below.rectangle",
+            iconTint: .systemYellow,
+            title: "多屏合并亮度滑块",
+            subtitle: "连接两台及以上显示器时在面板顶部显示全局同步亮度条",
+            isOn: settings.showCombinedBrightnessSlider,
+            action: #selector(handleCombinedBrightnessToggled(_:))
+        )
+        combinedBrightnessSwitch = combinedSwitch
+
+        let (nitsRow, nitsSwitch) = makeSettingRow(
+            iconName: "light.max",
+            iconTint: .systemIndigo,
+            title: "按真实亮度（尼特）匹配多屏",
+            subtitle: "读取各屏峰值尼特与线性亮度曲线，使内置屏与外接屏观感更一致",
+            isOn: settings.matchBrightnessByLuminance,
+            action: #selector(handleMatchLuminanceToggled(_:))
+        )
+        matchLuminanceSwitch = nitsSwitch
+
         let (subZeroRow, subZeroSwitch) = makeSettingRow(
             iconName: "moon.stars.fill",
             iconTint: .systemPurple,
@@ -429,6 +453,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.addArrangedSubview(osdRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(smoothRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(combinedRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(nitsRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(subZeroRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -1487,6 +1515,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         showOSDSwitch?.state = settings.showOSD ? .on : .off
         smoothBrightnessSwitch?.state = settings.smoothBrightnessChanges ? .on : .off
+        combinedBrightnessSwitch?.state = settings.showCombinedBrightnessSlider ? .on : .off
+        matchLuminanceSwitch?.state = settings.matchBrightnessByLuminance ? .on : .off
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
@@ -1561,6 +1591,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleSmoothBrightnessToggled(_ sender: NSSwitch) {
         settings.smoothBrightnessChanges = (sender.state == .on)
+    }
+
+    @objc private func handleCombinedBrightnessToggled(_ sender: NSSwitch) {
+        settings.showCombinedBrightnessSlider = (sender.state == .on)
+    }
+
+    @objc private func handleMatchLuminanceToggled(_ sender: NSSwitch) {
+        settings.matchBrightnessByLuminance = (sender.state == .on)
     }
 
     @objc private func handleSubZeroDimmingToggled(_ sender: NSSwitch) {

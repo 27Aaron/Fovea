@@ -315,6 +315,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         vc.onRestoreAllDisabledDisplays = { [weak self] in
             self?.handleRestoreAllDisabledDisplays()
         }
+        vc.onCombinedBrightnessChanged = { value, smooth in
+            CombinedBrightnessService.shared.applyCombinedBrightness(
+                value,
+                to: DisplayManager.shared.displays,
+                smooth: smooth
+            )
+        }
         vc.onPreferredHeightChanged = { [weak self] desiredHeight in
             self?.menuPanel?.updateContentHeight(desiredHeight, animated: true)
         }
@@ -429,7 +436,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        notificationTokens = [displaysToken, settingsToken]
+        let displayStateToken = NotificationCenter.default.addObserver(
+            forName: .foveaDisplayStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.panelViewController?.syncCombinedBrightnessSlider(from: DisplayManager.shared.displays)
+            }
+        }
+
+        notificationTokens = [displaysToken, displayStateToken, settingsToken]
     }
 
     private func scheduleAlignmentProfileAutoRestoreIfNeeded() {

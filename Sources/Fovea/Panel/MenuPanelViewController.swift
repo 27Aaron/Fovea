@@ -14,6 +14,7 @@ final class MenuPanelViewController: NSViewController {
     var onQuitRequested: (() -> Void)?
     var onRestoreDisabledDisplay: ((CGDirectDisplayID) -> Void)?
     var onRestoreAllDisabledDisplays: (() -> Void)?
+    var onCombinedBrightnessChanged: ((Double, Bool) -> Void)?
     var onPreferredHeightChanged: ((CGFloat) -> Void)?
     var onCoordinatePanelFrameAnimation: ((CGFloat) -> Void)?
 
@@ -65,6 +66,9 @@ final class MenuPanelViewController: NSViewController {
     private let scrollView = FoveaOverlayScrollView()
     private let documentContainer = FlippedStackContainerView()
     private let cardsStack = NSStackView()
+    private let combinedBrightnessCard = FoveaCardContainerView()
+    private let combinedBrightnessSlider = FoveaPillSlider()
+    private let combinedBrightnessBadge = FoveaBadgeView(text: "同步", style: .neutral, isPill: true, fixedHeight: 24)
     private let disabledDisplaysCard = FoveaCardContainerView()
     private let disabledDisplaysStack = NSStackView()
     private var lastDisabledDisplays: [SoftDisabledDisplaySummary] = []
@@ -197,6 +201,7 @@ final class MenuPanelViewController: NSViewController {
         refreshButton.resetInteractionState()
         settingsButton.resetInteractionState()
         quitButton.resetInteractionState()
+        combinedBrightnessSlider.resetInteractionState()
         for card in cardsByUUID.values {
             card.resetInteractionStates()
         }
@@ -250,6 +255,22 @@ final class MenuPanelViewController: NSViewController {
             disabledDisplaysCard.removeFromSuperview()
         }
 
+        let shouldShowCombined = settings.showCombinedBrightnessSlider && visibleDisplays.count >= 2
+        if shouldShowCombined {
+            if combinedBrightnessCard.superview !== cardsStack {
+                cardsStack.insertArrangedSubview(combinedBrightnessCard, at: 0)
+                combinedBrightnessCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
+            } else if cardsStack.arrangedSubviews.first !== combinedBrightnessCard {
+                cardsStack.removeArrangedSubview(combinedBrightnessCard)
+                cardsStack.insertArrangedSubview(combinedBrightnessCard, at: 0)
+            }
+            syncCombinedBrightnessSlider(from: visibleDisplays)
+        } else if combinedBrightnessCard.superview === cardsStack {
+            cardsStack.removeArrangedSubview(combinedBrightnessCard)
+            combinedBrightnessCard.removeFromSuperview()
+        }
+
+        let cardIndexOffset = shouldShowCombined ? 1 : 0
         for (index, info) in visibleDisplays.enumerated() {
             let card: DisplayCardView
             if let existing = cardsByUUID[info.displayUUID] {
@@ -281,13 +302,14 @@ final class MenuPanelViewController: NSViewController {
                 cardsByUUID[info.displayUUID] = card
             }
 
+            let targetIndex = index + cardIndexOffset
             let currentIndex = cardsStack.arrangedSubviews.firstIndex(of: card)
-            if currentIndex != index {
+            if currentIndex != targetIndex {
                 let needsWidthConstraint = (card.superview !== cardsStack)
                 if currentIndex != nil {
                     cardsStack.removeArrangedSubview(card)
                 }
-                let clampedIdx = min(index, cardsStack.arrangedSubviews.count)
+                let clampedIdx = min(targetIndex, cardsStack.arrangedSubviews.count)
                 cardsStack.insertArrangedSubview(card, at: clampedIdx)
                 if needsWidthConstraint {
                     card.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
@@ -318,8 +340,35 @@ final class MenuPanelViewController: NSViewController {
         for card in cardsByUUID.values {
             card.syncUI(from: card.display)
         }
+        let currentDisplays = orderedUUIDs.compactMap { cardsByUUID[$0]?.display }
+        let shouldShowCombined = settings.showCombinedBrightnessSlider && currentDisplays.count >= 2
+        if shouldShowCombined {
+            if combinedBrightnessCard.superview !== cardsStack {
+                cardsStack.insertArrangedSubview(combinedBrightnessCard, at: 0)
+                combinedBrightnessCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
+            }
+            syncCombinedBrightnessSlider(from: currentDisplays)
+        } else if combinedBrightnessCard.superview === cardsStack {
+            cardsStack.removeArrangedSubview(combinedBrightnessCard)
+            combinedBrightnessCard.removeFromSuperview()
+        }
         ensureValidActiveCard()
         notifyPreferredHeightChanged()
+    }
+
+    func syncCombinedBrightnessSlider(from displays: [DisplayInfo]) {
+        let physical = displays.filter { !$0.isVirtual }
+        guard physical.count >= 2 else { return }
+        let controlVal = CombinedBrightnessService.shared.groupControlValue(for: physical)
+        combinedBrightnessSlider.setExternalValue(controlVal)
+        let luminanceActive = CombinedBrightnessService.shared.isLuminanceMatchingActive(for: physical)
+        combinedBrightnessBadge.set(
+            text: luminanceActive ? "尼特" : "同步",
+            style: luminanceActive ? .indigo : .neutral
+        )
+        combinedBrightnessSlider.toolTip = luminanceActive
+            ? "按真实亮度（尼特）同步调节所有显示器亮度"
+            : "按比例同步调节所有显示器亮度"
     }
 
     func preferredPanelHeight() -> CGFloat {
@@ -457,6 +506,8 @@ final class MenuPanelViewController: NSViewController {
         cardsStack.spacing = FoveaGestalt.cardGap
         cardsStack.translatesAutoresizingMaskIntoConstraints = false
 
+        buildCombinedBrightnessCard()
+
         disabledDisplaysCard.translatesAutoresizingMaskIntoConstraints = false
         disabledDisplaysStack.orientation = .vertical
         disabledDisplaysStack.alignment = .leading
@@ -528,6 +579,46 @@ final class MenuPanelViewController: NSViewController {
             }
         }
         scrollObservers = [boundsToken, clipFrameToken, docFrameToken]
+    }
+
+    private func buildCombinedBrightnessCard() {
+        combinedBrightnessCard.translatesAutoresizingMaskIntoConstraints = false
+
+        combinedBrightnessSlider.minimumValue = 0
+        combinedBrightnessSlider.maximumValue = 100
+        combinedBrightnessSlider.symbolName = "sun.max.fill"
+        combinedBrightnessSlider.prefersSmoothClick = true
+        combinedBrightnessSlider.setAccessibilityLabel("全部显示器合并亮度")
+        combinedBrightnessSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
+        combinedBrightnessSlider.onValueChanged = { [weak self] value, _ in
+            self?.onCombinedBrightnessChanged?(value, false)
+        }
+        combinedBrightnessSlider.onClickValueSelected = { [weak self] value in
+            self?.onCombinedBrightnessChanged?(value, true)
+        }
+        combinedBrightnessSlider.onDragStateChanged = { [weak self] dragging in
+            guard let self else { return }
+            self.isAnySliderDragging = dragging || self.cardsByUUID.values.contains(where: \.isSliderInteracting)
+            if dragging {
+                self.cancelHoverDwellTimer()
+            }
+        }
+
+        combinedBrightnessBadge.widthAnchor.constraint(equalToConstant: FoveaGestalt.trailingBadgeWidth).isActive = true
+
+        let row = NSStackView(views: [combinedBrightnessSlider, combinedBrightnessBadge])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = FoveaGestalt.siblingGap
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        combinedBrightnessCard.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: combinedBrightnessCard.leadingAnchor, constant: FoveaGestalt.cardPadding),
+            row.trailingAnchor.constraint(equalTo: combinedBrightnessCard.trailingAnchor, constant: -FoveaGestalt.cardPadding),
+            row.topAnchor.constraint(equalTo: combinedBrightnessCard.topAnchor, constant: FoveaGestalt.siblingGap + 2),
+            row.bottomAnchor.constraint(equalTo: combinedBrightnessCard.bottomAnchor, constant: -(FoveaGestalt.siblingGap + 2))
+        ])
     }
 
     private func buildEmptyState() {

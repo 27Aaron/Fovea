@@ -12,6 +12,9 @@ public final class AppSettings {
         static let interceptVolumeKeys = "fovea.interceptVolumeKeys"
         static let allowSubZeroDimming = "fovea.allowSubZeroDimming"
         static let smoothBrightnessChanges = "fovea.smoothBrightnessChanges"
+        static let showCombinedBrightnessSlider = "fovea.showCombinedBrightnessSlider"
+        static let matchBrightnessByLuminance = "fovea.matchBrightnessByLuminance"
+        static let combinedBuiltinBrightnessFactor = "fovea.combinedBuiltinBrightnessFactor"
         static let holdBrightnessDownToBlank = "fovea.holdBrightnessDownToBlank"
         static let launchAtLogin = "fovea.launchAtLogin"
         static let showOSD = "fovea.showOSD"
@@ -79,6 +82,39 @@ public final class AppSettings {
         set {
             guard newValue != smoothBrightnessChanges else { return }
             defaults.set(newValue, forKey: Keys.smoothBrightnessChanges)
+            postChanged()
+        }
+    }
+
+    public var showCombinedBrightnessSlider: Bool {
+        get { defaults.object(forKey: Keys.showCombinedBrightnessSlider) as? Bool ?? true }
+        set {
+            guard newValue != showCombinedBrightnessSlider else { return }
+            defaults.set(newValue, forKey: Keys.showCombinedBrightnessSlider)
+            postChanged()
+        }
+    }
+
+    public var matchBrightnessByLuminance: Bool {
+        get { defaults.object(forKey: Keys.matchBrightnessByLuminance) as? Bool ?? true }
+        set {
+            guard newValue != matchBrightnessByLuminance else { return }
+            defaults.set(newValue, forKey: Keys.matchBrightnessByLuminance)
+            postChanged()
+        }
+    }
+
+    public var combinedBuiltinBrightnessFactor: Double {
+        get {
+            guard let raw = defaults.object(forKey: Keys.combinedBuiltinBrightnessFactor) as? Double else {
+                return CombinedBrightnessMath.defaultBuiltinAdjustment
+            }
+            return CombinedBrightnessMath.clampBuiltinAdjustment(raw)
+        }
+        set {
+            let clamped = CombinedBrightnessMath.clampBuiltinAdjustment(newValue)
+            guard abs(clamped - combinedBuiltinBrightnessFactor) > 0.001 else { return }
+            defaults.set(clamped, forKey: Keys.combinedBuiltinBrightnessFactor)
             postChanged()
         }
     }

@@ -352,6 +352,17 @@ public final class DisplayManager {
         onPopulateHiDPIState?(display)
         DisplayHDRService.shared.refreshHDRState(for: display)
         BrightnessBoostService.shared.refreshEligibility(for: display)
+        if !display.isVirtual && display.nominalMaxNits == nil {
+            let displayID = display.displayID
+            let isBuiltin = display.isBuiltin
+            Task.detached(priority: .utility) {
+                let nits = DisplayLuminanceService.maximumSDRNits(displayID: displayID, isBuiltin: isBuiltin)
+                guard let nits else { return }
+                await MainActor.run { [weak display] in
+                    display?.nominalMaxNits = nits
+                }
+            }
+        }
         if display.brightnessControlMode == .software || display.softwareDimmingFactor < 0.999 {
             GammaService.shared.restoreSavedDimming(for: display)
         }

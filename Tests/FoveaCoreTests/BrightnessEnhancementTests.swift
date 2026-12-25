@@ -234,4 +234,101 @@ final class BrightnessEnhancementTests: XCTestCase {
         info.maxBrightness = 100
         XCTAssertEqual(info.brightness, 100)
     }
+
+    func testDisplayLuminanceFixedPointParsing() {
+        XCTAssertEqual(DisplayLuminanceService.parseMaximumNits(rawValue: 400.0) ?? 0, 400.0, accuracy: 0.01)
+        // 350 nits encoded as 16.16 fixed point (350 * 65536 = 22_937_600).
+        XCTAssertEqual(DisplayLuminanceService.parseMaximumNits(rawValue: 350.0 * 65_536.0) ?? 0, 350.0, accuracy: 0.01)
+        XCTAssertNil(DisplayLuminanceService.parseMaximumNits(rawValue: 10.0))
+        XCTAssertNil(DisplayLuminanceService.parseMaximumNits(rawValue: nil))
+    }
+
+    func testCombinedBrightnessMathLuminanceAndProportionalMapping() {
+        let states = [
+            CombinedBrightnessMath.DisplayState(
+                isBuiltin: true,
+                brightness: 60,
+                maxBrightness: 100,
+                nominalMaxNits: 600,
+                usesGammaCurve: false
+            ),
+            CombinedBrightnessMath.DisplayState(
+                isBuiltin: false,
+                brightness: 50,
+                maxBrightness: 100,
+                nominalMaxNits: 300,
+                usesGammaCurve: false
+            )
+        ]
+
+        let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: true)
+        XCTAssertEqual(refNits ?? 0, 300.0, accuracy: 0.01)
+
+        // At 50% combined (150 nits target), a 600-nit built-in needs linear 0.25.
+        let builtinTarget = CombinedBrightnessMath.groupTarget(
+            combined: 50.0,
+            for: states[0],
+            referenceMaxNits: refNits,
+            matchByLuminance: true,
+            builtinAdjustment: 1.0,
+            supportsBuiltinLinear: true
+        )
+        XCTAssertEqual(builtinTarget, .builtinLinear(0.25))
+
+        // Proportional fallback ignores nits and sends 50% directly.
+        let propTarget = CombinedBrightnessMath.groupTarget(
+            combined: 50.0,
+            for: states[0],
+            referenceMaxNits: nil,
+            matchByLuminance: false,
+            builtinAdjustment: 1.0,
+            supportsBuiltinLinear: true
+        )
+        XCTAssertEqual(propTarget, .brightness(50.0))
+
+        // Software-gamma external uses square-root curve to match physical luminance.
+        let swExternal = CombinedBrightnessMath.DisplayState(
+            isBuiltin: false,
+            brightness: 50,
+            maxBrightness: 100,
+            nominalMaxNits: 300,
+            usesGammaCurve: true
+        )
+        let swTarget = CombinedBrightnessMath.groupTarget(
+            combined: 25.0,
+            for: swExternal,
+            referenceMaxNits: 300.0,
+            matchByLuminance: true,
+            builtinAdjustment: 1.0,
+            supportsBuiltinLinear: true
+        )
+        XCTAssertEqual(swTarget, .brightness(50.0))
+
+        // External matching built-in at linear 0.25 (150 nits on 600-nit panel) -> 50% on 300-nit external.
+        let matchedExt = CombinedBrightnessMath.externalBrightnessMatchingBuiltin(
+            builtinLinear: 0.25,
+            builtinMaxNits: 600,
+            externalMaxNits: 300,
+            builtinAdjustment: 1.0,
+            softwareRoute: false
+        )
+        XCTAssertEqual(matchedExt, 50.0, accuracy: 0.01)
+    }
+
+    func testCombinedBrightnessSettingsPersistence() {
+        let settings = makeIsolatedSettings()
+        XCTAssertTrue(settings.showCombinedBrightnessSlider)
+        XCTAssertTrue(settings.matchBrightnessByLuminance)
+        XCTAssertEqual(settings.combinedBuiltinBrightnessFactor, 1.0, accuracy: 0.001)
+
+        settings.showCombinedBrightnessSlider = false
+        settings.matchBrightnessByLuminance = false
+        settings.combinedBuiltinBrightnessFactor = 1.25
+        XCTAssertFalse(settings.showCombinedBrightnessSlider)
+        XCTAssertFalse(settings.matchBrightnessByLuminance)
+        XCTAssertEqual(settings.combinedBuiltinBrightnessFactor, 1.25, accuracy: 0.001)
+
+        settings.combinedBuiltinBrightnessFactor = 9.0
+        XCTAssertEqual(settings.combinedBuiltinBrightnessFactor, 1.5, accuracy: 0.001)
+    }
 }

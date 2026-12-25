@@ -23,6 +23,18 @@ private let _dsCanChangeBrightness = privateSymbol(
     as: (@convention(c) (CGDirectDisplayID) -> Bool).self
 )
 
+private let _dsGetLinearBrightness = privateSymbol(
+    PrivateFramework.displayServices,
+    "DisplayServicesGetLinearBrightness",
+    as: (@convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32).self
+)
+
+private let _dsSetLinearBrightness = privateSymbol(
+    PrivateFramework.displayServices,
+    "DisplayServicesSetLinearBrightness",
+    as: (@convention(c) (CGDirectDisplayID, Float) -> Int32).self
+)
+
 private typealias DSBrightnessChangeCallback = @convention(c) (
     UnsafeMutableRawPointer?,
     CGDirectDisplayID,
@@ -223,6 +235,90 @@ public final class BrightnessService: @unchecked Sendable {
     /// Cached DDC availability (`nil` until first read or write settles).
     public func isDDCAvailable(for displayID: CGDirectDisplayID) -> Bool? {
         ddcLock.withLock { ddcAvailable[displayID] }
+    }
+
+    public var supportsLinearBrightness: Bool {
+        _dsGetLinearBrightness != nil && _dsSetLinearBrightness != nil
+    }
+
+    /// Reads native linear luminance (`0.0...1.0`), safe to call off-main.
+    public func linearBrightness(for displayID: CGDirectDisplayID) -> Double? {
+        guard let getLinear = _dsGetLinearBrightness else { return nil }
+        var value: Float = 0
+        guard getLinear(displayID, &value) == 0 else { return nil }
+        return min(1.0, max(0.0, Double(value)))
+    }
+
+    @MainActor
+    public func setBuiltinLinearBrightness(_ linear: Double, for display: DisplayInfo) {
+        let clamped = min(1.0, max(0.0, linear))
+        let displayID = display.displayID
+        cancelAnimation(for: displayID)
+        applyBuiltinLinearStep(clamped, for: display, persistSoftware: true)
+    }
+
+    @MainActor
+    public func setBuiltinLinearBrightnessSmooth(
+        _ targetLinear: Double,
+        for display: DisplayInfo,
+        duration: TimeInterval = 0.20
+    ) {
+        let clampedTarget = min(1.0, max(0.0, targetLinear))
+        let displayID = display.displayID
+        let start = linearBrightness(for: displayID) ?? pow(Double(min(100, display.brightness)) / 100.0, 2.0)
+
+        guard AppSettings.shared.smoothBrightnessChanges,
+              abs(clampedTarget - start) > 0.005,
+              duration > 0 else {
+            setBuiltinLinearBrightness(clampedTarget, for: display)
+            return
+        }
+
+        let animator = animators[displayID] ?? BrightnessAnimator()
+        animators[displayID] = animator
+        let steps = max(8, Int((duration / 0.012).rounded()))
+        let estimatedTargetPct = CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: clampedTarget)
+        animator.animate(
+            from: start,
+            to: clampedTarget,
+            reportedTarget: estimatedTargetPct,
+            steps: steps,
+            duration: duration
+        ) { [weak self, weak display] currentLinear, isLast in
+            guard let self, let display else { return }
+            self.applyBuiltinLinearStep(currentLinear, for: display, persistSoftware: isLast)
+        }
+    }
+
+    @MainActor
+    private func applyBuiltinLinearStep(
+        _ linear: Double,
+        for display: DisplayInfo,
+        persistSoftware: Bool
+    ) {
+        let clamped = min(1.0, max(0.0, linear))
+        let displayID = display.displayID
+        display.brightnessControlMode = .native
+        _ = ddcLock.withLock { operationGeneration.nextRequest(for: displayID) }
+        if clamped > 0.001 && display.softwareDimmingFactor < 0.999 {
+            GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
+        }
+        let estimated = Int(CombinedBrightnessMath.estimatedBuiltinPercent(forLinear: clamped).rounded())
+        display.brightness = estimated
+        if display.maxBrightness > 100 {
+            BrightnessBoostService.shared.syncOverlay(for: display)
+        }
+        ioQueue.async { [weak self, weak display] in
+            if let setLinear = _dsSetLinearBrightness, setLinear(displayID, Float(clamped)) == 0 {
+                if let actual = self?.readNativeBrightnessSync(for: displayID) {
+                    Task { @MainActor in
+                        display?.brightness = actual
+                    }
+                }
+            } else {
+                self?.writeNativeBrightnessSync(Float(estimated) / 100.0, for: displayID)
+            }
+        }
     }
 
     @MainActor

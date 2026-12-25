@@ -1867,6 +1867,7 @@ final class DisplayCardView: NSView {
 
     private func syncRotationPopUp(from info: DisplayInfo) {
         let menu = NSMenu()
+        var styledRows: [FoveaMenuRowStyle] = []
         for rotation in DisplayRotation.allCases {
             let title = rotation == .standard
                 ? FoveaL10n.tr("panel.card.rotation_standard", default: "标准")
@@ -1877,7 +1878,9 @@ final class DisplayCardView: NSView {
                 item.state = .on
             }
             menu.addItem(item)
+            styledRows.append(FoveaMenuRowStyle(item: item, primary: title))
         }
+        foveaApplyMenuTypography(to: styledRows, monospacedDigits: true)
         rotationPopUp.setMenu(menu)
         rotationPopUp.selectItem(withTag: info.rotation.rawValue)
     }
@@ -1973,16 +1976,21 @@ final class DisplayCardView: NSView {
         let isVirtualMirror = info.isVirtualHiDPIMirrorActive
         var selectedGroupIndex: Int?
         var selectedGroup: ResolutionGroup?
+        var styledResRows: [FoveaMenuRowStyle] = []
 
         if isVirtualMirror, let current = info.currentMode {
-            let virtualItem = NSMenuItem(
-                title: FoveaL10n.trFormat("panel.card.virtual_mirror_res", default: "%d×%d · 虚拟镜像", current.width, current.height),
-                action: nil,
-                keyEquivalent: ""
-            )
+            let virtualLabel = FoveaL10n.tr("panel.card.virtual_mirror", default: "虚拟镜像")
+            let compactTitle = FoveaL10n.trFormat("panel.card.virtual_mirror_res", default: "%d×%d · 虚拟镜像", current.width, current.height)
+            let virtualItem = NSMenuItem(title: compactTitle, action: nil, keyEquivalent: "")
             virtualItem.tag = -1
             virtualItem.state = .on
+            virtualItem.foveaPopUpDisplayTitle = compactTitle
             menu.addItem(virtualItem)
+            styledResRows.append(FoveaMenuRowStyle(
+                item: virtualItem,
+                primary: "\(current.width)\u{2009}×\u{2009}\(current.height)",
+                badge: virtualLabel
+            ))
             if !resolutionGroups.isEmpty {
                 menu.addItem(.separator())
             }
@@ -1995,27 +2003,44 @@ final class DisplayCardView: NSView {
         }
 
         let nativeLabel = FoveaL10n.tr("hud.identifier.mode_native", default: "原生")
+        let hidpiSectionTitle = FoveaL10n.tr("panel.card.hidpi", default: "HiDPI")
+        let standardSectionTitle = FoveaL10n.tr("panel.card.resolution_standard", default: "标准")
+        let hasBothSections = !hidpiGroups.isEmpty && !lodpiGroups.isEmpty
+
+        if !hidpiGroups.isEmpty {
+            menu.addItem(.sectionHeader(title: hidpiSectionTitle))
+        }
+
         for (idx, group) in resolutionGroups.enumerated() {
-            if idx == hidpiGroups.count && !hidpiGroups.isEmpty && !lodpiGroups.isEmpty {
+            if idx == hidpiGroups.count && hasBothSections {
                 menu.addItem(.separator())
-            }
-            let label: String
-            if group.isHiDPI {
-                label = "\(group.width)×\(group.height)\u{2009}·\u{2009}HiDPI"
-            } else if group.isNative {
-                label = "\(group.width)×\(group.height)\u{2009}·\u{2009}\(nativeLabel)"
-            } else {
-                label = "\(group.width)×\(group.height)"
+                menu.addItem(.sectionHeader(title: standardSectionTitle))
             }
 
-            let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
+            let compactTitle: String
+            if group.isHiDPI {
+                compactTitle = "\(group.width)×\(group.height)\u{2009}·\u{2009}\(hidpiSectionTitle)"
+            } else if group.isNative {
+                compactTitle = "\(group.width)×\(group.height)\u{2009}·\u{2009}\(nativeLabel)"
+            } else {
+                compactTitle = "\(group.width)×\(group.height)"
+            }
+
+            let item = NSMenuItem(title: compactTitle, action: nil, keyEquivalent: "")
             item.tag = idx
+            item.foveaPopUpDisplayTitle = compactTitle
             if !isVirtualMirror && idx == selectedGroupIndex {
                 item.state = .on
                 selectedGroup = group
             }
             menu.addItem(item)
+            styledResRows.append(FoveaMenuRowStyle(
+                item: item,
+                primary: "\(group.width)\u{2009}×\u{2009}\(group.height)",
+                badge: group.isNative ? nativeLabel : nil
+            ))
         }
+        foveaApplyMenuTypography(to: styledResRows, monospacedDigits: true)
 
         resolutionPopUp.setMenu(menu)
         if isVirtualMirror, info.currentMode != nil {
@@ -2030,6 +2055,7 @@ final class DisplayCardView: NSView {
             currentRefreshModes = selectedGroup.modes
             let rateMenu = NSMenu()
             var selectedRateIdx = 0
+            var styledRateRows: [FoveaMenuRowStyle] = []
             for (idx, mode) in currentRefreshModes.enumerated() {
                 let title = compactRefreshLabel(for: mode)
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -2040,7 +2066,9 @@ final class DisplayCardView: NSView {
                     selectedRateIdx = idx
                 }
                 rateMenu.addItem(item)
+                styledRateRows.append(FoveaMenuRowStyle(item: item, primary: title))
             }
+            foveaApplyMenuTypography(to: styledRateRows, monospacedDigits: true)
             refreshPopUp.setMenu(rateMenu)
             refreshPopUp.selectItem(withTag: selectedRateIdx)
             refreshPopUp.isHidden = false
@@ -2348,17 +2376,16 @@ final class DisplayCardView: NSView {
     private func handleVirtualHiDPIClicked() {
         let menu = NSMenu()
 
-        let headerItem = NSMenuItem(title: FoveaL10n.tr("panel.card.virtual_select_header", default: "逻辑分辨率 (HiDPI)"), action: nil, keyEquivalent: "")
-        headerItem.isEnabled = false
-        menu.addItem(headerItem)
+        menu.addItem(.sectionHeader(title: FoveaL10n.tr("panel.card.virtual_select_header", default: "逻辑分辨率 (HiDPI)")))
 
         let presets = virtualHiDPIPresets(for: display)
         let activeW = display.isVirtualHiDPIMirrorActive ? display.currentMode?.width : nil
         let activeH = display.isVirtualHiDPIMirrorActive ? display.currentMode?.height : nil
+        var styledVirtualRows: [FoveaMenuRowStyle] = []
 
         for preset in presets {
             let item = NSMenuItem(
-                title: "\(preset.width)×\(preset.height)  HiDPI  (\(preset.tag))",
+                title: "\(preset.width)×\(preset.height) · \(preset.tag)",
                 action: #selector(handleVirtualPresetPicked(_:)),
                 keyEquivalent: ""
             )
@@ -2368,7 +2395,13 @@ final class DisplayCardView: NSView {
                 item.state = .on
             }
             menu.addItem(item)
+            styledVirtualRows.append(FoveaMenuRowStyle(
+                item: item,
+                primary: "\(preset.width)\u{2009}×\u{2009}\(preset.height)",
+                badge: preset.tag
+            ))
         }
+        foveaApplyMenuTypography(to: styledVirtualRows, monospacedDigits: true)
 
         menu.addItem(.separator())
 

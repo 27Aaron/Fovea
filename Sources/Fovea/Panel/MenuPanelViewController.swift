@@ -1003,10 +1003,9 @@ final class MenuPanelViewController: NSViewController {
         let menu = NSMenu()
 
         if !manager.configs.isEmpty {
-            let header = NSMenuItem(title: FoveaL10n.tr("panel.virtual.saved_header", default: "已保存"), action: nil, keyEquivalent: "")
-            header.isEnabled = false
-            menu.addItem(header)
+            menu.addItem(.sectionHeader(title: FoveaL10n.tr("panel.virtual.saved_header", default: "已保存")))
 
+            var savedRows: [FoveaMenuRowStyle] = []
             for config in manager.configs {
                 let active = manager.isActive(id: config.id)
                 let item = NSMenuItem(
@@ -1052,15 +1051,17 @@ final class MenuPanelViewController: NSViewController {
 
                 item.submenu = submenu
                 menu.addItem(item)
+                savedRows.append(FoveaMenuRowStyle(item: item, primary: config.name, subtitle: config.summaryLabel))
             }
+            foveaApplyMenuTypography(to: savedRows, monospacedDigits: true)
             menu.addItem(.separator())
         }
 
-        let createHeader = NSMenuItem(title: FoveaL10n.tr("panel.virtual.quick_create", default: "快速新建 (60Hz HiDPI)"), action: nil, keyEquivalent: "")
-        createHeader.isEnabled = false
-        menu.addItem(createHeader)
+        menu.addItem(.sectionHeader(title: FoveaL10n.tr("panel.virtual.quick_create", default: "快速新建 (60Hz HiDPI)")))
 
-        for preset in VirtualDisplayConfig.commonPresets {
+        let commonPresets = VirtualDisplayConfig.commonPresets
+        var presetRows: [FoveaMenuRowStyle] = []
+        for preset in commonPresets {
             let item = NSMenuItem(
                 title: preset.label,
                 action: #selector(handleQuickCreateVirtualDisplay(_:)),
@@ -1069,7 +1070,11 @@ final class MenuPanelViewController: NSViewController {
             item.target = self
             item.representedObject = NSValue(size: NSSize(width: preset.width, height: preset.height))
             menu.addItem(item)
+            let dims = "\(preset.width)×\(preset.height)"
+            let primary = preset.label.replacingOccurrences(of: " (\(dims))", with: "")
+            presetRows.append(FoveaMenuRowStyle(item: item, primary: primary, badge: dims))
         }
+        foveaApplyMenuTypography(to: presetRows, monospacedDigits: true)
 
         menu.addItem(.separator())
         let customItem = NSMenuItem(
@@ -1188,10 +1193,9 @@ final class MenuPanelViewController: NSViewController {
         let menu = NSMenu()
 
         if !service.presets.isEmpty {
-            let header = NSMenuItem(title: FoveaL10n.tr("app.status.presets", default: "显示预设"), action: nil, keyEquivalent: "")
-            header.isEnabled = false
-            menu.addItem(header)
+            menu.addItem(.sectionHeader(title: FoveaL10n.tr("app.status.presets", default: "显示预设")))
 
+            var presetMenuRows: [FoveaMenuRowStyle] = []
             for preset in service.presets {
                 let item = NSMenuItem(
                     title: FoveaL10n.trFormat("panel.presets.item_title", default: "%@ (%d 屏)", preset.name, preset.entries.count),
@@ -1235,7 +1239,13 @@ final class MenuPanelViewController: NSViewController {
 
                 item.submenu = submenu
                 menu.addItem(item)
+                presetMenuRows.append(FoveaMenuRowStyle(
+                    item: item,
+                    primary: preset.name,
+                    badge: FoveaL10n.trFormat("panel.display_count_full", default: "%d 台显示器", preset.entries.count)
+                ))
             }
+            foveaApplyMenuTypography(to: presetMenuRows, monospacedDigits: true)
             menu.addItem(.separator())
         }
 

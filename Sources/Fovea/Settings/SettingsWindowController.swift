@@ -2734,10 +2734,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let codeField = NSTextField(labelWithString: codeText)
             codeField.font = FoveaTypography.monoMeta
             codeField.textColor = .tertiaryLabelColor
+            codeField.alignment = .right
             codeField.setContentHuggingPriority(.required, for: .horizontal)
             codeField.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-            var leadingViews: [NSView] = [nameField, codeField]
+            var leadingViews: [NSView] = [nameField]
             if isCustom {
                 let customLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.displays.custom_tag", default: "自定义"))
                 customLabel.font = FoveaTypography.microCaption
@@ -2752,7 +2753,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             leadingGroup.spacing = FoveaSpace.x2
             leadingGroup.translatesAutoresizingMaskIntoConstraints = false
 
-            let trailingControl: NSView
+            let actionControl: NSView
             if isCustom {
                 let deleteBtn = FoveaIconButton(
                     symbolName: "trash",
@@ -2774,7 +2775,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     self.isUpdatingDisplayAdvancedSetting = false
                     self.rebuildDisplaysSelectionUI(preserveScrollPosition: true)
                 }
-                trailingControl = deleteBtn
+                actionControl = deleteBtn
             } else {
                 let toggle = NSSwitch()
                 toggle.controlSize = .small
@@ -2783,23 +2784,41 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 toggle.target = self
                 toggle.action = #selector(handleInputPortSwitchToggled(_:))
                 toggle.setAccessibilityLabel(labelText)
-                trailingControl = toggle
+                actionControl = toggle
             }
-            trailingControl.translatesAutoresizingMaskIntoConstraints = false
+            actionControl.translatesAutoresizingMaskIntoConstraints = false
+
+            let actionSlot = NSView()
+            actionSlot.translatesAutoresizingMaskIntoConstraints = false
+            actionSlot.addSubview(actionControl)
+            NSLayoutConstraint.activate([
+                actionSlot.widthAnchor.constraint(equalToConstant: 32),
+                actionSlot.heightAnchor.constraint(greaterThanOrEqualTo: actionControl.heightAnchor),
+                actionControl.trailingAnchor.constraint(equalTo: actionSlot.trailingAnchor),
+                actionControl.centerYAnchor.constraint(equalTo: actionSlot.centerYAnchor)
+            ])
+
+            let trailingGroup = NSStackView(views: [codeField, actionSlot])
+            trailingGroup.orientation = .horizontal
+            trailingGroup.alignment = .centerY
+            trailingGroup.spacing = FoveaSpace.x3
+            trailingGroup.translatesAutoresizingMaskIntoConstraints = false
+            trailingGroup.setContentHuggingPriority(.required, for: .horizontal)
+            trailingGroup.setContentCompressionResistancePriority(.required, for: .horizontal)
 
             let row = NSView()
             row.translatesAutoresizingMaskIntoConstraints = false
             row.addSubview(leadingGroup)
-            row.addSubview(trailingControl)
+            row.addSubview(trailingGroup)
             NSLayoutConstraint.activate([
                 row.heightAnchor.constraint(greaterThanOrEqualToConstant: FoveaGestalt.inlineControlHeight),
                 leadingGroup.leadingAnchor.constraint(equalTo: row.leadingAnchor),
                 leadingGroup.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                leadingGroup.trailingAnchor.constraint(lessThanOrEqualTo: trailingControl.leadingAnchor, constant: -FoveaSpace.x2),
-                trailingControl.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-                trailingControl.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                trailingControl.topAnchor.constraint(greaterThanOrEqualTo: row.topAnchor),
-                trailingControl.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor)
+                leadingGroup.trailingAnchor.constraint(lessThanOrEqualTo: trailingGroup.leadingAnchor, constant: -FoveaSpace.x2),
+                trailingGroup.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+                trailingGroup.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+                trailingGroup.topAnchor.constraint(greaterThanOrEqualTo: row.topAnchor),
+                trailingGroup.bottomAnchor.constraint(lessThanOrEqualTo: row.bottomAnchor)
             ])
             rows.append([row])
         }

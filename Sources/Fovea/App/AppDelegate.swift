@@ -260,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             presetParent.image = NSImage(systemSymbolName: "square.stack.3d.up", accessibilityDescription: nil)
             let presetSubmenu = NSMenu()
+            var presetRows: [FoveaMenuRowStyle] = []
             for preset in presets {
                 let item = NSMenuItem(
                     title: preset.name,
@@ -269,7 +270,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.representedObject = preset.id
                 item.target = self
                 presetSubmenu.addItem(item)
+                presetRows.append(FoveaMenuRowStyle(
+                    item: item,
+                    primary: preset.name,
+                    badge: FoveaL10n.trFormat("panel.display_count_full", default: "%d 台显示器", preset.entries.count)
+                ))
             }
+            foveaApplyMenuTypography(to: presetRows, monospacedDigits: true)
             presetParent.submenu = presetSubmenu
             menu.addItem(presetParent)
         }

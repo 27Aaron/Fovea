@@ -468,13 +468,22 @@ final class AlignmentControlPillPanel: NSPanel {
     private func presentSeamMenu() {
         guard !seamMenuItems.isEmpty else { return }
         let menu = NSMenu()
+        var styledRows: [FoveaMenuRowStyle] = []
         for (idx, entry) in seamMenuItems.enumerated() {
             let item = NSMenuItem(title: entry.title, action: #selector(handleSeamMenuItem(_:)), keyEquivalent: "")
             item.target = self
             item.tag = idx
             item.state = entry.isActive ? .on : .off
             menu.addItem(item)
+            if let colonRange = entry.title.range(of: "：") ?? entry.title.range(of: ": ") {
+                let primary = String(entry.title[..<colonRange.lowerBound])
+                let secondary = String(entry.title[colonRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                styledRows.append(FoveaMenuRowStyle(item: item, primary: primary, badge: secondary))
+            } else {
+                styledRows.append(FoveaMenuRowStyle(item: item, primary: entry.title))
+            }
         }
+        foveaApplyMenuTypography(to: styledRows, monospacedDigits: true)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: seamSwitchButton.bounds.height + 4), in: seamSwitchButton)
     }
 

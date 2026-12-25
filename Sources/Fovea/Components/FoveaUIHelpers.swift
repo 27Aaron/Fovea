@@ -1955,18 +1955,18 @@ final class FoveaPopUpButton: NSControl {
 
     func setMenu(_ menu: NSMenu) {
         popUpMenu = menu
-        for item in menu.items where !item.isSeparatorItem && item.isEnabled {
+        for item in menu.items where !item.isSeparatorItem && !item.isSectionHeader && item.isEnabled {
             item.target = self
             item.action = #selector(handleMenuItemSelected(_:))
         }
-        if let checked = menu.items.first(where: { $0.state == .on }) {
+        if let checked = menu.items.first(where: { $0.state == .on && !$0.isSectionHeader }) {
             currentSelectedTag = checked.tag
             isPlaceholderSelection = !checked.isEnabled
-            titleLabel.stringValue = checked.title
-        } else if let first = menu.items.first(where: { !$0.isSeparatorItem }) {
+            titleLabel.stringValue = Self.compactDisplayTitle(for: checked)
+        } else if let first = menu.items.first(where: { !$0.isSeparatorItem && !$0.isSectionHeader }) {
             currentSelectedTag = first.tag
             isPlaceholderSelection = !first.isEnabled
-            titleLabel.stringValue = first.title
+            titleLabel.stringValue = Self.compactDisplayTitle(for: first)
         } else {
             currentSelectedTag = -1
             isPlaceholderSelection = false
@@ -1981,11 +1981,11 @@ final class FoveaPopUpButton: NSControl {
         currentSelectedTag = tag
         var matchedTitle: String?
         var matchedEnabled = true
-        for item in popUpMenu.items where !item.isSeparatorItem {
+        for item in popUpMenu.items where !item.isSeparatorItem && !item.isSectionHeader {
             let match = (item.tag == tag)
             item.state = (match && item.isEnabled) ? .on : .off
             if match {
-                matchedTitle = item.title
+                matchedTitle = Self.compactDisplayTitle(for: item)
                 matchedEnabled = item.isEnabled
             }
         }
@@ -1998,9 +1998,16 @@ final class FoveaPopUpButton: NSControl {
         }
     }
 
+    private static func compactDisplayTitle(for item: NSMenuItem) -> String {
+        if let custom = item.foveaPopUpDisplayTitle, !custom.isEmpty {
+            return custom
+        }
+        return item.title
+    }
+
     func setCurrentStatusTitle(_ title: String) {
         currentSelectedTag = -1
-        for item in popUpMenu.items where !item.isSeparatorItem {
+        for item in popUpMenu.items where !item.isSeparatorItem && !item.isSectionHeader {
             item.state = .off
         }
         isPlaceholderSelection = false
@@ -2276,6 +2283,73 @@ final class FoveaPopUpButton: NSControl {
                         : (isDark ? 0.44 : 0.36)
                     self.chevronView.contentTintColor = base.withAlphaComponent(chevronAlpha)
                 }
+            }
+        }
+    }
+}
+
+private enum FoveaMenuItemAssocKeys {
+    nonisolated(unsafe) static var popUpDisplayTitle: UInt8 = 0
+}
+
+extension NSMenuItem {
+    /// Optional compact title displayed on the closed `FoveaPopUpButton` when the open menu item
+    /// uses section headers or badges instead of repeating metadata inline.
+    var foveaPopUpDisplayTitle: String? {
+        get {
+            objc_getAssociatedObject(self, &FoveaMenuItemAssocKeys.popUpDisplayTitle) as? String
+        }
+        set {
+            objc_setAssociatedObject(
+                self,
+                &FoveaMenuItemAssocKeys.popUpDisplayTitle,
+                newValue,
+                .OBJC_ASSOCIATION_COPY_NONATOMIC
+            )
+        }
+    }
+}
+
+struct FoveaMenuRowStyle {
+    let item: NSMenuItem
+    let primary: String
+    let badge: String?
+    let subtitle: String?
+
+    init(item: NSMenuItem, primary: String, badge: String? = nil, subtitle: String? = nil) {
+        self.item = item
+        self.primary = primary
+        self.badge = badge
+        self.subtitle = subtitle
+    }
+}
+
+/// Applies monospaced-digit menu typography and native macOS 14+ `NSMenuItemBadge` / `subtitle`
+/// metadata so primary labels stay flush-left and secondary tags remain visually subordinate.
+@MainActor
+func foveaApplyMenuTypography(
+    to rows: [FoveaMenuRowStyle],
+    monospacedDigits: Bool = true
+) {
+    guard !rows.isEmpty else { return }
+    let baseSize = NSFont.menuFont(ofSize: 0).pointSize
+    let primaryFont = monospacedDigits
+        ? NSFont.monospacedDigitSystemFont(ofSize: baseSize, weight: .regular)
+        : NSFont.systemFont(ofSize: baseSize, weight: .regular)
+    let primaryAttrs: [NSAttributedString.Key: Any] = [.font: primaryFont]
+
+    for row in rows {
+        row.item.attributedTitle = NSAttributedString(string: row.primary, attributes: primaryAttrs)
+        if let badge = row.badge, !badge.isEmpty {
+            row.item.badge = NSMenuItemBadge(string: badge)
+        } else {
+            row.item.badge = nil
+        }
+        if let subtitle = row.subtitle, !subtitle.isEmpty {
+            if #available(macOS 14.4, *) {
+                row.item.subtitle = subtitle
+            } else if row.badge == nil {
+                row.item.badge = NSMenuItemBadge(string: subtitle)
             }
         }
     }

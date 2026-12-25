@@ -2,7 +2,18 @@ import Foundation
 import CoreGraphics
 import Darwin
 
-/// Lazily loads MonitorPanel.framework and exposes per-display HDR mode controls.
+public struct DisplayReferencePreset: Identifiable, Equatable, Hashable, Sendable {
+    public var id: Int { index }
+    public let index: Int
+    public let name: String
+
+    public init(index: Int, name: String) {
+        self.index = index
+        self.name = name
+    }
+}
+
+/// Lazily loads MonitorPanel.framework and exposes per-display HDR and reference-preset controls.
 @MainActor
 public enum MonitorPanelBridge {
     private static let sharedManager: NSObject? = {
@@ -43,6 +54,40 @@ public enum MonitorPanelBridge {
         typealias SetPreferHDRFn = @convention(c) (NSObject, Selector, Bool) -> Void
         let fn = unsafeBitCast(display.method(for: selector), to: SetPreferHDRFn.self)
         fn(display, selector, enabled)
+        return true
+    }
+
+    public static func referencePresets(for displayID: CGDirectDisplayID) -> [DisplayReferencePreset] {
+        guard let display = mpDisplay(for: displayID),
+              display.value(forKey: "hasPresets") as? Bool == true,
+              let list = display.value(forKey: "presets") as? [NSObject] else {
+            return []
+        }
+        return list.compactMap { preset in
+            guard preset.value(forKey: "isValid") as? Bool == true,
+                  let name = preset.value(forKey: "presetName") as? String,
+                  let index = preset.value(forKey: "presetIndex") as? Int else {
+                return nil
+            }
+            return DisplayReferencePreset(index: index, name: name)
+        }
+    }
+
+    public static func activeReferencePresetIndex(for displayID: CGDirectDisplayID) -> Int? {
+        guard let display = mpDisplay(for: displayID) else { return nil }
+        return (display.value(forKey: "activePreset") as? NSObject)?.value(forKey: "presetIndex") as? Int
+    }
+
+    @discardableResult
+    public static func setActiveReferencePreset(index: Int, for displayID: CGDirectDisplayID) -> Bool {
+        guard let display = mpDisplay(for: displayID),
+              let list = display.value(forKey: "presets") as? [NSObject],
+              let target = list.first(where: { ($0.value(forKey: "presetIndex") as? Int) == index }) else {
+            return false
+        }
+        let selector = NSSelectorFromString("setActivePreset:")
+        guard display.responds(to: selector) else { return false }
+        _ = display.perform(selector, with: target)
         return true
     }
 }

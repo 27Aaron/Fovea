@@ -75,4 +75,44 @@ final class DisplayToolsTests: XCTestCase {
         )
         XCTAssertEqual(showTarget?.id, 2)
     }
+
+    func testICCProfileHeaderParsingAndDisplaySafetyFilter() {
+        // Host-endian reversed 4CC bytes for "mntr" ("rtnm") and "RGB " (" BGR").
+        var header = [UInt8](repeating: 0, count: 24)
+        header[12] = 0x72; header[13] = 0x74; header[14] = 0x6E; header[15] = 0x6D
+        header[16] = 0x20; header[17] = 0x42; header[18] = 0x47; header[19] = 0x52
+        let sigs = ColorProfileService.parseHeaderSignatures(from: Data(header))
+        XCTAssertEqual(sigs.deviceClass, "mntr")
+        XCTAssertEqual(sigs.colorSpace, "RGB")
+
+        let safeMonitor = ICCProfile(
+            name: "Display P3",
+            path: URL(fileURLWithPath: "/System/Library/ColorSync/Profiles/Display P3.icc"),
+            colorSpaceType: "RGB",
+            deviceClass: "mntr"
+        )
+        let safeSpace = ICCProfile(
+            name: "sRGB",
+            path: URL(fileURLWithPath: "/System/Library/ColorSync/Profiles/sRGB Profile.icc"),
+            colorSpaceType: "RGB",
+            deviceClass: "spac"
+        )
+        let unsafePrinter = ICCProfile(
+            name: "CMYK Printer",
+            path: URL(fileURLWithPath: "/tmp/cmyk.icc"),
+            colorSpaceType: "CMYK",
+            deviceClass: "prtr"
+        )
+        let unsafeScanner = ICCProfile(
+            name: "Scanner",
+            path: URL(fileURLWithPath: "/tmp/scanner.icc"),
+            colorSpaceType: "RGB",
+            deviceClass: "scnr"
+        )
+
+        XCTAssertTrue(safeMonitor.isDisplayProfile)
+        XCTAssertTrue(safeSpace.isDisplayProfile)
+        XCTAssertFalse(unsafePrinter.isDisplayProfile)
+        XCTAssertFalse(unsafeScanner.isDisplayProfile)
+    }
 }

@@ -184,6 +184,22 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != isColorModeProtected { emitChange() } }
     }
 
+    public var availableColorProfiles: [ICCProfile] {
+        didSet { if oldValue != availableColorProfiles { emitChange() } }
+    }
+
+    public var currentColorProfileURL: URL? {
+        didSet { if oldValue != currentColorProfileURL { emitChange() } }
+    }
+
+    public var availableReferencePresets: [DisplayReferencePreset] {
+        didSet { if oldValue != availableReferencePresets { emitChange() } }
+    }
+
+    public var activeReferencePresetIndex: Int? {
+        didSet { if oldValue != activeReferencePresetIndex { emitChange() } }
+    }
+
     /// `nil` when the display exposes no dithering control.
     public var gpuDitheringEnabled: Bool? {
         didSet { if oldValue != gpuDitheringEnabled { emitChange() } }
@@ -239,6 +255,10 @@ public final class DisplayInfo: Identifiable {
         isVirtualHiDPIMirrorActive: Bool = false,
         colorModeSnapshot: DisplayColorModeSnapshot? = nil,
         isColorModeProtected: Bool = false,
+        availableColorProfiles: [ICCProfile] = [],
+        currentColorProfileURL: URL? = nil,
+        availableReferencePresets: [DisplayReferencePreset] = [],
+        activeReferencePresetIndex: Int? = nil,
         gpuDitheringEnabled: Bool? = nil,
         spatialTag: String? = nil,
         notificationCenter: NotificationCenter = .default
@@ -285,6 +305,10 @@ public final class DisplayInfo: Identifiable {
         self.isVirtualHiDPIMirrorActive = isVirtualHiDPIMirrorActive
         self.colorModeSnapshot = colorModeSnapshot
         self.isColorModeProtected = isColorModeProtected
+        self.availableColorProfiles = availableColorProfiles
+        self.currentColorProfileURL = currentColorProfileURL
+        self.availableReferencePresets = availableReferencePresets
+        self.activeReferencePresetIndex = activeReferencePresetIndex
         self.gpuDitheringEnabled = gpuDitheringEnabled
         self.spatialTag = spatialTag
         self.notificationCenter = notificationCenter

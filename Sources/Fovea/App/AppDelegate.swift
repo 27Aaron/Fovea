@@ -293,6 +293,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onToggleHideNotch: { [weak self] display, hide in
                 self?.handleToggleHideNotch(display: display, hide: hide)
             },
+            onSelectColorProfile: { [weak self] display, profile in
+                self?.handleSelectColorProfile(display: display, profile: profile)
+            },
+            onSelectReferencePreset: { [weak self] display, preset in
+                self?.handleSelectReferencePreset(display: display, preset: preset)
+            },
             onDisableDisplay: { [weak self] display in
                 self?.handleDisableDisplay(display)
             },
@@ -366,6 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for display in displays {
             DisplayColorModeService.shared.refreshColorModes(for: display)
             DitherService.shared.refreshDithering(for: display, among: displays)
+            refreshColorProfilesAndPresets(for: display)
         }
         vc.updateDisplays(displays)
         DisplayManager.shared.refreshAllControls()
@@ -877,6 +884,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 card?.showTransientMessage("切换主显示器失败", isError: true)
             }
+        }
+    }
+
+    private func refreshColorProfilesAndPresets(for display: DisplayInfo) {
+        guard !display.isVirtual else { return }
+        let presets = MonitorPanelBridge.referencePresets(for: display.displayID)
+        if !presets.isEmpty {
+            let activeIndex = MonitorPanelBridge.activeReferencePresetIndex(for: display.displayID)
+            display.performBatchUpdate { d in
+                d.availableReferencePresets = presets
+                d.activeReferencePresetIndex = activeIndex
+            }
+            return
+        }
+
+        let displayID = display.displayID
+        let uuid = display.displayUUID
+        Task { @MainActor [weak display] in
+            let profiles = await ColorProfileService.shared.enumerateProfiles(for: uuid)
+            let currentURL = ColorProfileService.shared.currentProfileURL(for: displayID)
+            guard let display else { return }
+            display.performBatchUpdate { d in
+                d.availableReferencePresets = []
+                d.activeReferencePresetIndex = nil
+                d.availableColorProfiles = profiles
+                d.currentColorProfileURL = currentURL
+            }
+        }
+    }
+
+    private func handleSelectColorProfile(display: DisplayInfo, profile: ICCProfile) {
+        let uuid = display.displayUUID
+        let ok = ColorProfileService.shared.setProfile(profile, for: display.displayID)
+        let card = panelViewController?.cardView(forDisplayUUID: uuid)
+        if ok {
+            display.currentColorProfileURL = profile.path
+            card?.showTransientMessage("已切换色彩描述文件：\(profile.name)")
+        } else {
+            card?.syncUI(from: display)
+            card?.showTransientMessage("切换色彩描述文件失败", isError: true)
+        }
+    }
+
+    private func handleSelectReferencePreset(display: DisplayInfo, preset: DisplayReferencePreset) {
+        let uuid = display.displayUUID
+        let ok = MonitorPanelBridge.setActiveReferencePreset(index: preset.index, for: display.displayID)
+        let card = panelViewController?.cardView(forDisplayUUID: uuid)
+        if ok {
+            display.activeReferencePresetIndex = preset.index
+            card?.showTransientMessage("已切换参考预设：\(preset.name)")
+        } else {
+            card?.syncUI(from: display)
+            card?.showTransientMessage("切换参考预设失败", isError: true)
         }
     }
 

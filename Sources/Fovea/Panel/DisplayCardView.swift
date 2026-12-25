@@ -22,6 +22,8 @@ struct DisplayCardActions {
     var onSelectRotation: (DisplayInfo, DisplayRotation) -> Void
     var onSetAsMainDisplay: (DisplayInfo) -> Void
     var onToggleHideNotch: (DisplayInfo, Bool) -> Void
+    var onSelectColorProfile: (DisplayInfo, ICCProfile) -> Void
+    var onSelectReferencePreset: (DisplayInfo, DisplayReferencePreset) -> Void
     var onDisableDisplay: (DisplayInfo) -> Void
     var onOpenDisplaySettings: (DisplayInfo) -> Void
 }
@@ -121,6 +123,12 @@ final class DisplayCardView: NSView {
     private let extraBrightnessRowView = NSView()
     private let extraBrightnessSwitch = NSSwitch()
     private let dividerAfterExtraBrightness = NSView()
+    private let colorProfileRowView = NSView()
+    private let colorProfileTitleLabel = NSTextField(labelWithString: "色彩描述")
+    private let colorProfilePopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false, style: .inline)
+    private var displayedColorProfiles: [ICCProfile] = []
+    private var displayedReferencePresets: [DisplayReferencePreset] = []
+    private let dividerAfterColorProfile = NSView()
     private lazy var colorModeSection = ColorModeSectionView(settings: settings)
 
     private let statusBannerContainer = NSView()
@@ -340,6 +348,7 @@ final class DisplayCardView: NSView {
         setMainDisplayButton.resetInteractionState()
         nativeHiDPIButton.resetInteractionState()
         virtualHiDPIButton.resetInteractionState()
+        colorProfilePopUp.resetInteractionState()
         colorModeSection.resetInteractionStates()
     }
 
@@ -355,6 +364,7 @@ final class DisplayCardView: NSView {
         setMainDisplayButton.reconcileHoverWithPointer()
         nativeHiDPIButton.reconcileHoverWithPointer()
         virtualHiDPIButton.reconcileHoverWithPointer()
+        colorProfilePopUp.reconcileHoverWithPointer()
         colorModeSection.reconcileHoverStates()
     }
 
@@ -872,6 +882,36 @@ final class DisplayCardView: NSView {
         ])
 
         configureInsetDivider(dividerAfterExtraBrightness)
+
+        let profileIcon = makeSettingRowIcon("paintpalette", pointSize: 12)
+        colorProfileTitleLabel.font = FoveaTypography.control
+        colorProfileTitleLabel.textColor = .labelColor
+        colorProfileTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        colorProfileTitleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        colorProfileTitleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        colorProfilePopUp.onSelectTag = { [weak self] tag in
+            self?.handleColorProfilePicked(tag: tag)
+        }
+        colorProfilePopUp.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        colorProfileRowView.translatesAutoresizingMaskIntoConstraints = false
+        colorProfileRowView.isHidden = true
+        colorProfileRowView.addSubview(profileIcon)
+        colorProfileRowView.addSubview(colorProfileTitleLabel)
+        colorProfileRowView.addSubview(colorProfilePopUp)
+        NSLayoutConstraint.activate([
+            colorProfileRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            profileIcon.leadingAnchor.constraint(equalTo: colorProfileRowView.leadingAnchor, constant: FoveaSpace.x2),
+            profileIcon.centerYAnchor.constraint(equalTo: colorProfileRowView.centerYAnchor),
+            colorProfileTitleLabel.leadingAnchor.constraint(equalTo: profileIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            colorProfileTitleLabel.centerYAnchor.constraint(equalTo: colorProfileRowView.centerYAnchor),
+            colorProfilePopUp.leadingAnchor.constraint(greaterThanOrEqualTo: colorProfileTitleLabel.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            colorProfilePopUp.trailingAnchor.constraint(equalTo: colorProfileRowView.trailingAnchor, constant: -FoveaSpace.x1),
+            colorProfilePopUp.centerYAnchor.constraint(equalTo: colorProfileRowView.centerYAnchor)
+        ])
+
+        configureInsetDivider(dividerAfterColorProfile)
         configureColorModeSection()
 
         for item in [
@@ -889,6 +929,8 @@ final class DisplayCardView: NSView {
             dividerAfterHDR,
             extraBrightnessRowView,
             dividerAfterExtraBrightness,
+            colorProfileRowView,
+            dividerAfterColorProfile,
             colorModeSection
         ] {
             settingsGroupStack.addArrangedSubview(item)
@@ -1131,25 +1173,36 @@ final class DisplayCardView: NSView {
             extraBrightnessSwitch.state = info.isExtraBrightnessEnabled ? .on : .off
         }
 
+        let showColorProfileRow = !info.isVirtual
+            && (!info.availableReferencePresets.isEmpty || !info.availableColorProfiles.isEmpty)
+        colorProfileRowView.isHidden = !showColorProfileRow
+        if showColorProfileRow {
+            syncColorProfilePopUp(from: info)
+        }
+
         let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
         colorModeSection.isHidden = !hasColorSection
         if hasColorSection {
             colorModeSection.update(from: info)
         }
 
-        let hasAfterInput = hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
-        let hasAfterResolution = showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
-        let hasAfterOrientation = showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
-        let hasAfterNotch = showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterInput = hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterResolution = showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterOrientation = showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterNotch = showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterHiDPI = showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterHDR = showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterBoost = showColorProfileRow || hasColorSection
         dividerAfterInput.isHidden = !(shouldShowInputs && hasAfterInput)
         dividerAfterResolution.isHidden = !(hasModes && hasAfterResolution)
         dividerAfterOrientation.isHidden = !(showOrientationRow && hasAfterOrientation)
         dividerAfterNotch.isHidden = !(showNotchRow && hasAfterNotch)
-        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && (showHDRRow || showBoostRow || hasColorSection))
-        dividerAfterHDR.isHidden = !(showHDRRow && (showBoostRow || hasColorSection))
-        dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasColorSection)
+        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && hasAfterHiDPI)
+        dividerAfterHDR.isHidden = !(showHDRRow && hasAfterHDR)
+        dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasAfterBoost)
+        dividerAfterColorProfile.isHidden = !(showColorProfileRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
         settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
@@ -1206,6 +1259,7 @@ final class DisplayCardView: NSView {
         if !hidpiRowView.isHidden { mask |= 1 << 6 }
         if !hdrRowView.isHidden { mask |= 1 << 10 }
         if !extraBrightnessRowView.isHidden { mask |= 1 << 11 }
+        if !colorProfileRowView.isHidden { mask |= 1 << 14 }
         if !colorModeSection.isHidden { mask |= 1 << 7 }
         if colorModeSection.isExpanded { mask |= 1 << 8 }
         if !statusBannerContainer.isHidden { mask |= 1 << 9 }
@@ -1303,6 +1357,62 @@ final class DisplayCardView: NSView {
             volumeSlider.symbolName = sym
             volumeSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
             volumeSlider.toolTip = "拖动调节音量，点击左侧喇叭图标切换静音"
+        }
+    }
+
+    private func syncColorProfilePopUp(from info: DisplayInfo) {
+        let menu = NSMenu()
+        if !info.availableReferencePresets.isEmpty {
+            colorProfileTitleLabel.stringValue = "参考预设"
+            displayedReferencePresets = info.availableReferencePresets
+            displayedColorProfiles = []
+            for (idx, preset) in info.availableReferencePresets.enumerated() {
+                let item = NSMenuItem(title: preset.name, action: nil, keyEquivalent: "")
+                item.tag = idx
+                if preset.index == info.activeReferencePresetIndex {
+                    item.state = .on
+                }
+                menu.addItem(item)
+            }
+            colorProfilePopUp.setMenu(menu)
+            if let activeIdx = info.availableReferencePresets.firstIndex(where: { $0.index == info.activeReferencePresetIndex }) {
+                colorProfilePopUp.selectItem(withTag: activeIdx)
+            } else {
+                colorProfilePopUp.selectItem(withTag: 0)
+            }
+        } else {
+            colorProfileTitleLabel.stringValue = "色彩描述"
+            displayedReferencePresets = []
+            displayedColorProfiles = info.availableColorProfiles
+            let currentPath = info.currentColorProfileURL?.standardizedFileURL.path
+            var selectedIdx: Int?
+            for (idx, profile) in info.availableColorProfiles.enumerated() {
+                let item = NSMenuItem(title: profile.name, action: nil, keyEquivalent: "")
+                item.tag = idx
+                if let currentPath, profile.path.standardizedFileURL.path == currentPath {
+                    item.state = .on
+                    selectedIdx = idx
+                }
+                menu.addItem(item)
+            }
+            colorProfilePopUp.setMenu(menu)
+            if let selectedIdx {
+                colorProfilePopUp.selectItem(withTag: selectedIdx)
+            } else {
+                colorProfilePopUp.setCurrentStatusTitle(
+                    ColorProfileService.shared.currentColorSpaceName(for: info.displayID)
+                )
+            }
+        }
+    }
+
+    private func handleColorProfilePicked(tag idx: Int) {
+        if !displayedReferencePresets.isEmpty {
+            guard idx >= 0, idx < displayedReferencePresets.count else { return }
+            actions.onSelectReferencePreset(display, displayedReferencePresets[idx])
+        } else {
+            guard idx >= 0, idx < displayedColorProfiles.count else { return }
+            actions.onSelectColorProfile(display, displayedColorProfiles[idx])
         }
     }
 

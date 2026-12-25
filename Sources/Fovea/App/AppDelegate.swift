@@ -586,9 +586,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor [weak self] in
                 let displays = DisplayManager.shared.displays
                 if let builtin = displays.first(where: { $0.isBuiltin && !$0.isVirtual }) {
-                    _ = await DisplayPowerService.shared.setDisplayEnabled(builtin.displayID, enabled: false)
+                    let ok = await DisplayPowerService.shared.setDisplayEnabled(builtin.displayID, enabled: false)
+                    if ok {
+                        self?.postStatusToast(
+                            title: FoveaL10n.tr("hud.toast.builtin_display", default: "内建屏幕"),
+                            badge: FoveaL10n.tr("hud.toast.state_off", default: "已关闭"),
+                            symbolName: "laptopcomputer.slash",
+                            accent: .neutral
+                        )
+                    }
                 } else if let disabledBuiltin = DisplayPowerService.shared.trackedDisabledDisplays.first(where: { $0.isBuiltin }) {
-                    _ = await DisplayPowerService.shared.setDisplayEnabled(disabledBuiltin.displayID, enabled: true)
+                    let ok = await DisplayPowerService.shared.setDisplayEnabled(disabledBuiltin.displayID, enabled: true)
+                    if ok {
+                        self?.postStatusToast(
+                            title: FoveaL10n.tr("hud.toast.builtin_display", default: "内建屏幕"),
+                            badge: FoveaL10n.tr("hud.toast.state_on", default: "已开启"),
+                            symbolName: "laptopcomputer",
+                            accent: .accent
+                        )
+                    }
                 }
                 self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
             }
@@ -598,12 +614,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   !cursorDisplay.isVirtual else { return }
             let enable = !cursorDisplay.isHiDPIOverrideEnabled
             handleToggleNativeHiDPI(display: cursorDisplay, enable: enable)
+            postStatusToast(
+                title: "\(cursorDisplay.name) · HiDPI",
+                badge: enable
+                    ? FoveaL10n.tr("hud.toast.state_on", default: "已开启")
+                    : FoveaL10n.tr("hud.toast.state_off", default: "已关闭"),
+                symbolName: "sparkles",
+                accent: enable ? .accent : .neutral,
+                displayID: cursorDisplay.displayID
+            )
         case .toggleDarkMode:
-            CoreBrightnessService.shared.setDarkMode(!CoreBrightnessService.shared.darkModeEnabled)
+            let next = !CoreBrightnessService.shared.darkModeEnabled
+            CoreBrightnessService.shared.setDarkMode(next)
+            postStatusToast(
+                title: FoveaL10n.tr("hud.toast.dark_mode", default: "深色模式"),
+                badge: next
+                    ? FoveaL10n.tr("hud.toast.state_on", default: "已开启")
+                    : FoveaL10n.tr("hud.toast.state_off", default: "已关闭"),
+                symbolName: next ? "moon.fill" : "sun.max.fill",
+                accent: next ? .indigo : .orange
+            )
         case .toggleNightShift:
-            CoreBrightnessService.shared.setNightShift(!CoreBrightnessService.shared.nightShiftEnabled)
+            let next = !CoreBrightnessService.shared.nightShiftEnabled
+            CoreBrightnessService.shared.setNightShift(next)
+            postStatusToast(
+                title: FoveaL10n.tr("hud.toast.night_shift", default: "夜览"),
+                badge: next
+                    ? FoveaL10n.tr("hud.toast.state_on", default: "已开启")
+                    : FoveaL10n.tr("hud.toast.state_off", default: "已关闭"),
+                symbolName: "sun.horizon.fill",
+                accent: next ? .orange : .neutral
+            )
         case .toggleKeepAwake:
             KeepAwakeService.shared.toggle()
+            let active = KeepAwakeService.shared.isActive
+            postStatusToast(
+                title: FoveaL10n.tr("hud.toast.keep_awake", default: "防休眠"),
+                badge: active
+                    ? FoveaL10n.tr("hud.toast.state_on", default: "已开启")
+                    : FoveaL10n.tr("hud.toast.state_off", default: "已关闭"),
+                symbolName: "cup.and.saucer.fill",
+                accent: active ? .teal : .neutral
+            )
         }
     }
 
@@ -612,7 +664,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor [weak self] in
             _ = await PresetService.shared.applyPreset(preset, to: DisplayManager.shared.displays)
             self?.panelViewController?.refreshAllCards()
+            self?.postStatusToast(
+                title: preset.name,
+                badge: FoveaL10n.tr("hud.toast.preset_applied", default: "预设已应用"),
+                symbolName: "square.stack.3d.up.fill",
+                accent: .accent
+            )
         }
+    }
+
+    private func postStatusToast(
+        title: String,
+        badge: String,
+        symbolName: String,
+        accent: OSDEvent.Accent,
+        displayID: CGDirectDisplayID? = nil
+    ) {
+        let targetID = displayID
+            ?? MediaKeyService.shared.displayUnderMouseCursor()?.displayID
+            ?? DisplayManager.shared.displays.first?.displayID
+            ?? CGMainDisplayID()
+        DisplayNotifications.postOSD(
+            OSDEvent(
+                kind: .status,
+                displayID: targetID,
+                displayName: title,
+                value: 1.0,
+                subtitle: badge,
+                symbolName: symbolName,
+                accent: accent
+            )
+        )
     }
 
     private func setupInputSwitchVerificationFeedback() {

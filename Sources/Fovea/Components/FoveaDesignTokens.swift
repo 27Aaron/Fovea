@@ -38,7 +38,7 @@ enum FoveaGestalt {
     static let compactButtonHeight: CGFloat = FoveaSpace.x6
     static let actionButtonHeight: CGFloat = 30
     static let iconButtonSize: CGFloat = 26
-    static let trailingBadgeWidth: CGFloat = 38
+    static let trailingBadgeWidth: CGFloat = 42
 }
 
 enum FoveaTypography {

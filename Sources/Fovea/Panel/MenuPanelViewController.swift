@@ -60,7 +60,7 @@ final class MenuPanelViewController: NSViewController {
     private let cardsStack = NSStackView()
     private let combinedBrightnessCard = FoveaCardContainerView()
     private let combinedBrightnessSlider = FoveaPillSlider()
-    private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 24)
+    private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 24, style: .compactPill)
     private let systemToolsCard = FoveaCardContainerView()
     private let darkModeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色模式"), symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
     private let nightShiftToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.night_shift", default: "夜览"), symbolName: "sun.horizon.fill", height: FoveaGestalt.actionButtonHeight)

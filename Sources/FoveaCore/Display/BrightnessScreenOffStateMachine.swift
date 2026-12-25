@@ -326,7 +326,7 @@ public final class BrightnessScreenOffController {
                         displayID: id,
                         displayName: display.name,
                         value: Double(level) / 100.0,
-                        subtitle: wasBlanked ? "已唤醒 · \(level)%" : nil
+                        subtitle: wasBlanked ? FoveaL10n.trFormat("hud.osd.woken", default: "已唤醒 · %d%%", level) : nil
                     )
                 )
             }
@@ -361,7 +361,7 @@ public final class BrightnessScreenOffController {
                     displayID: id,
                     displayName: display.name,
                     value: 0.0,
-                    subtitle: "已软熄屏 · 按亮度键唤醒"
+                    subtitle: FoveaL10n.tr("hud.osd.soft_blanked", default: "已熄屏 · 按亮度键唤醒")
                 )
             )
             FoveaFileLogger.shared.info("Soft-blanked display \(display.name) (id=\(id)) via 3s hold", category: .display)
@@ -403,7 +403,7 @@ public final class BrightnessScreenOffController {
     }
 
     private func postCountdownHUD(for display: DisplayInfo, remaining: TimeInterval, progress: Double) {
-        let label = String(format: "继续按住熄屏 %.1fs", remaining)
+        let label = FoveaL10n.trFormat("hud.osd.hold_blank_countdown", default: "按住熄屏 %.1fs", remaining)
         DisplayNotifications.postOSD(
             OSDEvent(
                 kind: .softwareDimming,

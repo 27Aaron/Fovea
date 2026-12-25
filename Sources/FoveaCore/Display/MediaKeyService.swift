@@ -1203,7 +1203,7 @@ public final class MediaKeyService: @unchecked Sendable {
                 let event = OSDEvent(
                     kind: .brightness,
                     displayID: primary.displayID,
-                    displayName: "全部显示器 (\(targets.count))",
+                    displayName: FoveaL10n.trFormat("hud.osd.all_displays_count", default: "全部显示器 (%d)", targets.count),
                     value: next / 100.0,
                     isMuted: false,
                     subtitle: nil
@@ -1226,7 +1226,7 @@ public final class MediaKeyService: @unchecked Sendable {
                 let multiEvent = OSDEvent(
                     kind: primaryEvent.kind,
                     displayID: primaryEvent.displayID,
-                    displayName: "全部显示器 (\(targets.count))",
+                    displayName: FoveaL10n.trFormat("hud.osd.all_displays_count", default: "全部显示器 (%d)", targets.count),
                     value: primaryEvent.value,
                     isMuted: primaryEvent.isMuted,
                     subtitle: primaryEvent.subtitle
@@ -1278,7 +1278,7 @@ public final class MediaKeyService: @unchecked Sendable {
                 let multiEvent = OSDEvent(
                     kind: primaryEvent.kind,
                     displayID: primaryEvent.displayID,
-                    displayName: "外接显示器 (\(targets.count))",
+                    displayName: FoveaL10n.trFormat("hud.osd.external_displays_count", default: "外接显示器 (%d)", targets.count),
                     value: primaryEvent.value,
                     isMuted: primaryEvent.isMuted,
                     subtitle: primaryEvent.subtitle

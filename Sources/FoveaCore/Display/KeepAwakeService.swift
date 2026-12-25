@@ -24,25 +24,25 @@ public enum KeepAwakeDuration: String, CaseIterable, Codable, Equatable, Sendabl
 
     public var label: String {
         switch self {
-        case .untilTurnedOff: return "持续保持唤醒"
-        case .minutes15: return "15 分钟"
-        case .minutes30: return "30 分钟"
-        case .hour1: return "1 小时"
-        case .hours2: return "2 小时"
-        case .hours4: return "4 小时"
-        case .hours8: return "8 小时"
+        case .untilTurnedOff: return FoveaL10n.tr("awake.duration.indefinite", default: "持续保持唤醒")
+        case .minutes15: return FoveaL10n.tr("awake.duration.15m", default: "15 分钟")
+        case .minutes30: return FoveaL10n.tr("awake.duration.30m", default: "30 分钟")
+        case .hour1: return FoveaL10n.tr("awake.duration.1h", default: "1 小时")
+        case .hours2: return FoveaL10n.tr("awake.duration.2h", default: "2 小时")
+        case .hours4: return FoveaL10n.tr("awake.duration.4h", default: "4 小时")
+        case .hours8: return FoveaL10n.tr("awake.duration.8h", default: "8 小时")
         }
     }
 
     public var shortTag: String {
         switch self {
-        case .untilTurnedOff: return "常亮"
-        case .minutes15: return "15分"
-        case .minutes30: return "30分"
-        case .hour1: return "1时"
-        case .hours2: return "2时"
-        case .hours4: return "4时"
-        case .hours8: return "8时"
+        case .untilTurnedOff: return FoveaL10n.tr("awake.short.indefinite", default: "常亮")
+        case .minutes15: return FoveaL10n.tr("awake.short.15m", default: "15分")
+        case .minutes30: return FoveaL10n.tr("awake.short.30m", default: "30分")
+        case .hour1: return FoveaL10n.tr("awake.short.1h", default: "1时")
+        case .hours2: return FoveaL10n.tr("awake.short.2h", default: "2时")
+        case .hours4: return FoveaL10n.tr("awake.short.4h", default: "4时")
+        case .hours8: return FoveaL10n.tr("awake.short.8h", default: "8时")
         }
     }
 }

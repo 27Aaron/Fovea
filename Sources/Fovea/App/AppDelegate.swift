@@ -46,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
         scheduleAlignmentProfileAutoRestoreIfNeeded()
         UpdateChecker.checkInBackgroundIfDue { [weak self] version in
-            self?.statusItem?.button?.toolTip = "Fovea（发现新版本 v\(version)）"
+            self?.statusItem?.button?.toolTip = FoveaL10n.trFormat("app.status.update_tooltip", default: "Fovea (新版本 v%@)", version)
         }
     }
 
@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.settings", default: "偏好设置"), action: #selector(handleOpenSettings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.settings", default: "设置"), action: #selector(handleOpenSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.quit", default: "退出 Fovea"), action: #selector(handleQuit), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
@@ -128,11 +128,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
             let image = NSImage(
                 systemSymbolName: "display",
-                accessibilityDescription: "Fovea 显示器控制"
+                accessibilityDescription: "Fovea"
             )?.withSymbolConfiguration(symbolConfig)
             image?.isTemplate = true
             button.image = image
-            button.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea 显示器控制（左键面板 · 滚轮调亮度 · 右键菜单）")
+            button.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea")
             button.target = self
             button.action = #selector(handleStatusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(identifyItem)
 
         let alignItem = NSMenuItem(
-            title: FoveaL10n.tr("app.status.align", default: "屏幕对齐校准"),
+            title: FoveaL10n.tr("app.status.align", default: "屏幕对齐"),
             action: #selector(handleStartScreenAlignment),
             keyEquivalent: ""
         )
@@ -304,7 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(refreshItem)
 
         let settingsItem = NSMenuItem(
-            title: FoveaL10n.tr("app.menu.settings", default: "偏好设置"),
+            title: FoveaL10n.tr("app.menu.settings", default: "设置"),
             action: #selector(handleOpenSettings),
             keyEquivalent: ","
         )
@@ -580,6 +580,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 EdgeCrossingService.shared.syncWithSettings()
                 GlobalHotkeyService.shared.syncWithSettings()
                 DisplayPowerService.shared.reconcileDockedBuiltin(displays: DisplayManager.shared.displays)
+                self?.setupMainMenu()
+                self?.statusItem?.button?.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea")
                 self?.panelViewController?.refreshAllCards()
             }
         }
@@ -823,13 +825,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             card.syncUI(from: display)
             switch outcome {
             case .confirmed(let actual):
-                card.showTransientMessage("已切换信号源至 \(actual.name)")
+                card.showTransientMessage(FoveaL10n.trFormat("toast.input_switched", default: "已切换至 %@", actual.name))
             case .reverted(let actual, let reason):
                 switch reason {
                 case .noSignalOrFallback:
-                    card.showTransientMessage("未检测到 \(requested.name) 信号，已回退至 \(actual.name)")
+                    card.showTransientMessage(FoveaL10n.trFormat("toast.input_no_signal", default: "%@ 无信号，已回退至 %@", requested.name, actual.name))
                 case .unchanged:
-                    card.showTransientMessage("信号源未切换，当前仍为 \(actual.name)")
+                    card.showTransientMessage(FoveaL10n.trFormat("toast.input_unchanged", default: "未切换，仍为 %@", actual.name))
                 }
             case .pending:
                 break
@@ -843,7 +845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let ok = await InputSourceService.shared.setInputSource(source, for: display)
             if !ok {
                 self?.panelViewController?.cardView(forDisplayUUID: uuid)?
-                    .showTransientMessage("切换信号源失败，请确认显示器支持 DDC/CI", isError: true)
+                    .showTransientMessage(FoveaL10n.tr("toast.input_failed", default: "切换信号源失败"), isError: true)
             }
         }
     }
@@ -854,7 +856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let ok = await ResolutionService.shared.applyMode(mode, to: display)
             if !ok {
                 self?.panelViewController?.cardView(forDisplayUUID: uuid)?
-                    .showTransientMessage("切换至 \(mode.displayLabel) 失败", isError: true)
+                    .showTransientMessage(FoveaL10n.trFormat("toast.mode_failed", default: "切换 %@ 失败", mode.displayLabel), isError: true)
             }
         }
     }
@@ -884,9 +886,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let errorMessage {
                 latestCard?.showTransientMessage(errorMessage, isError: true)
             } else if enable {
-                latestCard?.showTransientMessage("已写入原生 HiDPI 配置，可点击按钮选择「软重连」或重插显示器生效")
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.hidpi_written", default: "已写入原生 HiDPI 配置，软重连或重插生效"))
             } else {
-                latestCard?.showTransientMessage("已移除原生 HiDPI 配置，重连显示器或注销后生效")
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.hidpi_removed", default: "已移除原生 HiDPI 配置，重连或注销后生效"))
             }
         }
     }
@@ -902,9 +904,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             latestCard?.setHiDPIBusy(false)
 
             if ok {
-                latestCard?.showTransientMessage("软重连完成，已刷新可用 HiDPI 分辨率")
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.soft_reconnect_ok", default: "软重连完成"))
             } else {
-                latestCard?.showTransientMessage("软重连未生效，请尝试重新插拔显示器线缆或注销重新登录", isError: true)
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.soft_reconnect_failed", default: "软重连未生效，请重插线缆或注销"), isError: true)
             }
         }
     }
@@ -924,9 +926,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             latestCard?.setVirtualMirrorBusy(false)
 
             if ok {
-                latestCard?.showTransientMessage("已开启虚拟 HiDPI 镜像：\(width)×\(height) (2×)")
+                latestCard?.showTransientMessage(FoveaL10n.trFormat("toast.virtual_enabled", default: "虚拟镜像已开启：%d×%d", width, height))
             } else {
-                latestCard?.showTransientMessage("启用虚拟 HiDPI 镜像失败，请检查屏幕配置后重试", isError: true)
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.virtual_enable_failed", default: "启用虚拟镜像失败"), isError: true)
             }
         }
     }
@@ -942,9 +944,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             latestCard?.setVirtualMirrorBusy(false)
 
             if ok {
-                latestCard?.showTransientMessage("已关闭虚拟 HiDPI 镜像并恢复物理分辨率")
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.virtual_disabled", default: "已关闭虚拟镜像"))
             } else {
-                latestCard?.showTransientMessage("关闭虚拟 HiDPI 镜像时发生异常", isError: true)
+                latestCard?.showTransientMessage(FoveaL10n.tr("toast.virtual_disable_failed", default: "关闭虚拟镜像失败"), isError: true)
             }
         }
     }
@@ -963,9 +965,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
             if ok {
-                card?.showTransientMessage("已切换色彩模式：\(mode.fullSummary)")
+                card?.showTransientMessage(FoveaL10n.trFormat("toast.color_mode_switched", default: "色彩模式：%@", mode.fullSummary))
             } else {
-                card?.showTransientMessage("切换至 \(mode.compactSummary) 未生效，请确认线缆带宽支持", isError: true)
+                card?.showTransientMessage(FoveaL10n.trFormat("toast.color_mode_failed", default: "切换 %@ 失败", mode.compactSummary), isError: true)
             }
         }
     }
@@ -984,9 +986,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
             if ok {
-                card?.showTransientMessage("已清除色彩模式锁定并恢复系统推荐配置")
+                card?.showTransientMessage(FoveaL10n.tr("toast.color_mode_auto", default: "已恢复默认色彩模式"))
             } else {
-                card?.showTransientMessage("已清除色彩模式锁定")
+                card?.showTransientMessage(FoveaL10n.tr("toast.color_mode_unlocked", default: "已清除色彩模式锁定"))
             }
         }
     }
@@ -1114,7 +1116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
             if !ok {
-                card?.showTransientMessage("切换 HDR 状态失败，请确认显示器与线缆支持 HDR", isError: true)
+                card?.showTransientMessage(FoveaL10n.tr("toast.hdr_failed", default: "切换 HDR 失败"), isError: true)
             }
         }
     }
@@ -1126,7 +1128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
             if !ok {
-                card?.showTransientMessage("当前显示器暂无可用 EDR 超亮余量", isError: true)
+                card?.showTransientMessage(FoveaL10n.tr("toast.edr_unavailable", default: "无可用 EDR 超亮余量"), isError: true)
             }
         }
     }
@@ -1138,9 +1140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
             if ok {
-                card?.showTransientMessage("已旋转方向至 \(rotation.label)")
+                let label = rotation == .standard ? FoveaL10n.tr("panel.card.rotation_standard", default: "标准") : rotation.label
+                card?.showTransientMessage(FoveaL10n.trFormat("toast.rotation_ok", default: "方向：%@", label))
             } else {
-                card?.showTransientMessage("旋转显示器方向失败", isError: true)
+                card?.showTransientMessage(FoveaL10n.tr("toast.rotation_failed", default: "旋转方向失败"), isError: true)
             }
         }
     }
@@ -1154,9 +1157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             if ok {
-                card?.showTransientMessage("已将「\(display.name)」设为主显示器")
+                card?.showTransientMessage(FoveaL10n.trFormat("toast.main_display_ok", default: "已将 %@ 设为主屏", display.name))
             } else {
-                card?.showTransientMessage("切换主显示器失败", isError: true)
+                card?.showTransientMessage(FoveaL10n.tr("toast.main_display_failed", default: "切换主屏失败"), isError: true)
             }
         }
     }
@@ -1194,10 +1197,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let card = panelViewController?.cardView(forDisplayUUID: uuid)
         if ok {
             display.currentColorProfileURL = profile.path
-            card?.showTransientMessage("已切换色彩描述文件：\(profile.name)")
+            card?.showTransientMessage(FoveaL10n.trFormat("toast.profile_switched", default: "色彩描述：%@", profile.name))
         } else {
             card?.syncUI(from: display)
-            card?.showTransientMessage("切换色彩描述文件失败", isError: true)
+            card?.showTransientMessage(FoveaL10n.tr("toast.profile_failed", default: "切换颜色描述文件失败"), isError: true)
         }
     }
 
@@ -1207,10 +1210,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let card = panelViewController?.cardView(forDisplayUUID: uuid)
         if ok {
             display.activeReferencePresetIndex = preset.index
-            card?.showTransientMessage("已切换参考预设：\(preset.name)")
+            card?.showTransientMessage(FoveaL10n.trFormat("toast.ref_preset_switched", default: "参考预设：%@", preset.name))
         } else {
             card?.syncUI(from: display)
-            card?.showTransientMessage("切换参考预设失败", isError: true)
+            card?.showTransientMessage(FoveaL10n.tr("toast.ref_preset_failed", default: "切换参考预设失败"), isError: true)
         }
     }
 
@@ -1221,7 +1224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
             card?.syncUI(from: display)
             if !ok {
-                card?.showTransientMessage("未找到对应的 16:10 隐藏刘海分辨率", isError: true)
+                card?.showTransientMessage(FoveaL10n.tr("toast.notch_not_found", default: "未找到 16:10 隐藏刘海分辨率"), isError: true)
             }
         }
     }
@@ -1232,7 +1235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let ok = await DisplayPowerService.shared.setDisplayEnabled(display.displayID, enabled: false)
             if !ok {
                 self?.panelViewController?.cardView(forDisplayUUID: uuid)?
-                    .showTransientMessage("无法关闭此屏幕：请确保至少保留一台活跃物理显示器", isError: true)
+                    .showTransientMessage(FoveaL10n.tr("toast.disable_last_display", default: "至少需保留一台活跃物理显示器"), isError: true)
             } else {
                 self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
             }

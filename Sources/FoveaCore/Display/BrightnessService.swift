@@ -819,7 +819,7 @@ public final class BrightnessService: @unchecked Sendable {
                 displayName: display.name,
                 value: normalizedDim,
                 isMuted: false,
-                subtitle: "夜间调光 \(Int((stepped.softwareDimmingFactor * 100.0).rounded()))%"
+                subtitle: FoveaL10n.trFormat("hud.osd.night_dimming", default: "夜间 %d%%", Int((stepped.softwareDimmingFactor * 100.0).rounded()))
             )
         }
 
@@ -831,9 +831,9 @@ public final class BrightnessService: @unchecked Sendable {
         let normalizedValue = Double(stepped.brightness) / Double(max(100, display.maxBrightness))
         let subtitle: String?
         if isBoosted {
-            subtitle = "超亮 \(stepped.brightness)%"
+            subtitle = "\(FoveaL10n.tr("panel.card.badge_boost", default: "超亮")) \(stepped.brightness)%"
         } else if display.brightnessControlMode == .software {
-            subtitle = "软件调光"
+            subtitle = FoveaL10n.tr("settings.displays.badge_software", default: "软件调光")
         } else {
             subtitle = nil
         }

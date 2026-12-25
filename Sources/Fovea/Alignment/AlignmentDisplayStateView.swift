@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import FoveaCore
 
 enum AlignmentDisplayFocusRole: Equatable {
     case focused
@@ -214,7 +215,7 @@ final class AlignmentDisplayStateView: NSView {
                 activeDot.layer?.backgroundColor = NSColor(calibratedRed: 0.04, green: 0.52, blue: 1.0, alpha: 1.0).cgColor
                 activeDot.layer?.shadowColor = NSColor(calibratedRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.85).cgColor
                 lockIconView.isHidden = true
-                statusLabel.stringValue = "当前活动 · \(displayName)"
+                statusLabel.stringValue = FoveaL10n.trFormat("align.state_active", default: "活动 · %@", displayName)
                 statusLabel.textColor = NSColor.white.withAlphaComponent(0.94)
                 statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.11, alpha: 0.78).cgColor
                 statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
@@ -223,14 +224,14 @@ final class AlignmentDisplayStateView: NSView {
                 activeDot.layer?.backgroundColor = NSColor(calibratedRed: 0.32, green: 0.80, blue: 0.96, alpha: 0.90).cgColor
                 activeDot.layer?.shadowColor = NSColor(calibratedRed: 0.32, green: 0.80, blue: 0.96, alpha: 0.55).cgColor
                 lockIconView.isHidden = true
-                statusLabel.stringValue = "接缝配对 · \(displayName)"
+                statusLabel.stringValue = FoveaL10n.trFormat("align.state_partner", default: "配对 · %@", displayName)
                 statusLabel.textColor = NSColor.white.withAlphaComponent(0.84)
                 statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.08, blue: 0.11, alpha: 0.72).cgColor
                 statusPill.layer?.borderColor = NSColor(calibratedRed: 0.45, green: 0.82, blue: 1.0, alpha: 0.22).cgColor
             case .inactive:
                 activeDot.isHidden = true
                 lockIconView.isHidden = false
-                statusLabel.stringValue = "未激活 · \(displayName)"
+                statusLabel.stringValue = FoveaL10n.trFormat("align.state_inactive", default: "未激活 · %@", displayName)
                 statusLabel.textColor = NSColor.white.withAlphaComponent(0.62)
                 statusPill.layer?.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.10, alpha: 0.68).cgColor
                 statusPill.layer?.borderColor = NSColor.white.withAlphaComponent(0.09).cgColor

@@ -86,7 +86,7 @@ final class AlignmentLaserGuideView: NSView {
         ctx.restoreGState()
 
         if let text = state.readoutText, !text.isEmpty {
-            let effectiveBadge = state.snapBadge ?? (state.isPendingCommit ? "预览" : nil)
+            let effectiveBadge = state.snapBadge ?? (state.isPendingCommit ? FoveaL10n.tr("align.preview", default: "预览") : nil)
             drawReadoutPill(
                 text: text,
                 snapBadge: effectiveBadge,

@@ -57,7 +57,7 @@ final class ColorModeSectionView: NSView {
     private let ditheringRow = NSStackView()
     private let ditheringSwitch = NSSwitch()
     private let ditheringNoteContainer = NSView()
-    private let ditheringNoteLabel = NSTextField(wrappingLabelWithString: "8-bit 下抖色可减少渐变断层，易眼疲劳可关闭")
+    private let ditheringNoteLabel = NSTextField(wrappingLabelWithString: FoveaL10n.tr("panel.color.dithering_note", default: "8-bit 下减少渐变断层，易眼疲劳可关闭"))
 
     init(settings: AppSettings? = nil) {
         self.settings = settings ?? .shared
@@ -181,13 +181,13 @@ final class ColorModeSectionView: NSView {
             protectionIconView.heightAnchor.constraint(equalToConstant: 14)
         ])
 
-        let titleLabel = NSTextField(labelWithString: "自动设定保护")
+        let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.color.auto_protect", default: "自动保护"))
         titleLabel.font = FoveaTypography.formLabel
         titleLabel.textColor = .labelColor
-        titleLabel.toolTip = "睡眠唤醒、热插拔或切换刷新率后自动恢复已选色彩模式"
+        titleLabel.toolTip = FoveaL10n.tr("panel.color.auto_protect_tooltip", default: "唤醒或重连后自动恢复已选色彩模式")
 
-        protectionResetButton.titleText = "自动"
-        protectionResetButton.toolTip = "清除锁定并恢复系统推荐色彩模式"
+        protectionResetButton.titleText = FoveaL10n.tr("settings.displays.value_auto", default: "自动")
+        protectionResetButton.toolTip = FoveaL10n.tr("panel.color.reset_auto_tooltip", default: "恢复系统默认色彩模式")
         protectionResetButton.onClick = { [weak self] in
             self?.onResetColorModeToAuto?()
         }
@@ -195,7 +195,7 @@ final class ColorModeSectionView: NSView {
         protectionSwitch.controlSize = .small
         protectionSwitch.target = self
         protectionSwitch.action = #selector(handleProtectionSwitchChanged(_:))
-        protectionSwitch.setAccessibilityLabel("自动设定保护")
+        protectionSwitch.setAccessibilityLabel(FoveaL10n.tr("panel.color.auto_protect", default: "自动保护"))
 
         protectionRow.orientation = .horizontal
         protectionRow.alignment = .centerY
@@ -226,15 +226,15 @@ final class ColorModeSectionView: NSView {
             icon.heightAnchor.constraint(equalToConstant: 14)
         ])
 
-        let titleLabel = NSTextField(labelWithString: "GPU 抖色")
+        let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.color.gpu_dithering", default: "GPU 抖色"))
         titleLabel.font = FoveaTypography.formLabel
         titleLabel.textColor = .labelColor
-        titleLabel.toolTip = "控制 Apple Silicon 显示控制器的帧缓冲色彩抖动（Dithering）"
+        titleLabel.toolTip = nil
 
         ditheringSwitch.controlSize = .small
         ditheringSwitch.target = self
         ditheringSwitch.action = #selector(handleDitheringSwitchChanged(_:))
-        ditheringSwitch.setAccessibilityLabel("GPU 抖色")
+        ditheringSwitch.setAccessibilityLabel(FoveaL10n.tr("panel.color.gpu_dithering", default: "GPU 抖色"))
 
         ditheringRow.orientation = .horizontal
         ditheringRow.alignment = .centerY
@@ -284,15 +284,15 @@ final class ColorModeSectionView: NSView {
             icon.heightAnchor.constraint(equalToConstant: 15)
         ])
 
-        let titleLabel = NSTextField(labelWithString: "GPU 抖色")
+        let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.color.gpu_dithering", default: "GPU 抖色"))
         titleLabel.font = FoveaTypography.control
         titleLabel.textColor = .labelColor
-        titleLabel.toolTip = "控制 Apple Silicon 显示控制器的帧缓冲色彩抖动（Dithering）"
+        titleLabel.toolTip = nil
 
         inlineDitheringSwitch.controlSize = .small
         inlineDitheringSwitch.target = self
         inlineDitheringSwitch.action = #selector(handleDitheringSwitchChanged(_:))
-        inlineDitheringSwitch.setAccessibilityLabel("GPU 抖色")
+        inlineDitheringSwitch.setAccessibilityLabel(FoveaL10n.tr("panel.color.gpu_dithering", default: "GPU 抖色"))
 
         let row = NSStackView(views: [icon, titleLabel, NSView(), inlineDitheringSwitch])
         row.orientation = .horizontal
@@ -362,7 +362,7 @@ final class ColorModeSectionView: NSView {
             }
 
             if snapshot.otherRefreshModeCount > 0 {
-                otherRefreshLabel.stringValue = "另有 \(snapshot.otherRefreshModeCount) 种不同刷新率的色彩模式可用"
+                otherRefreshLabel.stringValue = FoveaL10n.trFormat("panel.color.other_refresh_modes", default: "另有 %d 种刷新率模式", snapshot.otherRefreshModeCount)
                 otherRefreshRow.isHidden = false
             } else {
                 otherRefreshRow.isHidden = true
@@ -648,7 +648,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         setAccessibilityRole(.disclosureTriangle)
-        setAccessibilityLabel("色彩模式")
+        setAccessibilityLabel(FoveaL10n.tr("panel.card.color_mode", default: "色彩模式"))
 
         let paletteImg = foveaCenteredSymbolImage("swatchpalette", pointSize: 12, weight: .medium, boxSize: 15)
             ?? foveaCenteredSymbolImage("paintpalette", pointSize: 12, weight: .medium, boxSize: 15)
@@ -669,9 +669,9 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             pointSize: 10,
             weight: .semibold,
             boxSize: 12,
-            accessibilityDescription: "色彩模式锁定保护已生效"
+            accessibilityDescription: FoveaL10n.tr("panel.color.protected", default: "色彩模式已锁定")
         )
-        protectedDot.toolTip = "已锁定当前色彩模式，防止系统重置"
+        protectedDot.toolTip = FoveaL10n.tr("panel.color.protected", default: "色彩模式已锁定")
         protectedDot.imageScaling = .scaleNone
         protectedDot.contentTintColor = NSColor.controlAccentColor.withAlphaComponent(0.86)
         protectedDot.isHidden = true
@@ -757,7 +757,9 @@ private final class ColorModeDisclosureHeaderView: NSControl {
     func setExpanded(_ expanded: Bool, animated: Bool = false) {
         expandedState = expanded
         setAccessibilityExpanded(expanded)
-        chevronView.setAccessibilityLabel(expanded ? "收起色彩模式" : "展开色彩模式")
+        chevronView.setAccessibilityLabel(expanded
+            ? FoveaL10n.tr("panel.card.collapse", default: "收起详情")
+            : FoveaL10n.tr("panel.card.expand", default: "展开详情"))
         updateBackground()
 
         // Non-flipped coordinates: -pi/2 rotates clockwise around the 10x10 center.
@@ -1012,7 +1014,7 @@ private final class ColorModeOptionRowView: NSControl {
             pointSize: 11.5,
             weight: .semibold,
             boxSize: 13,
-            accessibilityDescription: isSelectedMode ? "当前色彩模式" : nil
+            accessibilityDescription: isSelectedMode ? FoveaL10n.tr("panel.card.current_badge", default: "当前") : nil
         )
         indicator.imageScaling = .scaleNone
         indicator.contentTintColor = isSelectedMode ? .controlAccentColor : .secondaryLabelColor
@@ -1043,11 +1045,11 @@ private final class ColorModeOptionRowView: NSControl {
                 pointSize: 9,
                 weight: .semibold,
                 boxSize: 11,
-                accessibilityDescription: "系统推荐默认色彩模式"
+                accessibilityDescription: FoveaL10n.tr("panel.color.recommended", default: "系统默认")
             )
             starIcon.imageScaling = .scaleNone
             starIcon.contentTintColor = NSColor.systemOrange.withAlphaComponent(0.85)
-            starIcon.toolTip = "系统推荐默认色彩模式"
+            starIcon.toolTip = FoveaL10n.tr("panel.color.recommended", default: "系统默认")
             starIcon.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
                 starIcon.widthAnchor.constraint(equalToConstant: 11),
@@ -1072,7 +1074,7 @@ private final class ColorModeOptionRowView: NSControl {
                 )
             )
             if mode.isFullRange == false {
-                let rangeBadge = FoveaBadgeView(text: "有限", style: .orange, compact: true)
+                let rangeBadge = FoveaBadgeView(text: FoveaL10n.tr("panel.color.limited", default: "有限"), style: .orange, compact: true)
                 rangeBadge.toolTip = mode.rangeLabel
                 trailingViews.append(rangeBadge)
             }
@@ -1088,7 +1090,7 @@ private final class ColorModeOptionRowView: NSControl {
             trailingViews.append(metaLabel)
 
             if mode.isFullRange == false {
-                let rangeBadge = FoveaBadgeView(text: "有限", style: .orange, compact: true)
+                let rangeBadge = FoveaBadgeView(text: FoveaL10n.tr("panel.color.limited", default: "有限"), style: .orange, compact: true)
                 rangeBadge.toolTip = mode.rangeLabel
                 trailingViews.append(rangeBadge)
             }
@@ -1259,7 +1261,7 @@ private final class ColorModeOptionRowView: NSControl {
 private final class ColorModeMiniResetButton: NSControl {
     var onClick: (() -> Void)?
 
-    private let label = NSTextField(labelWithString: "自动")
+    private let label = NSTextField(labelWithString: FoveaL10n.tr("settings.displays.value_auto", default: "自动"))
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false
     private var isPressed = false
@@ -1277,7 +1279,7 @@ private final class ColorModeMiniResetButton: NSControl {
         layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.75
         setAccessibilityRole(.button)
-        setAccessibilityLabel("恢复自动色彩模式")
+        setAccessibilityLabel(FoveaL10n.tr("panel.color.reset_auto_tooltip", default: "恢复系统默认色彩模式"))
 
         label.font = FoveaTypography.badge
         label.textColor = .secondaryLabelColor

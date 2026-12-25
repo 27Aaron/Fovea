@@ -2,24 +2,42 @@ import Foundation
 
 public enum FoveaLanguage: String, CaseIterable, Codable, Equatable, Sendable {
     case system
-    case zhHans = "zh-Hans"
+    case de = "de"
     case en = "en"
+    case es = "es"
+    case fr = "fr"
+    case it = "it"
+    case ja = "ja"
+    case ko = "ko"
+    case ptBR = "pt-BR"
+    case ru = "ru"
+    case zhHans = "zh-Hans"
     case zhHant = "zh-Hant"
 
-    public static let supportedLocaleCodes: [String] = ["zh-Hans", "en", "zh-Hant"]
+    public static let supportedLocaleCodes: [String] = [
+        "de", "en", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "zh-Hans", "zh-Hant"
+    ]
 
     public var localeCode: String? {
         switch self {
         case .system: return nil
-        case .zhHans, .en, .zhHant: return rawValue
+        default: return rawValue
         }
     }
 
     public var displayName: String {
         switch self {
         case .system: return FoveaL10n.tr("settings.language.system", default: "跟随系统")
-        case .zhHans: return "简体中文"
+        case .de: return "Deutsch"
         case .en: return "English"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .it: return "Italiano"
+        case .ja: return "日本語"
+        case .ko: return "한국어"
+        case .ptBR: return "Português (Brasil)"
+        case .ru: return "Русский"
+        case .zhHans: return "简体中文"
         case .zhHant: return "繁體中文"
         }
     }
@@ -45,22 +63,35 @@ public enum FoveaL10n {
             return preferredOverride
         }
 
+        let lowerToCanonical = Dictionary(
+            availableLocalizations.map { ($0.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         for raw in systemLanguages {
-            let lower = raw.lowercased()
-            if availableSet.contains(raw) {
-                return raw
+            let normalized = raw.replacingOccurrences(of: "_", with: "-")
+            let lower = normalized.lowercased()
+            if let exact = lowerToCanonical[lower] {
+                return exact
             }
             if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") || lower.hasPrefix("zh-mo") {
-                if availableSet.contains("zh-Hant") { return "zh-Hant" }
+                if let match = lowerToCanonical["zh-hant"] { return match }
             }
             if lower.hasPrefix("zh") {
-                if availableSet.contains("zh-Hans") { return "zh-Hans" }
+                if let match = lowerToCanonical["zh-hans"] { return match }
             }
-            if lower.hasPrefix("en") {
-                if availableSet.contains("en") { return "en" }
+            if lower.hasPrefix("pt") {
+                if let match = lowerToCanonical["pt-br"] { return match }
+            }
+            let primarySubtag = lower.split(separator: "-").first.map(String.init) ?? lower
+            if let match = lowerToCanonical[primarySubtag] {
+                return match
             }
         }
-        return availableSet.contains("zh-Hans") ? "zh-Hans" : (availableLocalizations.first ?? "zh-Hans")
+        if let english = lowerToCanonical["en"] {
+            return english
+        }
+        return availableLocalizations.first ?? "en"
     }
 
     public static func localizedBundle(

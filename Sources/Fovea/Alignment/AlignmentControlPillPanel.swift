@@ -40,29 +40,29 @@ final class AlignmentControlPillPanel: NSPanel {
     private let hintLabel = NSTextField(labelWithString: "")
 
     private let quickAlignGroup = FoveaInsetGroupView()
-    private let leadingButton = FoveaActionPillButton(title: "顶对齐", symbolName: "align.vertical.top", height: 26, style: .inline)
-    private let centerButton = FoveaActionPillButton(title: "居中", symbolName: "align.vertical.center", height: 26, style: .inline)
-    private let trailingButton = FoveaActionPillButton(title: "底对齐", symbolName: "align.vertical.bottom", height: 26, style: .inline)
-    private let swapButton = FoveaActionPillButton(title: "互换", symbolName: "arrow.left.arrow.right")
+    private let leadingButton = FoveaActionPillButton(title: FoveaL10n.tr("align.top", default: "顶对齐"), symbolName: "align.vertical.top", height: 26, style: .inline)
+    private let centerButton = FoveaActionPillButton(title: FoveaL10n.tr("align.center", default: "居中"), symbolName: "align.vertical.center", height: 26, style: .inline)
+    private let trailingButton = FoveaActionPillButton(title: FoveaL10n.tr("align.bottom", default: "底对齐"), symbolName: "align.vertical.bottom", height: 26, style: .inline)
+    private let swapButton = FoveaActionPillButton(title: FoveaL10n.tr("align.swap", default: "互换"), symbolName: "arrow.left.arrow.right")
     private let undoButton = FoveaIconButton(
         symbolName: "arrow.uturn.backward",
-        accessibilityLabel: "撤销上一步",
-        tooltip: "撤销上一步 (⌘Z)",
+        accessibilityLabel: FoveaL10n.tr("app.menu.undo", default: "撤销"),
+        tooltip: FoveaL10n.tr("align.undo_tooltip", default: "撤销 (⌘Z)"),
         pointSize: 11.5,
         weight: .medium,
         dimension: FoveaGestalt.actionButtonHeight
     )
     private let redoButton = FoveaIconButton(
         symbolName: "arrow.uturn.forward",
-        accessibilityLabel: "重做",
-        tooltip: "重做 (⇧⌘Z)",
+        accessibilityLabel: FoveaL10n.tr("app.menu.redo", default: "重做"),
+        tooltip: FoveaL10n.tr("align.redo_tooltip", default: "重做 (⇧⌘Z)"),
         pointSize: 11.5,
         weight: .medium,
         dimension: FoveaGestalt.actionButtonHeight
     )
-    private let restoreSavedButton = FoveaActionPillButton(title: "恢复已存", symbolName: "bookmark.fill")
-    private let resetButton = FoveaActionPillButton(title: "还原", symbolName: "gobackward")
-    private let doneButton = FoveaActionPillButton(title: "完成", symbolName: "checkmark", style: .primary)
+    private let restoreSavedButton = FoveaActionPillButton(title: FoveaL10n.tr("align.restore_saved", default: "恢复已存"), symbolName: "bookmark.fill")
+    private let resetButton = FoveaActionPillButton(title: FoveaL10n.tr("align.reset", default: "还原"), symbolName: "gobackward")
+    private let doneButton = FoveaActionPillButton(title: FoveaL10n.tr("common.done", default: "完成"), symbolName: "checkmark", style: .primary)
 
     private var seamIDs: [String] = []
     private var seamMenuItems: [(id: String, title: String, isActive: Bool)] = []
@@ -142,15 +142,15 @@ final class AlignmentControlPillPanel: NSPanel {
         if let activeSeam {
             let dispA = displayByID[activeSeam.displayA]
             let dispB = displayByID[activeSeam.displayB]
-            let nameA = dispA?.displayTitleWithTag ?? "显示器 \(activeSeam.displayA)"
-            let nameB = dispB?.displayTitleWithTag ?? "显示器 \(activeSeam.displayB)"
+            let nameA = dispA?.displayTitleWithTag ?? FoveaL10n.trFormat("align.display_id", default: "显示器 %u", activeSeam.displayA)
+            let nameB = dispB?.displayTitleWithTag ?? FoveaL10n.trFormat("align.display_id", default: "显示器 %u", activeSeam.displayB)
             let arrow = activeSeam.isVerticalSeam ? "↔" : "↕"
             seamTitleLabel.stringValue = "\(nameA) \(arrow) \(nameB)"
 
             if let dispA, let dispB {
                 let sizeTitle = String(format: "%.1f\" %@ %.1f\"", dispA.diagonalInches, arrow, dispB.diagonalInches)
                 sizeButton.configure(title: sizeTitle, symbolName: "ruler", active: false)
-                sizeButton.toolTip = "点击微调这两块屏幕的物理对角线尺寸（英寸），立即校正毫米标尺"
+                sizeButton.toolTip = FoveaL10n.tr("align.size_tooltip", default: "校准两屏对角线尺寸")
                 sizeButton.isHidden = false
             } else {
                 sizeButton.isHidden = true
@@ -161,15 +161,15 @@ final class AlignmentControlPillPanel: NSPanel {
             seamIconView.imageScaling = .scaleNone
 
             if activeSeam.isVerticalSeam {
-                leadingButton.configure(title: "顶对齐", symbolName: "align.vertical.top", active: false)
-                centerButton.configure(title: "居中", symbolName: "align.vertical.center", active: false)
-                trailingButton.configure(title: "底对齐", symbolName: "align.vertical.bottom", active: false)
-                swapButton.configure(title: "互换", symbolName: "arrow.left.arrow.right", active: false)
+                leadingButton.configure(title: FoveaL10n.tr("align.top", default: "顶对齐"), symbolName: "align.vertical.top", active: false)
+                centerButton.configure(title: FoveaL10n.tr("align.center", default: "居中"), symbolName: "align.vertical.center", active: false)
+                trailingButton.configure(title: FoveaL10n.tr("align.bottom", default: "底对齐"), symbolName: "align.vertical.bottom", active: false)
+                swapButton.configure(title: FoveaL10n.tr("align.swap", default: "互换"), symbolName: "arrow.left.arrow.right", active: false)
             } else {
-                leadingButton.configure(title: "左对齐", symbolName: "align.horizontal.left", active: false)
-                centerButton.configure(title: "居中", symbolName: "align.horizontal.center", active: false)
-                trailingButton.configure(title: "右对齐", symbolName: "align.horizontal.right", active: false)
-                swapButton.configure(title: "互换", symbolName: "arrow.up.arrow.down", active: false)
+                leadingButton.configure(title: FoveaL10n.tr("align.left", default: "左对齐"), symbolName: "align.horizontal.left", active: false)
+                centerButton.configure(title: FoveaL10n.tr("align.center", default: "居中"), symbolName: "align.horizontal.center", active: false)
+                trailingButton.configure(title: FoveaL10n.tr("align.right", default: "右对齐"), symbolName: "align.horizontal.right", active: false)
+                swapButton.configure(title: FoveaL10n.tr("align.swap", default: "互换"), symbolName: "arrow.up.arrow.down", active: false)
             }
 
             leadingButton.isEnabled = true
@@ -177,7 +177,7 @@ final class AlignmentControlPillPanel: NSPanel {
             trailingButton.isEnabled = true
             swapButton.isEnabled = true
         } else {
-            seamTitleLabel.stringValue = "屏幕对齐校准"
+            seamTitleLabel.stringValue = FoveaL10n.tr("app.status.align", default: "屏幕对齐")
             sizeButton.isHidden = true
             leadingButton.isEnabled = false
             centerButton.isEnabled = false
@@ -191,18 +191,18 @@ final class AlignmentControlPillPanel: NSPanel {
         restoreSavedButton.isEnabled = canRestoreSaved
         resetButton.isEnabled = canReset
         resetButton.configure(
-            title: "还原",
+            title: FoveaL10n.tr("align.reset", default: "还原"),
             symbolName: "gobackward",
             active: canReset,
             accent: .systemOrange
         )
-        resetButton.toolTip = canReset ? "还原到本次校准前的初始排列" : "当前已是进入校准时的初始排列"
+        resetButton.toolTip = canReset ? FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改") : nil
 
         if overlaysHidden {
-            hintLabel.stringValue = "辅助层已暂时隐藏  ·  再按空格键恢复显示"
+            hintLabel.stringValue = FoveaL10n.tr("align.hint_hidden", default: "辅助层已隐藏 · 按空格恢复")
             hintLabel.textColor = NSColor.systemOrange
         } else {
-            hintLabel.stringValue = "拖蓝边/方向键微调  ·  ⌥ 精细/禁吸附  ·  Tab 切缝  ·  1/2/3 对齐  ·  空格隐藏  ·  ⌘Z 撤销"
+            hintLabel.stringValue = FoveaL10n.tr("align.hint_default", default: "拖动或方向键微调 · ⌥ 精细 · Tab 切缝 · 1/2/3 对齐 · 空格隐藏 · ⌘Z 撤销")
             hintLabel.textColor = FoveaColor.subtleSubtitle
         }
 
@@ -212,15 +212,15 @@ final class AlignmentControlPillPanel: NSPanel {
                 let nA = displayByID[seam.displayA]?.displayTitleWithTag ?? "#\(seam.displayA)"
                 let nB = displayByID[seam.displayB]?.displayTitleWithTag ?? "#\(seam.displayB)"
                 let arrow = seam.isVerticalSeam ? "↔" : "↕"
-                return (seam.id, "接缝 \(idx + 1)：\(nA) \(arrow) \(nB)", seam.id == activeSeam?.id)
+                return (seam.id, FoveaL10n.trFormat("align.seam_item", default: "接缝 %d：%@ %@ %@", idx + 1, nA, arrow, nB), seam.id == activeSeam?.id)
             }
             let activeIndex = activeSeam.flatMap { active in seamIDs.firstIndex(of: active.id) } ?? 0
             seamSwitchButton.configure(
-                title: "接缝 \(activeIndex + 1)/\(seams.count)",
+                title: FoveaL10n.trFormat("align.seam_counter", default: "接缝 %d/%d", activeIndex + 1, seams.count),
                 symbolName: "chevron.up.chevron.down",
                 active: false
             )
-            seamSwitchButton.toolTip = "切换要校准的屏幕接缝 (Tab)"
+            seamSwitchButton.toolTip = FoveaL10n.tr("align.seam_switch_tooltip", default: "切换接缝 (Tab)")
             seamSwitchButton.isHidden = false
         } else {
             seamMenuItems = []
@@ -393,19 +393,19 @@ final class AlignmentControlPillPanel: NSPanel {
             quickAlignStack.centerYAnchor.constraint(equalTo: quickAlignGroup.centerYAnchor)
         ])
 
-        swapButton.toolTip = "互换接缝两侧屏幕的相对位置"
+        swapButton.toolTip = FoveaL10n.tr("align.swap_tooltip", default: "互换两侧屏幕位置")
         swapButton.onClick = { [weak self] in self?.actions.onSwapSides() }
         undoButton.target = self
         undoButton.action = #selector(handleUndo)
         redoButton.target = self
         redoButton.action = #selector(handleRedo)
-        restoreSavedButton.toolTip = "一键恢复该多屏组合上次保存的校准排列"
+        restoreSavedButton.toolTip = FoveaL10n.tr("align.restore_saved_tooltip", default: "恢复上次保存的排列")
         restoreSavedButton.onClick = { [weak self] in self?.actions.onRestoreSaved() }
         restoreSavedButton.isHidden = true
-        resetButton.toolTip = "还原到本次校准前的初始排列"
+        resetButton.toolTip = FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改")
         resetButton.onClick = { [weak self] in self?.actions.onReset() }
 
-        doneButton.configure(title: "完成", symbolName: "checkmark", active: true, accent: .controlAccentColor)
+        doneButton.configure(title: FoveaL10n.tr("common.done", default: "完成"), symbolName: "checkmark", active: true, accent: .controlAccentColor)
         doneButton.onClick = { [weak self] in self?.actions.onFinish() }
 
         let historyStack = NSStackView(views: [undoButton, redoButton])

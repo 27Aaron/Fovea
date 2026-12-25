@@ -180,7 +180,8 @@ final class OSDHUDController {
 
         switch event.kind {
         case .brightness:
-            if event.displayName.hasPrefix("全部显示器") {
+            let allDisplaysPrefix = FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器")
+            if event.displayName.hasPrefix(allDisplaysPrefix) || event.displayName.hasPrefix("全部显示器") {
                 let targets = DisplayManager.shared.displays
                 guard !targets.isEmpty else { return }
                 let targetDouble = clamped * 100.0
@@ -213,7 +214,7 @@ final class OSDHUDController {
                 displayName: display.name,
                 value: Double(target) / Double(max(100, display.maxBrightness)),
                 isMuted: false,
-                subtitle: target > 100 ? "超亮 \(target)%" : nil
+                subtitle: target > 100 ? "\(FoveaL10n.tr("panel.card.badge_boost", default: "超亮")) \(target)%" : nil
             )
             lastEvent = updated
             _ = hudView.update(with: updated, animatedBar: false)
@@ -600,7 +601,8 @@ private final class OSDHUDContentView: NSView {
 
         switch event.kind {
         case .brightness:
-            let isBoost = (event.subtitle?.hasPrefix("超亮") == true)
+            let boostPrefix = FoveaL10n.tr("panel.card.badge_boost", default: "超亮")
+            let isBoost = (event.subtitle?.hasPrefix(boostPrefix) == true) || (event.subtitle?.hasPrefix("超亮") == true)
             let isInfoToast = (event.subtitle == "")
             if isInfoToast {
                 symbolName = event.symbolName ?? "info.circle.fill"
@@ -628,7 +630,7 @@ private final class OSDHUDContentView: NSView {
                 let effectiveNits: Double?
                 if isSingleDisplayEvent, let display = matchedDisplay {
                     effectiveNits = settings.effectiveMaxNits(for: display)?.nits
-                } else if event.displayName.hasPrefix("全部显示器") {
+                } else if event.displayName.hasPrefix(FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器")) || event.displayName.hasPrefix("全部显示器") {
                     effectiveNits = CombinedBrightnessService.shared.referenceMaxNits(for: DisplayManager.shared.displays)
                 } else {
                     effectiveNits = nil

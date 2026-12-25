@@ -23,35 +23,35 @@ final class MenuPanelViewController: NSViewController {
     private let glassBorderLayer = CAShapeLayer()
 
     private let headerView = NSView()
-    private let countBadge = FoveaBadgeView(text: "0 台", style: .neutral, isPill: true)
+    private let countBadge = FoveaBadgeView(text: "", style: .neutral, isPill: true)
     private let alignButton = FoveaIconButton(
         symbolName: "align.vertical.center",
-        accessibilityLabel: "屏幕对齐校准",
-        tooltip: "屏幕对齐校准",
+        accessibilityLabel: FoveaL10n.tr("app.status.align", default: "屏幕对齐"),
+        tooltip: FoveaL10n.tr("app.status.align", default: "屏幕对齐"),
         pointSize: 12.5,
         weight: .medium,
         dimension: 26
     )
     private let presetsButton = FoveaIconButton(
         symbolName: "square.stack.3d.up",
-        accessibilityLabel: "多屏预设",
-        tooltip: FoveaL10n.tr("panel.presets.tooltip", default: "保存或一键切换多屏场景预设"),
+        accessibilityLabel: FoveaL10n.tr("app.status.presets", default: "显示预设"),
+        tooltip: FoveaL10n.tr("app.status.presets", default: "显示预设"),
         pointSize: 12.5,
         weight: .medium,
         dimension: 26
     )
     private let settingsButton = FoveaIconButton(
         symbolName: "gearshape",
-        accessibilityLabel: "偏好设置",
-        tooltip: "偏好设置",
+        accessibilityLabel: FoveaL10n.tr("app.menu.settings", default: "设置"),
+        tooltip: FoveaL10n.tr("app.menu.settings", default: "设置"),
         pointSize: 12.5,
         weight: .medium,
         dimension: 26
     )
     private let moreButton = FoveaIconButton(
         symbolName: "ellipsis.circle",
-        accessibilityLabel: "更多操作",
-        tooltip: "识别屏幕、虚拟显示器、刷新与退出",
+        accessibilityLabel: FoveaL10n.tr("panel.header.more", default: "更多"),
+        tooltip: FoveaL10n.tr("panel.header.more", default: "更多"),
         pointSize: 12.5,
         weight: .medium,
         dimension: 26
@@ -61,9 +61,12 @@ final class MenuPanelViewController: NSViewController {
     private let documentContainer = FlippedStackContainerView()
     private let cardsStack = NSStackView()
     private let combinedBrightnessCard = FoveaCardContainerView()
+    private let combinedBrightnessTitleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器"))
     private let combinedBrightnessValueLabel = NSTextField(labelWithString: "")
     private let combinedBrightnessSlider = FoveaPillSlider()
-    private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 20, style: .inline)
+    private let combinedBrightnessModeButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.brightness.sync", default: "同步"), symbolName: nil, height: 20, style: .inline)
+    private let emptyStateLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.empty.title", default: "未检测到显示器"))
+    private let emptyStateRescanButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.empty.rescan", default: "重新扫描"), symbolName: "arrow.clockwise")
     private let footerContainer = NSView()
     private let footerDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
     private let systemToolsRow = NSStackView()
@@ -341,10 +344,23 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func refreshAllCards() {
+        syncLocalizedChrome()
         for card in cardsByUUID.values {
             card.syncUI(from: card.display)
         }
         let currentDisplays = orderedUUIDs.compactMap { cardsByUUID[$0]?.display }
+        let disabledDisplays = DisplayPowerService.shared.trackedDisabledDisplays
+        if currentDisplays.isEmpty && disabledDisplays.isEmpty {
+            countBadge.set(text: FoveaL10n.tr("panel.no_displays", default: "无显示器"), style: .neutral)
+        } else if disabledDisplays.isEmpty {
+            countBadge.set(text: FoveaL10n.trFormat("panel.display_count_full", default: "%d 台显示器", currentDisplays.count), style: .neutral)
+        } else {
+            countBadge.set(text: FoveaL10n.trFormat("panel.display_count_mixed", default: "%d 亮 · %d 关", currentDisplays.count, disabledDisplays.count), style: .orange)
+        }
+        if !disabledDisplays.isEmpty {
+            lastDisabledDisplays = []
+            rebuildDisabledDisplaysSection(disabledDisplays)
+        }
         let shouldShowCombined = settings.showCombinedBrightnessSlider && currentDisplays.count >= 2
         if shouldShowCombined {
             if combinedBrightnessCard.superview !== cardsStack {
@@ -359,6 +375,25 @@ final class MenuPanelViewController: NSViewController {
         updatePinnedFooterVisibility()
         ensureValidActiveCard()
         notifyPreferredHeightChanged()
+    }
+
+    private func syncLocalizedChrome() {
+        let alignTitle = FoveaL10n.tr("app.status.align", default: "屏幕对齐")
+        alignButton.setAccessibilityLabel(alignTitle)
+        alignButton.toolTip = alignTitle
+        let presetsTitle = FoveaL10n.tr("app.status.presets", default: "显示预设")
+        presetsButton.setAccessibilityLabel(presetsTitle)
+        presetsButton.toolTip = presetsTitle
+        let settingsTitle = FoveaL10n.tr("app.menu.settings", default: "设置")
+        settingsButton.setAccessibilityLabel(settingsTitle)
+        settingsButton.toolTip = settingsTitle
+        let moreTitle = FoveaL10n.tr("panel.header.more", default: "更多")
+        moreButton.setAccessibilityLabel(moreTitle)
+        moreButton.toolTip = moreTitle
+        combinedBrightnessTitleLabel.stringValue = FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器")
+        combinedBrightnessSlider.setAccessibilityLabel(FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器"))
+        emptyStateLabel.stringValue = FoveaL10n.tr("panel.empty.title", default: "未检测到显示器")
+        emptyStateRescanButton.configure(title: FoveaL10n.tr("panel.empty.rescan", default: "重新扫描"), symbolName: "arrow.clockwise", active: false)
     }
 
     func syncCombinedBrightnessSlider(from displays: [DisplayInfo]) {
@@ -392,13 +427,13 @@ final class MenuPanelViewController: NSViewController {
             accent: .controlAccentColor
         )
         let baseModeTooltip = luminanceActive
-            ? FoveaL10n.tr("panel.brightness.nits_tooltip", default: "当前按真实亮度（尼特）匹配多屏，点击切换为按比例同步")
-            : FoveaL10n.tr("panel.brightness.sync_tooltip", default: "当前按比例同步多屏，点击开启按真实亮度（尼特）匹配")
+            ? FoveaL10n.tr("panel.brightness.nits_tooltip", default: "按尼特匹配，点击切换比例同步")
+            : FoveaL10n.tr("panel.brightness.sync_tooltip", default: "按比例同步，点击切换尼特匹配")
         let nitsLines: [String] = physical.map { display in
             if let effective = settings.effectiveMaxNits(for: display) {
                 let nitsVal = Int(effective.nits.rounded())
                 if effective.isManual {
-                    return FoveaL10n.trFormat("panel.brightness.display_nits_manual", default: "%@：%d nit（手动）", display.name, nitsVal)
+                    return FoveaL10n.trFormat("panel.brightness.display_nits_manual", default: "%@：%d nit (手动)", display.name, nitsVal)
                 }
                 return FoveaL10n.trFormat("panel.brightness.display_nits_auto", default: "%@：%d nit", display.name, nitsVal)
             }
@@ -406,8 +441,8 @@ final class MenuPanelViewController: NSViewController {
         }
         combinedBrightnessModeButton.toolTip = ([baseModeTooltip] + nitsLines).joined(separator: "\n")
         combinedBrightnessSlider.toolTip = luminanceActive
-            ? FoveaL10n.tr("panel.brightness.slider_nits_tooltip", default: "按真实亮度（尼特）同步调节所有显示器亮度")
-            : FoveaL10n.tr("panel.brightness.slider_sync_tooltip", default: "按比例同步调节所有显示器亮度")
+            ? FoveaL10n.tr("panel.brightness.slider_nits_tooltip", default: "按尼特同步亮度")
+            : FoveaL10n.tr("panel.brightness.slider_sync_tooltip", default: "按比例同步亮度")
     }
 
     private var pinnedFooterHeight: CGFloat {
@@ -687,7 +722,7 @@ final class MenuPanelViewController: NSViewController {
     private func buildCombinedBrightnessCard() {
         combinedBrightnessCard.translatesAutoresizingMaskIntoConstraints = false
 
-        let titleLabel = NSTextField(labelWithString: "全部显示器")
+        let titleLabel = combinedBrightnessTitleLabel
         titleLabel.font = FoveaTypography.caption
         titleLabel.textColor = .secondaryLabelColor
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
@@ -702,7 +737,7 @@ final class MenuPanelViewController: NSViewController {
         combinedBrightnessSlider.maximumValue = 100
         combinedBrightnessSlider.symbolName = "sun.max.fill"
         combinedBrightnessSlider.prefersSmoothClick = true
-        combinedBrightnessSlider.setAccessibilityLabel("全部显示器合并亮度")
+        combinedBrightnessSlider.setAccessibilityLabel(FoveaL10n.tr("panel.brightness.all_displays", default: "全部显示器"))
         combinedBrightnessSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
         combinedBrightnessSlider.onValueChanged = { [weak self] value, _ in
             guard let self else { return }
@@ -812,7 +847,7 @@ final class MenuPanelViewController: NSViewController {
             active: cb.darkModeEnabled,
             accent: .systemIndigo
         )
-        darkModeToolButton.toolTip = cb.darkModeEnabled ? "关闭系统深色模式" : "开启系统深色模式"
+        darkModeToolButton.toolTip = nil
 
         nightShiftToolButton.isHidden = !cb.nightShiftAvailable
         nightShiftToolButton.configure(
@@ -821,7 +856,7 @@ final class MenuPanelViewController: NSViewController {
             active: cb.nightShiftEnabled,
             accent: .systemOrange
         )
-        nightShiftToolButton.toolTip = cb.nightShiftEnabled ? "关闭系统夜览" : "开启系统夜览"
+        nightShiftToolButton.toolTip = nil
 
         trueToneToolButton.isHidden = !cb.trueToneAvailable
         trueToneToolButton.configure(
@@ -830,7 +865,7 @@ final class MenuPanelViewController: NSViewController {
             active: cb.trueToneEnabled,
             accent: .systemBlue
         )
-        trueToneToolButton.toolTip = cb.trueToneEnabled ? "关闭原彩显示" : "开启原彩显示"
+        trueToneToolButton.toolTip = nil
 
         keepAwakeToolButton.isHidden = awake.isDisabledByPolicy
         let awakeTitle = awake.isActive ? awake.duration.shortTag : FoveaL10n.tr("panel.tools.keep_awake", default: "防休眠")
@@ -843,11 +878,11 @@ final class MenuPanelViewController: NSViewController {
         if awake.isActive, let until = awake.expiresAt {
             let fmt = DateFormatter()
             fmt.timeStyle = .short
-            keepAwakeToolButton.toolTip = "防休眠运行中（至 \(fmt.string(from: until))），点击管理或停止"
+            keepAwakeToolButton.toolTip = FoveaL10n.trFormat("panel.tools.awake_until", default: "防休眠至 %@", fmt.string(from: until))
         } else if awake.isActive {
-            keepAwakeToolButton.toolTip = "防休眠持续运行中，点击管理或停止"
+            keepAwakeToolButton.toolTip = FoveaL10n.tr("panel.tools.awake_active", default: "防休眠已开启")
         } else {
-            keepAwakeToolButton.toolTip = "点击选择防休眠时长"
+            keepAwakeToolButton.toolTip = nil
         }
     }
 
@@ -856,7 +891,7 @@ final class MenuPanelViewController: NSViewController {
         let menu = NSMenu()
 
         if awake.isActive {
-            let stopItem = NSMenuItem(title: "停止防休眠", action: #selector(handleStopKeepAwakeMenu), keyEquivalent: "")
+            let stopItem = NSMenuItem(title: FoveaL10n.tr("panel.tools.awake_stop", default: "停止防休眠"), action: #selector(handleStopKeepAwakeMenu), keyEquivalent: "")
             stopItem.target = self
             menu.addItem(stopItem)
             menu.addItem(.separator())
@@ -878,7 +913,7 @@ final class MenuPanelViewController: NSViewController {
 
         menu.addItem(.separator())
         let displaysOnItem = NSMenuItem(
-            title: "同时保持屏幕常亮",
+            title: FoveaL10n.tr("panel.tools.awake_displays_on", default: "保持屏幕常亮"),
             action: #selector(handleToggleKeepAwakeDisplaysOnMenu),
             keyEquivalent: ""
         )
@@ -968,14 +1003,14 @@ final class MenuPanelViewController: NSViewController {
         let menu = NSMenu()
 
         if !manager.configs.isEmpty {
-            let header = NSMenuItem(title: "已保存的虚拟屏（点击开/关）", action: nil, keyEquivalent: "")
+            let header = NSMenuItem(title: FoveaL10n.tr("panel.virtual.saved_header", default: "已保存"), action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(header)
 
             for config in manager.configs {
                 let active = manager.isActive(id: config.id)
                 let item = NSMenuItem(
-                    title: "\(config.name)（\(config.summaryLabel)）",
+                    title: "\(config.name) (\(config.summaryLabel))",
                     action: #selector(handleToggleStandaloneVirtualMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -985,7 +1020,9 @@ final class MenuPanelViewController: NSViewController {
 
                 let submenu = NSMenu()
                 let toggleSub = NSMenuItem(
-                    title: active ? "关闭虚拟屏" : "启用虚拟屏",
+                    title: active
+                        ? FoveaL10n.tr("panel.virtual.disable", default: "关闭")
+                        : FoveaL10n.tr("panel.virtual.enable", default: "启用"),
                     action: #selector(handleToggleStandaloneVirtualMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -994,7 +1031,7 @@ final class MenuPanelViewController: NSViewController {
                 submenu.addItem(toggleSub)
 
                 let autoSub = NSMenuItem(
-                    title: "启动时自动创建",
+                    title: FoveaL10n.tr("panel.virtual.auto_create", default: "启动时自动创建"),
                     action: #selector(handleToggleStandaloneAutoCreateMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -1005,7 +1042,7 @@ final class MenuPanelViewController: NSViewController {
 
                 submenu.addItem(.separator())
                 let deleteSub = NSMenuItem(
-                    title: "删除此虚拟屏",
+                    title: FoveaL10n.tr("common.delete", default: "删除"),
                     action: #selector(handleDeleteStandaloneVirtualMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -1019,7 +1056,7 @@ final class MenuPanelViewController: NSViewController {
             menu.addItem(.separator())
         }
 
-        let createHeader = NSMenuItem(title: "快速新建虚拟屏（60Hz HiDPI）", action: nil, keyEquivalent: "")
+        let createHeader = NSMenuItem(title: FoveaL10n.tr("panel.virtual.quick_create", default: "快速新建 (60Hz HiDPI)"), action: nil, keyEquivalent: "")
         createHeader.isEnabled = false
         menu.addItem(createHeader)
 
@@ -1036,7 +1073,7 @@ final class MenuPanelViewController: NSViewController {
 
         menu.addItem(.separator())
         let customItem = NSMenuItem(
-            title: "自定义虚拟屏…",
+            title: FoveaL10n.tr("panel.virtual.custom", default: "自定义虚拟屏"),
             action: #selector(handleCustomCreateVirtualDisplay),
             keyEquivalent: ""
         )
@@ -1079,7 +1116,7 @@ final class MenuPanelViewController: NSViewController {
         let w = Int(size.width)
         let h = Int(size.height)
         let config = VirtualDisplayConfig(
-            name: "虚拟屏 \(w)×\(h)",
+            name: FoveaL10n.trFormat("panel.virtual.default_name_res", default: "虚拟屏 %d×%d", w, h),
             width: w,
             height: h,
             refreshRate: 60,
@@ -1096,18 +1133,18 @@ final class MenuPanelViewController: NSViewController {
         defer { PanelDismissSuppressor.shared.endSuppression(token, lingerNanoseconds: 350_000_000) }
 
         let alert = NSAlert()
-        alert.messageText = "新建独立虚拟屏"
-        alert.informativeText = "设置虚拟屏名称、逻辑分辨率与刷新率（默认启用 2× HiDPI）："
+        alert.messageText = FoveaL10n.tr("panel.virtual.create_title", default: "新建虚拟屏")
+        alert.informativeText = FoveaL10n.tr("panel.virtual.create_body", default: "输入名称、逻辑分辨率与刷新率 (默认 2× HiDPI)")
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "创建并启用")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: FoveaL10n.tr("panel.virtual.create_action", default: "创建"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
 
-        let nameField = NSTextField(string: "Fovea 虚拟屏")
-        nameField.placeholderString = "名称"
+        let nameField = NSTextField(string: FoveaL10n.tr("panel.virtual.default_name", default: "Fovea 虚拟屏"))
+        nameField.placeholderString = FoveaL10n.tr("common.name", default: "名称")
         let widthField = NSTextField(string: "2560")
-        widthField.placeholderString = "宽度"
+        widthField.placeholderString = FoveaL10n.tr("common.width", default: "宽度")
         let heightField = NSTextField(string: "1440")
-        heightField.placeholderString = "高度"
+        heightField.placeholderString = FoveaL10n.tr("common.height", default: "高度")
         let hzField = NSTextField(string: "60")
         hzField.placeholderString = "Hz"
 
@@ -1151,13 +1188,13 @@ final class MenuPanelViewController: NSViewController {
         let menu = NSMenu()
 
         if !service.presets.isEmpty {
-            let header = NSMenuItem(title: "一键应用多屏预设", action: nil, keyEquivalent: "")
+            let header = NSMenuItem(title: FoveaL10n.tr("app.status.presets", default: "显示预设"), action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(header)
 
             for preset in service.presets {
                 let item = NSMenuItem(
-                    title: "\(preset.name)（\(preset.entries.count) 屏）",
+                    title: FoveaL10n.trFormat("panel.presets.item_title", default: "%@ (%d 屏)", preset.name, preset.entries.count),
                     action: #selector(handleApplyPresetMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -1169,7 +1206,7 @@ final class MenuPanelViewController: NSViewController {
 
                 let submenu = NSMenu()
                 let applySub = NSMenuItem(
-                    title: "应用此预设",
+                    title: FoveaL10n.tr("common.apply", default: "应用"),
                     action: #selector(handleApplyPresetMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -1178,7 +1215,7 @@ final class MenuPanelViewController: NSViewController {
                 submenu.addItem(applySub)
 
                 let updateSub = NSMenuItem(
-                    title: "更新为当前屏幕状态",
+                    title: FoveaL10n.tr("panel.presets.update", default: "更新为当前状态"),
                     action: #selector(handleUpdatePresetMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -1188,7 +1225,7 @@ final class MenuPanelViewController: NSViewController {
 
                 submenu.addItem(.separator())
                 let deleteSub = NSMenuItem(
-                    title: "删除此预设",
+                    title: FoveaL10n.tr("common.delete", default: "删除"),
                     action: #selector(handleDeletePresetMenu(_:)),
                     keyEquivalent: ""
                 )
@@ -1203,7 +1240,7 @@ final class MenuPanelViewController: NSViewController {
         }
 
         let saveItem = NSMenuItem(
-            title: "保存当前多屏配置为新预设…",
+            title: FoveaL10n.tr("panel.presets.save_current", default: "保存当前预设"),
             action: #selector(handleSaveNewPresetMenu),
             keyEquivalent: ""
         )
@@ -1244,14 +1281,14 @@ final class MenuPanelViewController: NSViewController {
         defer { PanelDismissSuppressor.shared.endSuppression(token, lingerNanoseconds: 350_000_000) }
 
         let alert = NSAlert()
-        alert.messageText = "保存多屏场景预设"
-        alert.informativeText = "将记录当前所有物理显示器的分辨率、亮度、排布、HDR、色彩描述、旋转方向与夜览状态："
+        alert.messageText = FoveaL10n.tr("panel.presets.save_title", default: "保存显示预设")
+        alert.informativeText = FoveaL10n.tr("panel.presets.save_body", default: "记录当前分辨率、亮度、排布、HDR、色彩与夜览状态")
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "保存预设")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: FoveaL10n.tr("common.save", default: "保存"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
 
-        let nameField = NSTextField(string: "工作模式")
-        nameField.placeholderString = "预设名称（例如：白天办公 / 夜间护眼）"
+        let nameField = NSTextField(string: FoveaL10n.tr("panel.presets.default_name", default: "工作模式"))
+        nameField.placeholderString = FoveaL10n.tr("panel.presets.name_placeholder", default: "预设名称")
         nameField.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
         alert.accessoryView = nameField
         alert.window.initialFirstResponder = nameField
@@ -1277,11 +1314,11 @@ final class MenuPanelViewController: NSViewController {
         icon.image = img
         icon.contentTintColor = .tertiaryLabelColor
 
-        let label = NSTextField(labelWithString: "未检测到可用显示器")
+        let label = emptyStateLabel
         label.font = FoveaTypography.settingTitle
         label.textColor = .secondaryLabelColor
 
-        let rescan = FoveaActionPillButton(title: "重新扫描", symbolName: "arrow.clockwise")
+        let rescan = emptyStateRescanButton
         rescan.onClick = { [weak self] in
             self?.onRefreshRequested?()
         }
@@ -1770,7 +1807,7 @@ final class MenuPanelViewController: NSViewController {
         }
         guard !items.isEmpty else { return }
 
-        let titleLabel = NSTextField(labelWithString: "已软关闭的屏幕")
+        let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.disabled.section_title", default: "已关闭屏幕"))
         titleLabel.font = FoveaTypography.caption
         titleLabel.textColor = .secondaryLabelColor
 
@@ -1778,7 +1815,7 @@ final class MenuPanelViewController: NSViewController {
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         if items.count > 1 {
-            let restoreAll = FoveaActionPillButton(title: "全部开启", symbolName: "power")
+            let restoreAll = FoveaActionPillButton(title: FoveaL10n.tr("panel.disabled.enable_all", default: "全部开启"), symbolName: "power")
             restoreAll.onClick = { [weak self] in
                 self?.onRestoreAllDisabledDisplays?()
             }
@@ -1810,8 +1847,8 @@ final class MenuPanelViewController: NSViewController {
             nameLabel.lineBreakMode = .byTruncatingTail
             nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-            let badge = FoveaBadgeView(text: "已关闭", style: .orange, compact: true)
-            let enableBtn = FoveaActionPillButton(title: "开启", symbolName: "power")
+            let badge = FoveaBadgeView(text: FoveaL10n.tr("hud.toast.state_off", default: "已关闭"), style: .orange, compact: true)
+            let enableBtn = FoveaActionPillButton(title: FoveaL10n.tr("panel.disabled.enable", default: "开启"), symbolName: "power")
             enableBtn.onClick = { [weak self] in
                 self?.onRestoreDisabledDisplay?(item.displayID)
             }

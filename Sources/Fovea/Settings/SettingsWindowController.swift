@@ -163,7 +163,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             backing: .buffered,
             defer: false
         )
-        window.title = FoveaL10n.tr("settings.window.title", default: "Fovea 偏好设置")
+        window.title = FoveaL10n.tr("settings.window.title", default: "Fovea 设置")
         window.toolbarStyle = .preference
         window.titlebarSeparatorStyle = .line
         window.isReleasedWhenClosed = false
@@ -422,8 +422,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (launchRow, launchSwitch) = makeSettingRow(
             iconName: "power",
             iconTint: .systemBlue,
-            title: FoveaL10n.tr("settings.general.launch_title", default: "登录 macOS 时自动启动 Fovea"),
-            subtitle: FoveaL10n.tr("settings.general.launch_subtitle", default: "使用系统登录项后台运行，随时响应菜单栏与快捷键控制"),
+            title: FoveaL10n.tr("settings.general.launch_title", default: "登录时启动"),
+            subtitle: nil,
             isOn: actions.isLaunchAtLoginEnabled(),
             action: #selector(handleLaunchAtLoginToggled(_:))
         )
@@ -439,8 +439,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (osdRow, osdSwitch) = makeSettingRow(
             iconName: "rectangle.bottomthird.inset.filled",
             iconTint: .systemIndigo,
-            title: FoveaL10n.tr("settings.general.osd_title", default: "显示屏幕 OSD 提示条"),
-            subtitle: FoveaL10n.tr("settings.general.osd_subtitle", default: "使用快捷键调节亮度、静音或音量时在目标显示器底部浮层提示"),
+            title: FoveaL10n.tr("settings.general.osd_title", default: "显示屏幕 OSD"),
+            subtitle: nil,
             isOn: settings.showOSD,
             action: #selector(handleShowOSDToggled(_:))
         )
@@ -449,8 +449,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (smoothRow, smoothSwitch) = makeSettingRow(
             iconName: "sun.max.fill",
             iconTint: .systemOrange,
-            title: FoveaL10n.tr("settings.general.smooth_title", default: "平滑亮度过渡动画"),
-            subtitle: FoveaL10n.tr("settings.general.smooth_subtitle", default: "点击滑轨或使用快捷键调节亮度时以缓动曲线平滑过渡"),
+            title: FoveaL10n.tr("settings.general.smooth_title", default: "平滑亮度过渡"),
+            subtitle: nil,
             isOn: settings.smoothBrightnessChanges,
             action: #selector(handleSmoothBrightnessToggled(_:))
         )
@@ -459,8 +459,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (combinedRow, combinedSwitch) = makeSettingRow(
             iconName: "slider.horizontal.below.rectangle",
             iconTint: .systemYellow,
-            title: FoveaL10n.tr("settings.general.combined_title", default: "多屏合并亮度滑块"),
-            subtitle: FoveaL10n.tr("settings.general.combined_subtitle", default: "连接两台及以上显示器时在面板顶部显示全局同步亮度条"),
+            title: FoveaL10n.tr("settings.general.combined_title", default: "合并亮度滑块"),
+            subtitle: FoveaL10n.tr("settings.general.combined_subtitle", default: "多屏时在面板顶部同步调节"),
             isOn: settings.showCombinedBrightnessSlider,
             action: #selector(handleCombinedBrightnessToggled(_:))
         )
@@ -469,8 +469,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (nitsRow, nitsSwitch) = makeSettingRow(
             iconName: "light.max",
             iconTint: .systemIndigo,
-            title: FoveaL10n.tr("settings.general.nits_title", default: "按真实亮度（尼特）匹配多屏"),
-            subtitle: FoveaL10n.tr("settings.general.nits_subtitle", default: "读取各屏峰值尼特与线性亮度曲线，使内置屏与外接屏观感更一致"),
+            title: FoveaL10n.tr("settings.general.nits_title", default: "按尼特匹配亮度"),
+            subtitle: FoveaL10n.tr("settings.general.nits_subtitle", default: "按物理亮度曲线对齐各屏观感"),
             isOn: settings.matchBrightnessByLuminance,
             action: #selector(handleMatchLuminanceToggled(_:))
         )
@@ -479,8 +479,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (autoBrightRow, autoBrightSwitch) = makeSettingRow(
             iconName: "sun.and.horizon.fill",
             iconTint: .systemGreen,
-            title: FoveaL10n.tr("settings.general.autobright_title", default: "外接屏自动跟随内置屏亮度"),
-            subtitle: FoveaL10n.tr("settings.general.autobright_subtitle", default: "监听内置屏环境光自动亮度变化，平滑同步所有外接显示器"),
+            title: FoveaL10n.tr("settings.general.autobright_title", default: "跟随内置屏亮度"),
+            subtitle: FoveaL10n.tr("settings.general.autobright_subtitle", default: "同步内置屏环境光自动亮度变化"),
             isOn: settings.autoBrightnessEnabled,
             action: #selector(handleAutoBrightnessToggled(_:))
         )
@@ -489,8 +489,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (autoRelRow, autoRelSwitch) = makeSettingRow(
             iconName: "plusminus.circle",
             iconTint: .systemMint,
-            title: FoveaL10n.tr("settings.general.autorel_title", default: "保持外接屏相对亮度偏移"),
-            subtitle: FoveaL10n.tr("settings.general.autorel_subtitle", default: "开启时保留各外接屏与内置屏的手动差值；关闭时按绝对亮度镜像同步"),
+            title: FoveaL10n.tr("settings.general.autorel_title", default: "保持相对亮度偏移"),
+            subtitle: FoveaL10n.tr("settings.general.autorel_subtitle", default: "保留各屏与内置屏的手动差值"),
             isOn: settings.autoBrightnessRelativeMode,
             action: #selector(handleAutoBrightnessRelativeToggled(_:))
         )
@@ -501,8 +501,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (subZeroRow, subZeroSwitch) = makeSettingRow(
             iconName: "moon.stars.fill",
             iconTint: .systemPurple,
-            title: FoveaL10n.tr("settings.general.subzero_title", default: "允许低于 0% 夜间软件调光"),
-            subtitle: FoveaL10n.tr("settings.general.subzero_subtitle", default: "硬件亮度降至 0% 后继续平滑叠加伽马调光，适合暗光环境使用"),
+            title: FoveaL10n.tr("settings.general.subzero_title", default: "夜间软件调光"),
+            subtitle: FoveaL10n.tr("settings.general.subzero_subtitle", default: "硬件最低亮度以下继续软件压暗"),
             isOn: settings.allowSubZeroDimming,
             action: #selector(handleSubZeroDimmingToggled(_:))
         )
@@ -511,8 +511,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (autoAlignRow, autoAlignSwitch) = makeSettingRow(
             iconName: "align.vertical.center",
             iconTint: .systemTeal,
-            title: FoveaL10n.tr("settings.general.autoalign_title", default: "自动恢复已校准的屏幕排列"),
-            subtitle: FoveaL10n.tr("settings.general.autoalign_subtitle", default: "休眠唤醒或重连同一套多屏组合时，自动恢复上次校准的精确坐标"),
+            title: FoveaL10n.tr("settings.general.autoalign_title", default: "自动恢复屏幕排列"),
+            subtitle: FoveaL10n.tr("settings.general.autoalign_subtitle", default: "唤醒或重连时恢复已校准坐标"),
             isOn: settings.autoRestoreAlignmentLayout,
             action: #selector(handleAutoRestoreAlignmentToggled(_:))
         )
@@ -521,8 +521,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (edgeCrossRow, edgeCrossSwitch) = makeSettingRow(
             iconName: "cursorarrow.motionlines",
             iconTint: .systemCyan,
-            title: FoveaL10n.tr("settings.general.edgecross_title", default: "异形屏边缘平滑穿行"),
-            subtitle: FoveaL10n.tr("settings.general.edgecross_subtitle", default: "大小屏错位边缘撞墙时自动跃迁至邻屏最近边缘，无需辅助功能权限"),
+            title: FoveaL10n.tr("settings.general.edgecross_title", default: "异形屏边缘穿行"),
+            subtitle: FoveaL10n.tr("settings.general.edgecross_subtitle", default: "跨不同尺寸屏幕边缘自动过渡"),
             isOn: settings.edgeCrossingEnabled,
             action: #selector(handleEdgeCrossingToggled(_:))
         )
@@ -531,8 +531,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (kvmRow, kvmSwitch) = makeSettingRow(
             iconName: "arrow.triangle.swap",
             iconTint: .systemPink,
-            title: FoveaL10n.tr("settings.general.kvm_title", default: "切信号源自动逻辑断连（KVM 模式）"),
-            subtitle: FoveaL10n.tr("settings.general.kvm_subtitle", default: "切换至其他主机后释放该屏桌面空间，点击恢复时自动切回 Mac 信号源"),
+            title: FoveaL10n.tr("settings.general.kvm_title", default: "KVM 切源自动断连"),
+            subtitle: FoveaL10n.tr("settings.general.kvm_subtitle", default: "切至其他主机时释放桌面空间"),
             isOn: settings.disconnectOnInputSwitch,
             action: #selector(handleKVMDisconnectToggled(_:))
         )
@@ -541,8 +541,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (dockedRow, dockedSwitch) = makeSettingRow(
             iconName: "laptopcomputer.slash",
             iconTint: .systemRed,
-            title: FoveaL10n.tr("settings.general.docked_title", default: "接入外接屏时自动关闭内置屏"),
-            subtitle: FoveaL10n.tr("settings.general.docked_subtitle", default: "仅 Apple Silicon 生效；外接显示器连接时自动软关闭内置屏，拔线自动恢复"),
+            title: FoveaL10n.tr("settings.general.docked_title", default: "外接屏时关闭内置屏"),
+            subtitle: FoveaL10n.tr("settings.general.docked_subtitle", default: "仅 Apple Silicon，断开外接屏自动恢复"),
             isOn: settings.autoDisableBuiltinWhenDocked,
             action: #selector(handleDockedBuiltinOffToggled(_:))
         )
@@ -555,6 +555,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let langMenu = NSMenu()
         let selectedLang = FoveaLanguage.from(overrideCode: settings.preferredLanguage)
         for (idx, lang) in FoveaLanguage.allCases.enumerated() {
+            if idx == 1 {
+                langMenu.addItem(.separator())
+            }
             let item = NSMenuItem(title: lang.displayName, action: nil, keyEquivalent: "")
             item.tag = idx
             if lang == selectedLang {
@@ -576,12 +579,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let languageRow = wrapSettingRow(
             iconTile: nil,
             title: FoveaL10n.tr("settings.language.label", default: "界面语言"),
-            subtitle: FoveaL10n.tr("settings.language.subtitle", default: "默认跟随 macOS 系统语言，也可手动指定中/英文（切换后立即生效）"),
+            subtitle: nil,
             control: languagePop
         )
 
         let generalSection = makeSettingsSectionCard(
-            title: FoveaL10n.tr("settings.section.general", default: "通用与外观"),
+            title: FoveaL10n.tr("settings.section.general", default: "通用"),
             rows: [
                 [makeRowWithInlineNote(launchRow, note: launchHint)],
                 [languageRow],
@@ -655,7 +658,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         titleRow.alignment = .firstBaseline
         titleRow.spacing = FoveaGestalt.siblingGap
 
-        let subtitleLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.about.subtitle", default: "纯 Swift + AppKit 原生显示器控制 · GPLv3"))
+        let subtitleLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.about.subtitle", default: "macOS 显示器管理 · GPLv3"))
         subtitleLabel.font = FoveaTypography.caption
         subtitleLabel.textColor = FoveaColor.subtleSubtitle
         subtitleLabel.lineBreakMode = .byTruncatingTail
@@ -724,8 +727,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (brightRow, brightSwitch) = makeSettingRow(
             iconName: "sun.max.fill",
             iconTint: .systemOrange,
-            title: FoveaL10n.tr("settings.shortcuts.brightness_title", default: "接管亮度按键（F1 / F2）"),
-            subtitle: FoveaL10n.tr("settings.shortcuts.brightness_subtitle", default: "使用键盘亮度键控制内置与外接显示器，作用范围由下方目标决定"),
+            title: FoveaL10n.tr("settings.shortcuts.brightness_title", default: "接管亮度键 (F1 / F2)"),
+            subtitle: nil,
             isOn: settings.interceptBrightnessKeys,
             action: #selector(handleInterceptBrightnessToggled(_:))
         )
@@ -734,8 +737,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (volRow, volSwitch) = makeSettingRow(
             iconName: "speaker.wave.2.fill",
             iconTint: .systemTeal,
-            title: FoveaL10n.tr("settings.shortcuts.volume_title", default: "接管音量按键（F10 / F11 / F12）"),
-            subtitle: FoveaL10n.tr("settings.shortcuts.volume_subtitle", default: "使用键盘音量键直接控制支持 DDC 的外接显示器硬件音量与静音"),
+            title: FoveaL10n.tr("settings.shortcuts.volume_title", default: "接管音量键 (F10 / F11 / F12)"),
+            subtitle: FoveaL10n.tr("settings.shortcuts.volume_subtitle", default: "控制支持 DDC 的外接显示器硬件音量"),
             isOn: settings.interceptVolumeKeys,
             action: #selector(handleInterceptVolumeToggled(_:))
         )
@@ -744,14 +747,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let (holdBlankRow, holdSwitch) = makeSettingRow(
             iconName: "moon.zzz.fill",
             iconTint: .systemPurple,
-            title: FoveaL10n.tr("settings.shortcuts.holdblank_title", default: "长按亮度减 3 秒软熄屏（外接屏）"),
-            subtitle: FoveaL10n.tr("settings.shortcuts.holdblank_subtitle", default: "亮度降至最低后，再长按亮度减 3 秒可软熄屏，轻按亮度键即唤醒"),
+            title: FoveaL10n.tr("settings.shortcuts.holdblank_title", default: "长按亮度减熄屏"),
+            subtitle: FoveaL10n.tr("settings.shortcuts.holdblank_subtitle", default: "最低亮度长按 3 秒软熄屏，按亮度键唤醒"),
             isOn: settings.holdBrightnessDownToBlank,
             action: #selector(handleHoldBrightnessBlankToggled(_:))
         )
         holdBlankSwitch = holdSwitch
 
-        let holdConflict = NSTextField(wrappingLabelWithString: FoveaL10n.tr("settings.shortcuts.holdblank_conflict", default: "已开启「低于 0% 夜间软件调光」，长按软熄屏暂不生效（可在「常规」中关闭）"))
+        let holdConflict = NSTextField(wrappingLabelWithString: FoveaL10n.tr("settings.shortcuts.holdblank_conflict", default: "与夜间软件调光冲突，请在常规中关闭"))
         holdConflict.font = FoveaTypography.caption
         holdConflict.textColor = .systemOrange
         holdConflict.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -786,8 +789,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let hasBuiltin = actions.currentDisplays().contains(where: \.isBuiltin)
         let shortcutsTip = hasBuiltin
-            ? FoveaL10n.tr("settings.shortcuts.footer_builtin", default: "提示：按住 ⌥ 临时调节内置屏，按住 ⌥+⇧ 精细微调")
-            : FoveaL10n.tr("settings.shortcuts.footer_external", default: "提示：按住 ⌥+⇧ 可进行精细微调")
+            ? FoveaL10n.tr("settings.shortcuts.footer_builtin", default: "按住 ⌥ 调节内置屏，⌥+⇧ 精细微调")
+            : FoveaL10n.tr("settings.shortcuts.footer_external", default: "按住 ⌥+⇧ 精细微调")
 
         let keysTipLabel = NSTextField(wrappingLabelWithString: shortcutsTip)
         keysTipLabel.font = FoveaTypography.caption
@@ -820,7 +823,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         axStatusDot = statusDot
         axStatusLabel = statusBadgeLabel
 
-        let statusTitle = NSTextField(labelWithString: trusted ? "媒体键接管已就绪" : "需要授予辅助功能权限")
+        let statusTitle = NSTextField(labelWithString: trusted
+            ? FoveaL10n.tr("settings.ax.status_ready", default: "媒体键接管已就绪")
+            : FoveaL10n.tr("settings.ax.status_required", default: "需要辅助功能权限"))
         statusTitle.font = FoveaTypography.settingTitle
         statusTitle.textColor = .labelColor
         statusTitle.lineBreakMode = .byTruncatingTail
@@ -866,6 +871,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         textCol.orientation = .vertical
         textCol.alignment = .leading
         textCol.spacing = FoveaGestalt.atomicGap
+        textCol.detachesHiddenViews = true
         textCol.translatesAutoresizingMaskIntoConstraints = false
         textCol.setContentHuggingPriority(.init(1), for: .horizontal)
         textCol.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1000,7 +1006,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let recorderBtn = FoveaActionPillButton(
-            title: "点击录制",
+            title: FoveaL10n.tr("settings.shortcuts.record", default: "录制"),
             symbolName: nil,
             height: FoveaGestalt.compactButtonHeight,
             style: .bordered
@@ -1013,7 +1019,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let clearBtn = FoveaIconButton(
             symbolName: "xmark",
             accessibilityLabel: clearAccessibilityLabel,
-            tooltip: "清除快捷键",
+            tooltip: FoveaL10n.tr("settings.shortcuts.clear", default: "清除快捷键"),
             pointSize: 10,
             weight: .semibold,
             dimension: FoveaGestalt.compactButtonHeight
@@ -1059,7 +1065,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         for action in GlobalActionHotkey.allCases {
             let (row, recorderBtn, clearBtn) = makeHotkeyRecorderRow(
                 title: action.displayName,
-                clearAccessibilityLabel: "清除 \(action.displayName) 快捷键",
+                clearAccessibilityLabel: FoveaL10n.trFormat("settings.shortcuts.clear_action", default: "清除 %@ 快捷键", action.displayName),
                 slot: .globalAction(action)
             )
             globalHotkeyRecorderButtons[action] = recorderBtn
@@ -1072,8 +1078,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let savedPresets = PresetService.shared.presets
         for preset in savedPresets {
             let (row, recorderBtn, clearBtn) = makeHotkeyRecorderRow(
-                title: "预设：\(preset.name)",
-                clearAccessibilityLabel: "清除预设 \(preset.name) 快捷键",
+                title: FoveaL10n.trFormat("settings.shortcuts.preset_row", default: "预设：%@", preset.name),
+                clearAccessibilityLabel: FoveaL10n.trFormat("settings.shortcuts.clear_action", default: "清除 %@ 快捷键", preset.name),
                 slot: .preset(preset.id)
             )
             presetHotkeyRecorderButtons[preset.id] = recorderBtn
@@ -1108,7 +1114,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         for action in InputHotkeyAction.allCases {
             let (row, recorderBtn, clearBtn) = makeHotkeyRecorderRow(
                 title: action.displayName,
-                clearAccessibilityLabel: "清除 \(action.displayName) 快捷键",
+                clearAccessibilityLabel: FoveaL10n.trFormat("settings.shortcuts.clear_action", default: "清除 %@ 快捷键", action.displayName),
                 slot: .input(action)
             )
             hotkeyRecorderButtons[action] = recorderBtn
@@ -1597,7 +1603,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         card.surfaceStyle = .settings
         card.translatesAutoresizingMaskIntoConstraints = false
 
-        let label = NSTextField(labelWithString: "未检测到连接的显示器。")
+        let label = NSTextField(labelWithString: FoveaL10n.tr("settings.displays.none_detected", default: "未检测到显示器"))
         label.font = FoveaTypography.settingTitle
         label.textColor = FoveaColor.subtleSubtitle
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -1701,14 +1707,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if display.isBuiltin {
             let note = NSTextField(wrappingLabelWithString: FoveaL10n.tr(
                 "settings.displays.builtin_note",
-                default: "内置显示器由 macOS 原生管理亮度与音频，无需 DDC/CI 高级覆盖配置。"
+                default: "内置显示器由 macOS 原生控制"
             ))
             note.font = FoveaTypography.caption
             note.textColor = FoveaColor.subtleSubtitle
             note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
             let calibrationSection = makeSettingsSectionCard(
-                title: FoveaL10n.tr("settings.section.calibration", default: "亮度与尺寸校准"),
+                title: FoveaL10n.tr("settings.section.calibration", default: "校准"),
                 rows: [[buildManualMaxNitsRow(for: display)]],
                 footerView: note
             )
@@ -1722,9 +1728,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let ddcPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false, style: .inline)
             let ddcMenu = NSMenu()
             let ddcTitles = [
-                FoveaL10n.tr("settings.displays.ddc_auto", default: "自动（硬件 DDC）"),
-                FoveaL10n.tr("settings.displays.ddc_soft_brightness", default: "仅亮度软件调光"),
-                FoveaL10n.tr("settings.displays.ddc_disabled", default: "禁用硬件 DDC")
+                FoveaL10n.tr("settings.displays.ddc_auto", default: "自动 (硬件 DDC)"),
+                FoveaL10n.tr("settings.displays.ddc_soft_brightness", default: "仅软件调光"),
+                FoveaL10n.tr("settings.displays.ddc_disabled", default: "禁用 DDC")
             ]
             for (idx, title) in ddcTitles.enumerated() {
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -1739,8 +1745,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             }
             let ddcModeRow = wrapSettingRow(
                 iconTile: nil,
-                title: FoveaL10n.tr("settings.displays.ddc_mode_title", default: "硬件控制与调光方式"),
-                subtitle: FoveaL10n.tr("settings.displays.ddc_mode_subtitle", default: "调光无反应、闪烁或卡顿时，可改用软件调光或禁用 DDC"),
+                title: FoveaL10n.tr("settings.displays.ddc_mode_title", default: "调光方式"),
+                subtitle: FoveaL10n.tr("settings.displays.ddc_mode_subtitle", default: "调光异常或闪烁时可切换软件调光"),
                 control: ddcPopUp
             )
 
@@ -1752,8 +1758,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let volMenu = NSMenu()
             let volTitles = [
                 FoveaL10n.tr("settings.displays.vol_auto", default: "自动探测"),
-                FoveaL10n.tr("settings.displays.vol_force", default: "强制启用（兼容）"),
-                FoveaL10n.tr("settings.displays.vol_disable", default: "隐藏并禁用")
+                FoveaL10n.tr("settings.displays.vol_force", default: "强制启用"),
+                FoveaL10n.tr("settings.displays.vol_disable", default: "禁用并隐藏")
             ]
             for (idx, title) in volTitles.enumerated() {
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -1768,11 +1774,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 self?.applyVolumeControlMode(tag, for: uuid)
             }
             let volSubtitle = isDDCDisabled
-                ? FoveaL10n.tr("settings.displays.vol_ddc_disabled", default: "已禁用硬件 DDC，显示器硬件音量控制暂不可用")
-                : FoveaL10n.tr("settings.displays.vol_mode_subtitle", default: "显示器带扬声器但未显示音量条时可选强制启用，无需硬件音量则隐藏")
+                ? FoveaL10n.tr("settings.displays.vol_ddc_disabled", default: "已禁用 DDC，硬件音量不可用")
+                : FoveaL10n.tr("settings.displays.vol_mode_subtitle", default: "未识别扬声器时可强制启用")
             let volumeModeRow = wrapSettingRow(
                 iconTile: nil,
-                title: FoveaL10n.tr("settings.displays.vol_mode_title", default: "显示器音量控制"),
+                title: FoveaL10n.tr("settings.displays.vol_mode_title", default: "硬件音量"),
                 subtitle: volSubtitle,
                 control: volPopUp
             )
@@ -1786,7 +1792,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 ]
             )
             let calibrationSection = makeSettingsSectionCard(
-                title: FoveaL10n.tr("settings.section.calibration", default: "亮度与尺寸校准"),
+                title: FoveaL10n.tr("settings.section.calibration", default: "校准"),
                 rows: [
                     [buildManualMaxNitsRow(for: display)],
                     [buildManualDiagonalRow(for: display)]
@@ -1833,12 +1839,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let diagRow = wrapSettingRow(
             iconTile: nil,
             title: FoveaL10n.tr("settings.displays.diag_title", default: "诊断日志"),
-            subtitle: FoveaL10n.tr("settings.displays.privacy_note", default: "诊断日志不含个人隐私"),
+            subtitle: FoveaL10n.tr("settings.displays.privacy_note", default: "不含个人隐私"),
             control: actionsStack
         )
 
         return makeSettingsSectionCard(
-            title: FoveaL10n.tr("settings.section.diagnostics", default: "故障排查与诊断"),
+            title: FoveaL10n.tr("settings.section.diagnostics", default: "诊断"),
             rows: [[diagRow]]
         )
     }
@@ -1847,7 +1853,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         iconName: String,
         iconTint: NSColor,
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         isOn: Bool,
         action: Selector,
         leadingIndent: CGFloat = 0
@@ -1865,7 +1871,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func wrapSettingRow(
         iconTile: FoveaIconTileView?,
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         control: NSView,
         leadingIndent: CGFloat = 0
     ) -> NSView {
@@ -1879,12 +1885,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         titleLabel.maximumNumberOfLines = 1
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
-        subtitleLabel.font = FoveaTypography.caption
-        subtitleLabel.textColor = FoveaColor.subtleSubtitle
-        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var textViews: [NSView] = [titleLabel]
+        if let subtitle, !subtitle.isEmpty {
+            let subtitleLabel = NSTextField(wrappingLabelWithString: subtitle)
+            subtitleLabel.font = FoveaTypography.caption
+            subtitleLabel.textColor = FoveaColor.subtleSubtitle
+            subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            textViews.append(subtitleLabel)
+        }
 
-        let textCol = NSStackView(views: [titleLabel, subtitleLabel])
+        let textCol = NSStackView(views: textViews)
         textCol.orientation = .vertical
         textCol.alignment = .leading
         textCol.spacing = FoveaGestalt.atomicGap
@@ -1967,7 +1977,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         launchAtLoginSwitch?.state = (launchEnabled || needsApproval) ? .on : .off
         if needsApproval {
             launchTransientError = nil
-            launchStatusLabel?.stringValue = "需要在「系统设置 → 通用 → 登录项」中允许 Fovea 在后台运行。"
+            launchStatusLabel?.stringValue = FoveaL10n.tr(
+                "settings.general.launch_approval",
+                default: "请在系统设置 → 通用 → 登录项中允许 Fovea 后台运行"
+            )
             launchStatusLabel?.isHidden = false
         } else if let err = launchTransientError {
             launchStatusLabel?.stringValue = err
@@ -2005,8 +2018,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if let footerLabel = shortcutsFooterLabel {
             let hasBuiltin = actions.currentDisplays().contains(where: \.isBuiltin)
             footerLabel.stringValue = hasBuiltin
-                ? FoveaL10n.tr("settings.shortcuts.footer_builtin", default: "提示：按住 ⌥ 临时调节内置屏，按住 ⌥+⇧ 精细微调")
-                : FoveaL10n.tr("settings.shortcuts.footer_external", default: "提示：按住 ⌥+⇧ 可进行精细微调")
+                ? FoveaL10n.tr("settings.shortcuts.footer_builtin", default: "按住 ⌥ 调节内置屏，⌥+⇧ 精细微调")
+                : FoveaL10n.tr("settings.shortcuts.footer_external", default: "按住 ⌥+⇧ 精细微调")
         }
         refreshAllHotkeysUI()
         refreshAccessibilityUI()
@@ -2034,13 +2047,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         axStatusLabel?.stringValue = trusted
             ? FoveaL10n.tr("settings.ax.authorized", default: "已授权")
             : FoveaL10n.tr("settings.ax.unauthorized", default: "未授权")
-        axStatusTitleLabel?.stringValue = trusted ? "媒体键接管已就绪" : "需要授予辅助功能权限"
+        axStatusTitleLabel?.stringValue = trusted
+            ? FoveaL10n.tr("settings.ax.status_ready", default: "媒体键接管已就绪")
+            : FoveaL10n.tr("settings.ax.status_required", default: "需要辅助功能权限")
         axOpenSettingsButton?.setProminent(!trusted)
         axRequestButton?.isHidden = trusted
         if trusted {
-            axStatusSubtitleLabel?.stringValue = FoveaL10n.tr("settings.ax.subtitle_ok", default: "Fovea 已获得辅助功能权限，键盘亮度与音量媒体键接管可正常工作。")
+            axStatusSubtitleLabel?.stringValue = ""
+            axStatusSubtitleLabel?.isHidden = true
         } else {
-            axStatusSubtitleLabel?.stringValue = FoveaL10n.tr("settings.ax.subtitle_missing", default: "需要在「系统设置 → 隐私与安全性 → 辅助功能」中勾选 Fovea，才能接管 F1/F2 亮度键与 F10/F11/F12 音量键。")
+            axStatusSubtitleLabel?.stringValue = FoveaL10n.tr("settings.ax.subtitle_missing", default: "在系统设置 → 隐私与安全性 → 辅助功能中启用 Fovea")
+            axStatusSubtitleLabel?.isHidden = false
         }
     }
 
@@ -2071,7 +2088,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             settings.launchAtLogin = enabled
             launchTransientError = nil
             if actions.launchAtLoginRequiresApproval() {
-                launchStatusLabel?.stringValue = "已在系统登录项注册，请在「系统设置 → 登录项」中批准启用。"
+                launchStatusLabel?.stringValue = FoveaL10n.tr(
+                    "settings.general.launch_approval",
+                    default: "请在系统设置 → 通用 → 登录项中允许 Fovea 后台运行"
+                )
                 launchStatusLabel?.isHidden = false
                 actions.openLoginItemsSettings()
             } else {
@@ -2079,7 +2099,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             }
         case .failure(let error):
             sender.state = actions.isLaunchAtLoginEnabled() ? .on : .off
-            let message = "登录项设置失败：\(error.localizedDescription)（需从 Applications 中的 .app 运行）"
+            let message = FoveaL10n.trFormat(
+                "settings.general.launch_failed",
+                default: "登录项设置失败：%@",
+                error.localizedDescription
+            )
             launchTransientError = message
             launchStatusLabel?.stringValue = message
             launchStatusLabel?.isHidden = false
@@ -2166,7 +2190,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             if let autoPeak, let autoAvg {
                 statusText = FoveaL10n.trFormat(
                     "settings.displays.nits_manual_with_avg",
-                    default: "当前手动校准：%d nit（系统上报：峰值 %d nit · 全屏 %d nit）",
+                    default: "手动 %d nit（上报 %d / %d nit）",
                     manualInt,
                     Int(autoPeak.rounded()),
                     Int(autoAvg.rounded())
@@ -2174,34 +2198,34 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             } else if let autoPeak {
                 statusText = FoveaL10n.trFormat(
                     "settings.displays.nits_manual_with_auto",
-                    default: "当前手动校准：%d nit（系统上报：峰值 %d nit）",
+                    default: "手动 %d nit（上报 %d nit）",
                     manualInt,
                     Int(autoPeak.rounded())
                 )
             } else {
                 statusText = FoveaL10n.trFormat(
                     "settings.displays.nits_manual_only",
-                    default: "当前手动校准：%d nit（用于多屏真实亮度匹配）",
+                    default: "手动 %d nit",
                     manualInt
                 )
             }
         } else if let autoPeak, let autoAvg {
             statusText = FoveaL10n.trFormat(
                 "settings.displays.nits_auto_with_avg",
-                default: "自动读取：峰值 %d nit · 全屏平均 %d nit（可手动校准为实际 SDR 最高亮度）",
+                default: "自动 %d nit（全屏 %d nit）",
                 Int(autoPeak.rounded()),
                 Int(autoAvg.rounded())
             )
         } else if let autoPeak {
             statusText = FoveaL10n.trFormat(
                 "settings.displays.nits_auto_peak",
-                default: "自动读取：峰值 %d nit（用于多屏真实亮度匹配，可手动覆盖）",
+                default: "自动 %d nit",
                 Int(autoPeak.rounded())
             )
         } else {
             statusText = FoveaL10n.tr(
                 "settings.displays.nits_unreported",
-                default: "EDID 未上报峰值亮度；手动填写最高尼特可启用更精准的多屏尼特匹配"
+                default: "EDID 未上报，可手动设置"
             )
         }
 
@@ -2219,8 +2243,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         let buttonTitle = isUnsetValue
-            ? FoveaL10n.tr("settings.displays.set_action", default: "设置…")
-            : FoveaL10n.tr("settings.displays.edit_action", default: "编辑…")
+            ? FoveaL10n.tr("settings.displays.set_action", default: "设置")
+            : FoveaL10n.tr("settings.displays.edit_action", default: "编辑")
 
         let valueLabel = NSTextField(labelWithString: valueText)
         valueLabel.font = FoveaTypography.controlMono
@@ -2243,7 +2267,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         return wrapSettingRow(
             iconTile: nil,
-            title: FoveaL10n.tr("settings.displays.nits_title", default: "峰值亮度校准"),
+            title: FoveaL10n.tr("settings.displays.nits_title", default: "峰值亮度"),
             subtitle: statusText,
             control: trailing
         )
@@ -2252,10 +2276,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func promptManualMaxNits(for display: DisplayInfo) {
         let uuid = display.displayUUID
         let alert = NSAlert()
-        alert.messageText = FoveaL10n.tr("settings.displays.nits_alert_title", default: "设置显示器峰值亮度（尼特）")
+        alert.messageText = FoveaL10n.tr("settings.displays.nits_alert_title", default: "峰值亮度 (nit)")
         alert.informativeText = FoveaL10n.trFormat(
             "settings.displays.nits_alert_body",
-            default: "输入「%@」的实际最高亮度尼特数（40–10000，例如 SDR 屏填 300 或 400）；留空则恢复自动读取：",
+            default: "输入「%@」的峰值亮度（40–10000 nit），留空恢复自动",
             display.name
         )
         alert.alertStyle = .informational
@@ -2298,13 +2322,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func buildManualDiagonalRow(for display: DisplayInfo) -> NSView {
         let uuid = display.displayUUID
         let currentInches = settings.manualDiagonalInches(for: uuid)
-        let statusText = currentInches.map { FoveaL10n.trFormat("settings.displays.diagonal_current", default: "当前覆盖：%.1f 英寸（用于多屏对齐物理刻度）", $0) }
-            ?? FoveaL10n.tr("settings.displays.diagonal_auto", default: "自动读取屏幕物理尺寸；若多屏对齐比例不准，可手动指定对角线英寸")
+        let statusText = currentInches.map { FoveaL10n.trFormat("settings.displays.diagonal_current", default: "手动 %.1f 英寸", $0) }
+            ?? FoveaL10n.tr("settings.displays.diagonal_auto", default: "自动读取 EDID")
         let valueText = currentInches.map { FoveaL10n.trFormat("settings.displays.diagonal_value", default: "%.1f 英寸", $0) }
             ?? FoveaL10n.tr("settings.displays.value_auto", default: "自动")
         let buttonTitle = currentInches != nil
-            ? FoveaL10n.tr("settings.displays.edit_action", default: "编辑…")
-            : FoveaL10n.tr("settings.displays.set_action", default: "设置…")
+            ? FoveaL10n.tr("settings.displays.edit_action", default: "编辑")
+            : FoveaL10n.tr("settings.displays.set_action", default: "设置")
 
         let valueLabel = NSTextField(labelWithString: valueText)
         valueLabel.font = FoveaTypography.controlMono
@@ -2327,7 +2351,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         return wrapSettingRow(
             iconTile: nil,
-            title: FoveaL10n.tr("settings.displays.diagonal_title", default: "物理尺寸校准"),
+            title: FoveaL10n.tr("settings.displays.diagonal_title", default: "物理尺寸"),
             subtitle: statusText,
             control: trailing
         )
@@ -2336,15 +2360,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func promptManualDiagonalInches(for display: DisplayInfo) {
         let uuid = display.displayUUID
         let alert = NSAlert()
-        alert.messageText = "设置屏幕物理对角线尺寸"
-        alert.informativeText = "输入「\(display.name)」的实际对角线英寸数（5–120，如 27 或 31.5）；留空则恢复自动读取 EDID："
+        alert.messageText = FoveaL10n.tr("settings.displays.diagonal_alert_title", default: "物理对角线尺寸")
+        alert.informativeText = FoveaL10n.trFormat(
+            "settings.displays.diagonal_alert_body",
+            default: "输入「%@」的对角线英寸（5–120），留空恢复自动",
+            display.name
+        )
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "恢复自动")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: FoveaL10n.tr("common.save", default: "保存"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.restore_auto", default: "恢复自动"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
 
         let field = NSTextField(string: settings.manualDiagonalInches(for: uuid).map { String(format: "%.1f", $0) } ?? "")
-        field.placeholderString = "例如 27.0"
+        field.placeholderString = "27.0"
         field.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
         alert.accessoryView = field
 
@@ -2390,13 +2418,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             ]
             for display in displays {
                 options.append(.displays(uuids: [display.displayUUID]))
-                let suffix = display.spatialTag.map { "（\($0)）" } ?? ""
-                titles.append("仅 \(display.name)\(suffix)")
+                let suffix = display.spatialTag.map { " (\($0))" } ?? ""
+                titles.append(FoveaL10n.trFormat("settings.shortcuts.target_only", default: "仅 %@", "\(display.name)\(suffix)"))
             }
             let current = settings.brightnessKeyTarget
             if !options.contains(current) {
                 options.append(current)
-                titles.append("指定显示器组合")
+                titles.append(FoveaL10n.tr("settings.shortcuts.target_custom_group", default: "指定显示器组合"))
             }
             brightnessTargetOptions = options
 
@@ -2424,13 +2452,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let externals = displays.filter { !$0.isBuiltin }
             for ext in externals {
                 options.append(.displays(uuids: [ext.displayUUID]))
-                let suffix = ext.spatialTag.map { "（\($0)）" } ?? ""
-                titles.append("仅 \(ext.name)\(suffix)")
+                let suffix = ext.spatialTag.map { " (\($0))" } ?? ""
+                titles.append(FoveaL10n.trFormat("settings.shortcuts.target_only", default: "仅 %@", "\(ext.name)\(suffix)"))
             }
             let current = settings.volumeKeyTarget
             if !options.contains(current) {
                 options.append(current)
-                titles.append("指定显示器组合")
+                titles.append(FoveaL10n.tr("settings.shortcuts.target_custom_group", default: "指定显示器组合"))
             }
             volumeTargetOptions = options
 
@@ -2485,7 +2513,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if isRecording {
             button.isSubduedPlaceholder = false
             button.configure(
-                title: FoveaL10n.tr("settings.shortcuts.recording", default: "请按下组合键…"),
+                title: FoveaL10n.tr("settings.shortcuts.recording", default: "按下快捷键"),
                 symbolName: nil,
                 active: true,
                 accent: .systemOrange
@@ -2501,7 +2529,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         } else {
             button.isSubduedPlaceholder = true
             button.configure(
-                title: FoveaL10n.tr("settings.shortcuts.record", default: "点击录制"),
+                title: FoveaL10n.tr("settings.shortcuts.record", default: "录制"),
                 symbolName: nil,
                 active: false,
                 accent: .controlAccentColor
@@ -2525,18 +2553,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         guard let popUp = hotkeyTargetPopUp else { return }
         var options: [InputHotkeyTarget] = [.cursor, .allExternal]
-        var titles: [String] = ["光标所在外接屏", "所有外接显示器"]
+        var titles: [String] = [
+            FoveaL10n.tr("settings.shortcuts.target_cursor_external", default: "光标所在外接屏"),
+            FoveaL10n.tr("settings.shortcuts.target_all_external", default: "全部外接显示器")
+        ]
         let externals = actions.currentDisplays().filter { !$0.isBuiltin && !$0.isVirtual }
         for ext in externals {
             options.append(.display(uuid: ext.displayUUID))
-            let suffix = ext.spatialTag.map { "（\($0)）" } ?? ""
+            let suffix = ext.spatialTag.map { " (\($0))" } ?? ""
             titles.append("\(ext.name)\(suffix)")
         }
         let currentTarget = settings.inputHotkeyTarget
         if case .display(let savedUUID) = currentTarget,
            !options.contains(.display(uuid: savedUUID)) {
             options.append(.display(uuid: savedUUID))
-            titles.append("指定显示器（未连接）")
+            titles.append(FoveaL10n.tr("settings.shortcuts.target_disconnected", default: "指定显示器 (未连接)"))
         }
         hotkeyTargetOptions = options
 
@@ -2724,8 +2755,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             if isCustom {
                 let deleteBtn = FoveaIconButton(
                     symbolName: "trash",
-                    accessibilityLabel: "删除端口 \(labelText)",
-                    tooltip: "删除自定义端口",
+                    accessibilityLabel: FoveaL10n.trFormat("settings.displays.inputs_delete_a11y", default: "删除端口 %@", labelText),
+                    tooltip: FoveaL10n.tr("settings.displays.inputs_delete", default: "删除端口"),
                     pointSize: 11,
                     weight: .medium,
                     dimension: FoveaGestalt.inlineControlHeight
@@ -2774,7 +2805,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let footnote = NSTextField(wrappingLabelWithString: FoveaL10n.tr(
             "settings.displays.inputs_subtitle",
-            default: "隐藏多余信号源预设，或手动添加自定义端口码"
+            default: "开关可见端口，或添加自定义端口码"
         ))
         footnote.font = FoveaTypography.caption
         footnote.textColor = FoveaColor.subtleSubtitle
@@ -2814,18 +2845,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func promptAddCustomInputPort(for display: DisplayInfo) {
         let alert = NSAlert()
-        alert.messageText = "添加或重命名信号源端口"
-        alert.informativeText = "输入端口名称与 VCP 0x60 十六进制或十进制端口码（如 USB-C / 0x19 或 0xD0）："
+        alert.messageText = FoveaL10n.tr("settings.displays.inputs_alert_title", default: "自定义信号源端口")
+        alert.informativeText = FoveaL10n.tr("settings.displays.inputs_alert_body", default: "输入端口名称与 VCP 0x60 端口码（十六进制或十进制）")
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: FoveaL10n.tr("common.save", default: "保存"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
 
         let nameField = NSTextField(string: "")
-        nameField.placeholderString = "名称（如 USB-C / PS5）"
+        nameField.placeholderString = FoveaL10n.tr("settings.displays.inputs_name_placeholder", default: "名称 (如 USB-C)")
         nameField.frame = NSRect(x: 0, y: 32, width: 220, height: 24)
 
         let codeField = NSTextField(string: "")
-        codeField.placeholderString = "端口码（如 0x19 / 0xD0 / 27）"
+        codeField.placeholderString = FoveaL10n.tr("settings.displays.inputs_code_placeholder", default: "端口码 (如 0x19 / 27)")
         codeField.frame = NSRect(x: 0, y: 0, width: 220, height: 24)
 
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 60))
@@ -2929,7 +2960,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func handleCheckForUpdates() {
         guard !updateInProgress else { return }
         updateCheckTask?.cancel()
-        setUpdateStatus("正在检查 GitHub Releases 更新…", busy: true)
+        setUpdateStatus(FoveaL10n.tr("settings.update.checking", default: "正在检查更新"), busy: true)
 
         updateCheckTask = Task { @MainActor [weak self] in
             let result = await UpdateChecker.checkForUpdates()
@@ -2941,11 +2972,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
             switch result {
             case .success(.upToDate(let current)):
-                self.setUpdateStatus("当前已是最新版本 v\(current)", busy: false)
+                self.setUpdateStatus(FoveaL10n.trFormat("settings.update.up_to_date", default: "已是最新版本 v%@", current), busy: false)
                 FoveaFileLogger.shared.info("Update check: up to date (v\(current))", category: .updater)
 
             case .success(.available(let version, let downloadURL, let checksumURL, let assetName, let releasePageURL)):
-                self.setUpdateStatus("发现新版本 v\(version)", busy: false)
+                self.setUpdateStatus(FoveaL10n.trFormat("settings.update.available", default: "发现新版本 v%@", version), busy: false)
                 FoveaFileLogger.shared.info("Update check: found v\(version)", category: .updater)
                 guard self.window?.isVisible == true else { return }
                 self.presentUpdateAvailableAlert(
@@ -2981,20 +3012,20 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         let alert = NSAlert()
-        alert.messageText = "发现 Fovea 新版本 v\(version)"
+        alert.messageText = FoveaL10n.trFormat("settings.update.alert_title", default: "发现 Fovea v%@", version)
         if canAutoInstall {
-            alert.informativeText = "可自动下载、校验 SHA-256 与代码签名后原地覆盖安装并重启。"
-            alert.addButton(withTitle: "下载并安装")
-            alert.addButton(withTitle: "打开下载页")
-            alert.addButton(withTitle: "稍后")
+            alert.informativeText = FoveaL10n.tr("settings.update.alert_auto_body", default: "下载并校验后将自动安装并重启。")
+            alert.addButton(withTitle: FoveaL10n.tr("settings.update.install", default: "下载并安装"))
+            alert.addButton(withTitle: FoveaL10n.tr("settings.update.open_page", default: "打开下载页"))
+            alert.addButton(withTitle: FoveaL10n.tr("settings.update.later", default: "稍后"))
         } else {
             if case .ineligible(let reason) = eligibility {
-                alert.informativeText = "\(reason)。是否打开 GitHub Releases 页面手动下载？"
+                alert.informativeText = FoveaL10n.trFormat("settings.update.alert_manual_reason", default: "%@。是否前往下载页手动安装？", reason)
             } else {
-                alert.informativeText = "当前版本安装包需通过浏览器下载安装，是否打开 GitHub Releases 页面？"
+                alert.informativeText = FoveaL10n.tr("settings.update.alert_manual_body", default: "此版本需通过浏览器下载安装。")
             }
-            alert.addButton(withTitle: "打开下载页")
-            alert.addButton(withTitle: "稍后")
+            alert.addButton(withTitle: FoveaL10n.tr("settings.update.open_page", default: "打开下载页"))
+            alert.addButton(withTitle: FoveaL10n.tr("settings.update.later", default: "稍后"))
         }
 
         let response = alert.runModal()
@@ -3024,7 +3055,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         updateDownloader?.cancel()
         let downloader = AppUpdateDownloader()
         updateDownloader = downloader
-        setUpdateStatus("正在下载 v\(version) (0%)…", busy: true)
+        setUpdateStatus(FoveaL10n.trFormat("settings.update.downloading", default: "正在下载 v%@ (%d%%)", version, 0), busy: true)
 
         updateInstallTask = Task { @MainActor [weak self] in
             defer {
@@ -3045,13 +3076,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                         Task { @MainActor [weak self] in
                             guard let self, self.updateDownloader === downloader else { return }
                             let pct = Int((ratio * 100).rounded())
-                            self.setUpdateStatus("正在下载 v\(version) (\(pct)%)…", busy: true)
+                            self.setUpdateStatus(FoveaL10n.trFormat("settings.update.downloading", default: "正在下载 v%@ (%d%%)", version, pct), busy: true)
                         }
                     },
                     onPhaseVerify: { [weak self] in
                         Task { @MainActor [weak self] in
                             guard let self, self.updateDownloader === downloader else { return }
-                            self.setUpdateStatus("正在校验 SHA-256 与代码签名…", busy: true)
+                            self.setUpdateStatus(FoveaL10n.tr("settings.update.verifying", default: "正在校验安装包"), busy: true)
                         }
                     }
                 )
@@ -3072,13 +3103,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 case .warning(let reason):
                     let confirm = NSAlert()
                     confirm.alertStyle = .warning
-                    confirm.messageText = "签名身份变更提示"
+                    confirm.messageText = FoveaL10n.tr("settings.update.signature_warning_title", default: "签名变更提示")
                     confirm.informativeText = reason
-                    confirm.addButton(withTitle: "继续安装并重启")
-                    confirm.addButton(withTitle: "取消")
+                    confirm.addButton(withTitle: FoveaL10n.tr("settings.update.continue_install", default: "继续安装并重启"))
+                    confirm.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
                     guard confirm.runModal() == .alertFirstButtonReturn else {
                         try? FileManager.default.removeItem(at: prepared.workDirURL)
-                        self.setUpdateStatus("已取消更新安装", busy: false)
+                        self.setUpdateStatus(FoveaL10n.tr("settings.update.cancelled", default: "已取消更新"), busy: false)
                         return
                     }
                 }
@@ -3095,21 +3126,21 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func handleExportDiagnosticsLog() {
         let panel = NSSavePanel()
-        panel.title = "导出 Fovea 诊断日志"
+        panel.title = FoveaL10n.tr("settings.displays.export_log_title", default: "导出诊断日志")
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "fovea-diagnostics-\(formatter.string(from: Date())).log"
         panel.canCreateDirectories = true
 
         guard panel.runModal() == .OK, let destURL = panel.url else { return }
-        let reportHeader = actions.buildDiagnosticsReport() + "\n\n--- 滚动运行日志 ---\n"
+        let reportHeader = actions.buildDiagnosticsReport() + "\n\n--- Rolling Log ---\n"
         do {
             try FoveaFileLogger.shared.exportCombinedLog(header: reportHeader, to: destURL)
             NSWorkspace.shared.activateFileViewerSelecting([destURL])
         } catch {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "导出诊断日志失败"
+            alert.messageText = FoveaL10n.tr("settings.displays.export_log_failed", default: "导出日志失败")
             alert.informativeText = error.localizedDescription
             alert.runModal()
         }
@@ -3122,7 +3153,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         pb.setString(report, forType: .string)
 
         copyResetWorkItem?.cancel()
-        copyDiagnosticsButton?.title = "已复制"
+        copyDiagnosticsButton?.title = FoveaL10n.tr("common.copied", default: "已复制")
         let resetWork = DispatchWorkItem { [weak self] in
             self?.copyDiagnosticsButton?.title = FoveaL10n.tr("settings.displays.copy_diag", default: "复制诊断")
         }

@@ -165,6 +165,42 @@ final class AutomationAndRoutingTests: XCTestCase {
             FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["zh-Hans-CN"]),
             "zh-Hans"
         )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["ja-JP"]),
+            "ja"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["ko-KR"]),
+            "ko"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["de-AT"]),
+            "de"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["fr-CA"]),
+            "fr"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["es-MX"]),
+            "es"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["pt-PT"]),
+            "pt-BR"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["ru-RU"]),
+            "ru"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["it-IT"]),
+            "it"
+        )
+        XCTAssertEqual(
+            FoveaL10n.resolveLanguageCode(preferredOverride: nil, systemLanguages: ["nl-NL"]),
+            "en"
+        )
 
         let tmpRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("fovea-l10n-\(UUID().uuidString).bundle", isDirectory: true)

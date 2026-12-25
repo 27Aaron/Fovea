@@ -86,7 +86,7 @@ final class ScreenAlignmentController {
                 OSDEvent(
                     kind: .brightness,
                     displayID: targetID,
-                    displayName: "需要至少 2 台显示器才能进行屏幕对齐校准",
+                    displayName: FoveaL10n.tr("align.need_two_displays", default: "至少需要 2 台显示器"),
                     value: 0,
                     subtitle: ""
                 )
@@ -943,7 +943,7 @@ final class ScreenAlignmentController {
         workingSnapshot = session.originSnapshot
         seams = DisplayAlignmentMath.detectSeams(in: workingSnapshot)
         refreshEdgeVisualsInPlace()
-        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: "已取消拖拽", snapBadge: nil)
+        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.drag_cancelled", default: "已取消"), snapBadge: nil)
         scheduleReadoutClear()
     }
 
@@ -1174,9 +1174,9 @@ final class ScreenAlignmentController {
         recordUndoSnapshotIfChanged(from: previous, to: updated)
         let label: String
         switch mode {
-        case .leading: label = seam.isVerticalSeam ? "顶对齐" : "左对齐"
-        case .center: label = "居中对齐"
-        case .trailing: label = seam.isVerticalSeam ? "底对齐" : "右对齐"
+        case .leading: label = seam.isVerticalSeam ? FoveaL10n.tr("align.top", default: "顶对齐") : FoveaL10n.tr("align.left", default: "左对齐")
+        case .center: label = FoveaL10n.tr("align.center", default: "居中")
+        case .trailing: label = seam.isVerticalSeam ? FoveaL10n.tr("align.bottom", default: "底对齐") : FoveaL10n.tr("align.right", default: "右对齐")
         }
         commitSessionInFrame(updated, preferredLaserAxis: lastLaserGlobalAxis, readoutText: label, snapBadge: nil, preferredAnchorDisplayID: nil)
     }
@@ -1187,7 +1187,7 @@ final class ScreenAlignmentController {
         let previous = workingSnapshot
         let updated = DisplayAlignmentMath.swapSides(seam: seam, in: previous)
         recordUndoSnapshotIfChanged(from: previous, to: updated)
-        commitSessionInFrame(updated, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已互换位置", snapBadge: nil, preferredAnchorDisplayID: nil)
+        commitSessionInFrame(updated, preferredLaserAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.swapped", default: "已互换"), snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performUndo() {
@@ -1197,20 +1197,20 @@ final class ScreenAlignmentController {
             if originsDiffer(pendingOrigin, pendingWorking) {
                 redoStack.append(pendingWorking)
             }
-            commitSessionInFrame(pendingOrigin, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已撤销", snapBadge: nil, preferredAnchorDisplayID: nil)
+            commitSessionInFrame(pendingOrigin, preferredLaserAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.undone", default: "已撤销"), snapBadge: nil, preferredAnchorDisplayID: nil)
             return
         }
         cancelPendingNudgeDebounce()
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(workingSnapshot)
-        commitSessionInFrame(previous, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已撤销", snapBadge: nil, preferredAnchorDisplayID: nil)
+        commitSessionInFrame(previous, preferredLaserAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.undone", default: "已撤销"), snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performRedo() {
         commitPendingNudgeOriginToUndo()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(workingSnapshot)
-        commitSessionInFrame(next, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已重做", snapBadge: nil, preferredAnchorDisplayID: nil)
+        commitSessionInFrame(next, preferredLaserAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.redone", default: "已重做"), snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performRestoreSavedProfile() {
@@ -1220,14 +1220,14 @@ final class ScreenAlignmentController {
             return
         }
         recordUndoSnapshotIfChanged(from: workingSnapshot, to: restored)
-        commitSessionInFrame(restored, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已恢复保存的排列", snapBadge: nil, preferredAnchorDisplayID: nil)
+        commitSessionInFrame(restored, preferredLaserAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.restored_saved", default: "已恢复已存排列"), snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func performResetToInitial() {
         guard hasModifications else { return }
         commitPendingNudgeOriginToUndo()
         recordUndoSnapshotIfChanged(from: workingSnapshot, to: initialSnapshot)
-        commitSessionInFrame(initialSnapshot, preferredLaserAxis: lastLaserGlobalAxis, readoutText: "已还原初始排列", snapBadge: nil, preferredAnchorDisplayID: nil)
+        commitSessionInFrame(initialSnapshot, preferredLaserAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.reset_done", default: "已还原"), snapBadge: nil, preferredAnchorDisplayID: nil)
     }
 
     private func promptInlinePhysicalSizeCalibration() {
@@ -1240,10 +1240,10 @@ final class ScreenAlignmentController {
 
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "校准接缝两屏物理尺寸"
-        alert.informativeText = "输入屏幕对角线英寸数（5–120），留空则恢复 EDID 自动读取。修改后毫米/厘米标尺即时重算。"
-        alert.addButton(withTitle: "应用")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = FoveaL10n.tr("align.size_alert_title", default: "校准物理尺寸")
+        alert.informativeText = FoveaL10n.tr("align.size_alert_body", default: "输入对角线英寸（5–120），留空恢复自动")
+        alert.addButton(withTitle: FoveaL10n.tr("common.apply", default: "应用"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
 
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -1259,13 +1259,13 @@ final class ScreenAlignmentController {
 
             let saved = AppSettings.shared.manualDiagonalInches(for: disp.uuid)
             let field = NSTextField(string: saved.map { String(format: "%.1f", $0) } ?? "")
-            field.placeholderString = String(format: "自动 %.1f\"", disp.diagonalInches)
+            field.placeholderString = FoveaL10n.trFormat("align.size_auto_placeholder", default: "自动 %.1f\"", disp.diagonalInches)
             field.font = FoveaTypography.inlineControlMono
             field.alignment = .right
             field.translatesAutoresizingMaskIntoConstraints = false
             field.widthAnchor.constraint(equalToConstant: 86).isActive = true
 
-            let unit = NSTextField(labelWithString: "英寸")
+            let unit = NSTextField(labelWithString: FoveaL10n.tr("align.size_unit_in", default: "英寸"))
             unit.font = FoveaTypography.caption
             unit.textColor = .secondaryLabelColor
 
@@ -1334,7 +1334,7 @@ final class ScreenAlignmentController {
 
         refreshEdgeVisualsInPlace()
         updateControlPillAndPosition()
-        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: "标尺尺寸已更新", snapBadge: nil)
+        showLaserForActiveSeam(preferredAxis: lastLaserGlobalAxis, readoutText: FoveaL10n.tr("align.size_updated", default: "尺寸已更新"), snapBadge: nil)
         scheduleReadoutClear()
         controlPill?.makeKeyAndOrderFront(nil)
     }

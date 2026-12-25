@@ -6,7 +6,19 @@ import os
 import re
 import sys
 
-REQUIRED_LOCALES = ("zh-Hans", "en", "zh-Hant")
+REQUIRED_LOCALES = (
+    "de",
+    "en",
+    "es",
+    "fr",
+    "it",
+    "ja",
+    "ko",
+    "pt-BR",
+    "ru",
+    "zh-Hans",
+    "zh-Hant",
+)
 TR_CALL_RE = re.compile(r'\bFoveaL10n\.tr(?:Format)?\(\s*"([^"\\]+)"')
 PRINTF_SPEC_RE = re.compile(
     r"%(?:(?P<pos>\d+)\$)?[-+#0 ']*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|q|L|z|t|j)?(?P<conv>[@dDuUxXoOeEfFgGcCsSpaA%])"
@@ -67,6 +79,8 @@ def main() -> int:
             if state != "translated" or not isinstance(value, str) or not value.strip():
                 errors.append(f"Resources/Localizable.xcstrings: [l10n-untranslated] key '{key}' locale '{locale}' is not translated")
                 continue
+            if "..." in value or "\u2026" in value:
+                errors.append(f"Resources/Localizable.xcstrings: [l10n-ellipsis] key '{key}' locale '{locale}' contains forbidden ellipsis")
             specs = extract_format_specifiers(value)
             if base_specs is None:
                 base_specs = specs

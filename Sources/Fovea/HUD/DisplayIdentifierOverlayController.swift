@@ -14,8 +14,7 @@ final class DisplayIdentifierOverlayController {
 
     static let holdDuration: TimeInterval = 3.2
     private static let fadeDuration: TimeInterval = 0.28
-    private static let minCardWidth: CGFloat = 380
-    private static let maxCardWidth: CGFloat = 540
+    private static let fixedCardSize = NSSize(width: 492, height: 134)
 
     private var activePanels: [DisplayIdentifierPanel] = []
     private var dismissWorkItem: DispatchWorkItem?
@@ -50,16 +49,19 @@ final class DisplayIdentifierOverlayController {
             let descriptor = DisplayIdentifierFormatter.makeDescriptor(for: geometry, among: displays)
             let panel = makePanel(for: screen, descriptor: descriptor)
 
+            let targetFrame = panel.frame
             if reduceMotion {
                 panel.alphaValue = 1.0
                 panel.orderFrontRegardless()
             } else {
                 panel.alphaValue = 0.0
+                panel.setFrameOrigin(NSPoint(x: targetFrame.origin.x, y: targetFrame.origin.y - 10))
                 panel.orderFrontRegardless()
                 NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.18
+                    ctx.duration = 0.20
                     ctx.timingFunction = FoveaMotion.silkyDeceleration
                     panel.animator().alphaValue = 1.0
+                    panel.animator().setFrame(targetFrame, display: true)
                 }
             }
             activePanels.append(panel)
@@ -82,13 +84,8 @@ final class DisplayIdentifierOverlayController {
     }
 
     private func makePanel(for screen: NSScreen, descriptor: DisplayIdentifierDescriptor) -> DisplayIdentifierPanel {
+        let size = Self.fixedCardSize
         let cardView = DisplayIdentifierCardView(descriptor: descriptor)
-        cardView.layoutSubtreeIfNeeded()
-        let fitted = cardView.fittingSize
-        let size = NSSize(
-            width: min(Self.maxCardWidth, max(Self.minCardWidth, ceil(fitted.width))),
-            height: ceil(fitted.height)
-        )
         cardView.frame = NSRect(origin: .zero, size: size)
 
         let panel = DisplayIdentifierPanel(
@@ -136,7 +133,14 @@ final class DisplayIdentifierOverlayController {
             ctx.duration = Self.fadeDuration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             for panel in panelsToClose {
+                let endFrame = NSRect(
+                    x: panel.frame.origin.x,
+                    y: panel.frame.origin.y - 6,
+                    width: panel.frame.width,
+                    height: panel.frame.height
+                )
                 panel.animator().alphaValue = 0.0
+                panel.animator().setFrame(endFrame, display: true)
             }
         }, completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
@@ -162,22 +166,24 @@ final class DisplayIdentifierOverlayController {
 @MainActor
 private final class MiniBrightnessBarView: NSView {
     private let fraction: CGFloat
-    private let fillLayer = CALayer()
+    private let fillLayer = CAGradientLayer()
 
     init(percent: Int) {
         self.fraction = CGFloat(min(100, max(0, percent))) / 100.0
-        super.init(frame: NSRect(x: 0, y: 0, width: 44, height: 5))
+        super.init(frame: NSRect(x: 0, y: 0, width: 52, height: 6))
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 2.5
+        layer?.cornerRadius = 3
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        fillLayer.cornerRadius = 2.5
+        fillLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+        fillLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        fillLayer.cornerRadius = 3
         fillLayer.cornerCurve = .continuous
         layer?.addSublayer(fillLayer)
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 44),
-            heightAnchor.constraint(equalToConstant: 5)
+            widthAnchor.constraint(equalToConstant: 52),
+            heightAnchor.constraint(equalToConstant: 6)
         ])
         updateColors()
     }
@@ -190,7 +196,7 @@ private final class MiniBrightnessBarView: NSView {
     override func layout() {
         super.layout()
         foveaWithoutImplicitLayerActions {
-            let fillW = fraction <= 0.005 ? 0 : max(5, round(bounds.width * fraction))
+            let fillW = fraction <= 0.005 ? 0 : max(6, round(bounds.width * fraction))
             fillLayer.frame = NSRect(x: 0, y: 0, width: min(bounds.width, fillW), height: bounds.height)
         }
     }
@@ -206,8 +212,17 @@ private final class MiniBrightnessBarView: NSView {
             foveaWithoutImplicitLayerActions {
                 self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
                     .withAlphaComponent(isDark ? 0.14 : 0.10).cgColor
-                self.fillLayer.backgroundColor = (isDark ? NSColor.white : NSColor.controlAccentColor)
-                    .withAlphaComponent(isDark ? 0.88 : 0.85).cgColor
+                if isDark {
+                    self.fillLayer.colors = [
+                        NSColor(srgbRed: 1.0, green: 0.87, blue: 0.62, alpha: 0.96).cgColor,
+                        NSColor(srgbRed: 1.0, green: 0.98, blue: 0.94, alpha: 0.98).cgColor
+                    ]
+                } else {
+                    self.fillLayer.colors = [
+                        NSColor(srgbRed: 0.96, green: 0.62, blue: 0.16, alpha: 0.94).cgColor,
+                        NSColor(srgbRed: 0.99, green: 0.46, blue: 0.10, alpha: 0.96).cgColor
+                    ]
+                }
             }
         }
     }
@@ -216,7 +231,10 @@ private final class MiniBrightnessBarView: NSView {
 @MainActor
 private final class DisplayIdentifierCardView: NSView {
     private let effectView = NSVisualEffectView()
+    private let ambientWashLayer = CAGradientLayer()
+    private let topSpecularLayer = CAGradientLayer()
     private let badgeTile = NSView()
+    private let badgeSheenLayer = CAGradientLayer()
     private var badgeNumberLabel: NSTextField?
     private var badgeIconView: NSImageView?
     private let descriptor: DisplayIdentifierDescriptor
@@ -232,6 +250,20 @@ private final class DisplayIdentifierCardView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layout() {
+        super.layout()
+        foveaWithoutImplicitLayerActions {
+            ambientWashLayer.frame = effectView.bounds
+            topSpecularLayer.frame = CGRect(
+                x: 16,
+                y: effectView.bounds.height - 1.25,
+                width: max(0, effectView.bounds.width - 32),
+                height: 1.0
+            )
+            badgeSheenLayer.frame = badgeTile.bounds
+        }
+    }
+
     private func buildUI() {
         wantsLayer = true
 
@@ -240,18 +272,32 @@ private final class DisplayIdentifierCardView: NSView {
         effectView.state = .active
         effectView.wantsLayer = true
         effectView.clipsToBounds = true
-        effectView.layer?.cornerRadius = 20
+        effectView.layer?.cornerRadius = 22
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.borderWidth = 0.75
         effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
 
+        ambientWashLayer.startPoint = CGPoint(x: 0.0, y: 0.65)
+        ambientWashLayer.endPoint = CGPoint(x: 0.65, y: 0.35)
+        effectView.layer?.addSublayer(ambientWashLayer)
+
+        topSpecularLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+        topSpecularLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        topSpecularLayer.locations = [0.0, 0.25, 0.5, 0.75, 1.0]
+        effectView.layer?.addSublayer(topSpecularLayer)
+
         badgeTile.wantsLayer = true
         badgeTile.layer?.cornerRadius = 15
         badgeTile.layer?.cornerCurve = .continuous
         badgeTile.layer?.borderWidth = 0.75
+        badgeTile.layer?.masksToBounds = true
         badgeTile.translatesAutoresizingMaskIntoConstraints = false
+
+        badgeSheenLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        badgeSheenLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        badgeTile.layer?.addSublayer(badgeSheenLayer)
 
         if let number = descriptor.indexNumber {
             let numLabel = NSTextField(labelWithString: "\(number)")
@@ -459,23 +505,49 @@ private final class DisplayIdentifierCardView: NSView {
             let isDark = self.foveaIsDarkAppearance
             foveaWithoutImplicitLayerActions {
                 self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.18 : 0.10).cgColor
+                    .withAlphaComponent(isDark ? 0.20 : 0.11).cgColor
+
+                let specularPeak = NSColor.white.withAlphaComponent(isDark ? 0.30 : 0.65).cgColor
+                let specularEdge = NSColor.clear.cgColor
+                self.topSpecularLayer.colors = [
+                    specularEdge,
+                    specularPeak,
+                    specularPeak,
+                    specularPeak,
+                    specularEdge
+                ]
 
                 if self.descriptor.isMain {
+                    self.ambientWashLayer.colors = [
+                        NSColor.controlAccentColor.withAlphaComponent(isDark ? 0.14 : 0.08).cgColor,
+                        NSColor.clear.cgColor
+                    ]
                     self.badgeTile.layer?.backgroundColor = NSColor.controlAccentColor
                         .withAlphaComponent(isDark ? 0.26 : 0.16).cgColor
                     self.badgeTile.layer?.borderColor = NSColor.controlAccentColor
                         .withAlphaComponent(isDark ? 0.50 : 0.36).cgColor
+                    self.badgeSheenLayer.colors = [
+                        NSColor.white.withAlphaComponent(isDark ? 0.18 : 0.34).cgColor,
+                        NSColor.clear.cgColor
+                    ]
                     let fg = isDark
                         ? (NSColor.controlAccentColor.blended(withFraction: 0.45, of: .white) ?? .white)
                         : NSColor.controlAccentColor
                     self.badgeNumberLabel?.textColor = fg
                     self.badgeIconView?.contentTintColor = fg
                 } else {
+                    self.ambientWashLayer.colors = [
+                        (isDark ? NSColor.white : NSColor.black).withAlphaComponent(isDark ? 0.05 : 0.025).cgColor,
+                        NSColor.clear.cgColor
+                    ]
                     self.badgeTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                        .withAlphaComponent(isDark ? 0.10 : 0.06).cgColor
+                        .withAlphaComponent(isDark ? 0.11 : 0.07).cgColor
                     self.badgeTile.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                        .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+                        .withAlphaComponent(isDark ? 0.17 : 0.11).cgColor
+                    self.badgeSheenLayer.colors = [
+                        NSColor.white.withAlphaComponent(isDark ? 0.12 : 0.28).cgColor,
+                        NSColor.clear.cgColor
+                    ]
                     self.badgeNumberLabel?.textColor = .labelColor
                     self.badgeIconView?.contentTintColor = .labelColor
                 }

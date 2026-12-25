@@ -98,6 +98,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
     private var holdBlankSwitch: NSSwitch?
+    private var holdBlankConflictLabel: NSTextField?
+    private var shortcutsFooterLabel: NSTextField?
     private var brightnessTargetPopUp: FoveaPopUpButton?
     private var brightnessTargetOptions: [BrightnessKeyTarget] = []
     private var volumeTargetPopUp: FoveaPopUpButton?
@@ -360,6 +362,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
+        holdBlankConflictLabel = nil
+        shortcutsFooterLabel = nil
         brightnessTargetPopUp = nil
         brightnessTargetOptions = []
         volumeTargetPopUp = nil
@@ -778,7 +782,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             iconName: "sun.max.fill",
             iconTint: .systemOrange,
             title: "接管亮度按键（F1 / F2）",
-            subtitle: "根据鼠标光标所在屏幕自动调节对应内置或外接显示器亮度",
+            subtitle: "使用键盘亮度键控制内置与外接显示器，作用范围由下方目标决定",
             isOn: settings.interceptBrightnessKeys,
             action: #selector(handleInterceptBrightnessToggled(_:))
         )
@@ -788,7 +792,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             iconName: "speaker.wave.2.fill",
             iconTint: .systemTeal,
             title: "接管音量按键（F10 / F11 / F12）",
-            subtitle: "当系统默认输出为支持 DDC 的外接显示器时直接调节显示器硬件音量与静音",
+            subtitle: "使用键盘音量键直接控制支持 DDC 的外接显示器硬件音量与静音",
             isOn: settings.interceptVolumeKeys,
             action: #selector(handleInterceptVolumeToggled(_:))
         )
@@ -798,11 +802,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             iconName: "moon.zzz.fill",
             iconTint: .systemPurple,
             title: "长按亮度减 3 秒软熄屏（外接屏）",
-            subtitle: "未开启低于 0% 夜间调光时，降至 1% 松手再长按亮度减 3 秒可零亮度软熄屏，轻按亮度键即唤醒",
+            subtitle: "亮度降至最低后，再长按亮度减 3 秒可软熄屏，轻按亮度键即唤醒",
             isOn: settings.holdBrightnessDownToBlank,
             action: #selector(handleHoldBrightnessBlankToggled(_:))
         )
         holdBlankSwitch = holdSwitch
+
+        let holdConflict = NSTextField(wrappingLabelWithString: "已开启「低于 0% 夜间软件调光」，长按软熄屏暂不生效（可在「常规」中关闭）")
+        holdConflict.font = FoveaTypography.caption
+        holdConflict.textColor = .systemOrange
+        holdConflict.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        holdConflict.isHidden = !settings.allowSubZeroDimming
+        holdBlankConflictLabel = holdConflict
 
         let brightnessTargetLabel = NSTextField(labelWithString: "亮度键作用目标")
         brightnessTargetLabel.font = FoveaTypography.formLabel
@@ -832,6 +843,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         volTargetRow.alignment = .centerY
         volTargetRow.spacing = FoveaSpace.x3
 
+        keysStack.detachesHiddenViews = true
         keysStack.addArrangedSubview(brightRow)
         keysStack.addArrangedSubview(brightTargetRow)
         keysStack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -839,6 +851,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         keysStack.addArrangedSubview(volTargetRow)
         keysStack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         keysStack.addArrangedSubview(holdBlankRow)
+        keysStack.addArrangedSubview(holdConflict)
         for arranged in keysStack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: keysStack.widthAnchor).isActive = true
         }
@@ -938,10 +951,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             axStack.bottomAnchor.constraint(equalTo: axCard.bottomAnchor, constant: -FoveaSpace.x4)
         ])
 
+        if !actions.isAccessibilityTrusted() {
+            bodyStack.addArrangedSubview(axCard)
+        }
         bodyStack.addArrangedSubview(keysCard)
         bodyStack.addArrangedSubview(globalActionsCard)
         bodyStack.addArrangedSubview(inputHotkeysCard)
-        bodyStack.addArrangedSubview(axCard)
+        if actions.isAccessibilityTrusted() {
+            bodyStack.addArrangedSubview(axCard)
+        }
         for arranged in bodyStack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
         }
@@ -950,11 +968,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         scrollView.documentView = docContainer
         root.addSubview(scrollView)
 
-        let footer = makeUnifiedFooterBar(
+        let hasBuiltin = actions.currentDisplays().contains(where: \.isBuiltin)
+        let shortcutsTip = hasBuiltin
+            ? "提示：按住 ⌥ 临时调节内置屏，按住 ⌥+⇧ 精细微调"
+            : "提示：按住 ⌥+⇧ 可进行精细微调"
+        let (footer, footerLabel) = makeUnifiedFooterBarWithLabel(
             leadingIcon: "info.circle",
-            leadingText: "提示：按住 ⌥ 临时调节本机，按住 ⌥+⇧ 精细微调",
+            leadingText: shortcutsTip,
             trailingControl: nil
         )
+        shortcutsFooterLabel = footerLabel
         root.addSubview(footer)
         attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: footer.topAnchor)
 
@@ -1454,6 +1477,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         leadingText: String,
         trailingControl: NSView?
     ) -> NSView {
+        makeUnifiedFooterBarWithLabel(
+            leadingIcon: leadingIcon,
+            leadingText: leadingText,
+            trailingControl: trailingControl
+        ).0
+    }
+
+    private func makeUnifiedFooterBarWithLabel(
+        leadingIcon: String?,
+        leadingText: String,
+        trailingControl: NSView?
+    ) -> (NSView, NSTextField) {
         let bar = NSView()
         bar.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1513,7 +1548,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         NSLayoutConstraint.activate(constraints)
-        return bar
+        return (bar, textLabel)
     }
 
     private func rebuildDisplaysSelectionUI(preserveScrollPosition: Bool) {
@@ -1930,6 +1965,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
+        holdBlankSwitch?.isEnabled = !settings.allowSubZeroDimming
+        holdBlankConflictLabel?.isHidden = !settings.allowSubZeroDimming
+        if let footerLabel = shortcutsFooterLabel {
+            let hasBuiltin = actions.currentDisplays().contains(where: \.isBuiltin)
+            footerLabel.stringValue = hasBuiltin
+                ? "提示：按住 ⌥ 临时调节内置屏，按住 ⌥+⇧ 精细微调"
+                : "提示：按住 ⌥+⇧ 可进行精细微调"
+        }
         refreshAllHotkeysUI()
         refreshAccessibilityUI()
         if activeTab == .displays && !isUpdatingDisplayAdvancedSetting {

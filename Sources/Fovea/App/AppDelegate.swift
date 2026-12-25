@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MediaKeyService.shared.syncWithSettings()
         AutoBrightnessService.shared.syncWithSettings()
         EdgeCrossingService.shared.syncWithSettings()
+        StandaloneVirtualDisplayManager.shared.autoCreateAtLaunch()
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
         scheduleAlignmentProfileAutoRestoreIfNeeded()

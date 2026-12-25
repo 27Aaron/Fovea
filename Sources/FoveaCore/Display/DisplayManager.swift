@@ -168,6 +168,7 @@ public final class DisplayManager {
         BrightnessService.shared.stopObservingAllNativeBrightness()
         BrightnessBoostService.shared.prepareForTermination()
         KeepAwakeService.shared.prepareForTermination()
+        StandaloneVirtualDisplayManager.shared.tearDownAll()
         onWillTerminate?()
         BrightnessScreenOffController.shared.restoreAllSoftBlanked()
         _ = DisplayPowerService.shared.restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: true)

@@ -38,6 +38,14 @@ final class MenuPanelViewController: NSViewController {
         weight: .medium,
         dimension: 24
     )
+    private let virtualDisplayButton = FoveaIconButton(
+        symbolName: "plus.rectangle.on.rectangle",
+        accessibilityLabel: "虚拟显示器",
+        tooltip: "创建或管理独立虚拟屏",
+        pointSize: 12,
+        weight: .medium,
+        dimension: 24
+    )
     private let refreshButton = FoveaIconButton(
         symbolName: "arrow.clockwise",
         accessibilityLabel: "刷新显示器",
@@ -203,6 +211,7 @@ final class MenuPanelViewController: NSViewController {
     func resetInteractiveStates() {
         identifyButton.resetInteractionState()
         alignButton.resetInteractionState()
+        virtualDisplayButton.resetInteractionState()
         refreshButton.resetInteractionState()
         settingsButton.resetInteractionState()
         quitButton.resetInteractionState()
@@ -451,6 +460,9 @@ final class MenuPanelViewController: NSViewController {
         alignButton.target = self
         alignButton.action = #selector(handleAlign)
 
+        virtualDisplayButton.target = self
+        virtualDisplayButton.action = #selector(handleVirtualDisplayMenu)
+
         refreshButton.target = self
         refreshButton.action = #selector(handleRefresh)
 
@@ -466,7 +478,7 @@ final class MenuPanelViewController: NSViewController {
         leftStack.spacing = 5
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let rightStack = NSStackView(views: [identifyButton, alignButton, refreshButton, settingsButton, quitButton])
+        let rightStack = NSStackView(views: [identifyButton, alignButton, virtualDisplayButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.distribution = .gravityAreas
@@ -806,6 +818,194 @@ final class MenuPanelViewController: NSViewController {
         settings.keepAwakeDisplaysOn.toggle()
         KeepAwakeService.shared.syncAssertionType()
         syncSystemToolsUI()
+    }
+
+    @objc private func handleVirtualDisplayMenu() {
+        let manager = StandaloneVirtualDisplayManager.shared
+        let menu = NSMenu()
+
+        if !manager.configs.isEmpty {
+            let header = NSMenuItem(title: "已保存的虚拟屏（点击开/关）", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+
+            for config in manager.configs {
+                let active = manager.isActive(id: config.id)
+                let item = NSMenuItem(
+                    title: "\(config.name)（\(config.summaryLabel)）",
+                    action: #selector(handleToggleStandaloneVirtualMenu(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = config.id.uuidString
+                item.state = active ? .on : .off
+
+                let submenu = NSMenu()
+                let toggleSub = NSMenuItem(
+                    title: active ? "关闭虚拟屏" : "启用虚拟屏",
+                    action: #selector(handleToggleStandaloneVirtualMenu(_:)),
+                    keyEquivalent: ""
+                )
+                toggleSub.target = self
+                toggleSub.representedObject = config.id.uuidString
+                submenu.addItem(toggleSub)
+
+                let autoSub = NSMenuItem(
+                    title: "启动时自动创建",
+                    action: #selector(handleToggleStandaloneAutoCreateMenu(_:)),
+                    keyEquivalent: ""
+                )
+                autoSub.target = self
+                autoSub.representedObject = config.id.uuidString
+                autoSub.state = config.autoCreate ? .on : .off
+                submenu.addItem(autoSub)
+
+                submenu.addItem(.separator())
+                let deleteSub = NSMenuItem(
+                    title: "删除此虚拟屏",
+                    action: #selector(handleDeleteStandaloneVirtualMenu(_:)),
+                    keyEquivalent: ""
+                )
+                deleteSub.target = self
+                deleteSub.representedObject = config.id.uuidString
+                submenu.addItem(deleteSub)
+
+                item.submenu = submenu
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+
+        let createHeader = NSMenuItem(title: "快速新建虚拟屏（60Hz HiDPI）", action: nil, keyEquivalent: "")
+        createHeader.isEnabled = false
+        menu.addItem(createHeader)
+
+        for preset in VirtualDisplayConfig.commonPresets {
+            let item = NSMenuItem(
+                title: preset.label,
+                action: #selector(handleQuickCreateVirtualDisplay(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = NSValue(size: NSSize(width: preset.width, height: preset.height))
+            menu.addItem(item)
+        }
+
+        menu.addItem(.separator())
+        let customItem = NSMenuItem(
+            title: "自定义虚拟屏…",
+            action: #selector(handleCustomCreateVirtualDisplay),
+            keyEquivalent: ""
+        )
+        customItem.target = self
+        menu.addItem(customItem)
+
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            virtualDisplayButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: virtualDisplayButton)
+    }
+
+    @objc private func handleToggleStandaloneVirtualMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw) else { return }
+        let manager = StandaloneVirtualDisplayManager.shared
+        let next = !manager.isActive(id: id)
+        Task { @MainActor in
+            _ = await manager.setActive(next, for: id)
+        }
+    }
+
+    @objc private func handleToggleStandaloneAutoCreateMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let id = UUID(uuidString: raw),
+              var config = StandaloneVirtualDisplayManager.shared.configs.first(where: { $0.id == id }) else {
+            return
+        }
+        config.autoCreate.toggle()
+        Task { @MainActor in
+            _ = await StandaloneVirtualDisplayManager.shared.update(config)
+        }
+    }
+
+    @objc private func handleDeleteStandaloneVirtualMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw) else { return }
+        Task { @MainActor in
+            await StandaloneVirtualDisplayManager.shared.remove(id: id)
+        }
+    }
+
+    @objc private func handleQuickCreateVirtualDisplay(_ sender: NSMenuItem) {
+        guard let size = (sender.representedObject as? NSValue)?.sizeValue else { return }
+        let w = Int(size.width)
+        let h = Int(size.height)
+        let config = VirtualDisplayConfig(
+            name: "虚拟屏 \(w)×\(h)",
+            width: w,
+            height: h,
+            refreshRate: 60,
+            hiDPI: true,
+            autoCreate: false
+        )
+        Task { @MainActor in
+            _ = await StandaloneVirtualDisplayManager.shared.add(config, activate: true)
+        }
+    }
+
+    @objc private func handleCustomCreateVirtualDisplay() {
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer { PanelDismissSuppressor.shared.endSuppression(token, lingerNanoseconds: 350_000_000) }
+
+        let alert = NSAlert()
+        alert.messageText = "新建独立虚拟屏"
+        alert.informativeText = "设置虚拟屏名称、逻辑分辨率与刷新率（默认启用 2× HiDPI）："
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "创建并启用")
+        alert.addButton(withTitle: "取消")
+
+        let nameField = NSTextField(string: "Fovea 虚拟屏")
+        nameField.placeholderString = "名称"
+        let widthField = NSTextField(string: "2560")
+        widthField.placeholderString = "宽度"
+        let heightField = NSTextField(string: "1440")
+        heightField.placeholderString = "高度"
+        let hzField = NSTextField(string: "60")
+        hzField.placeholderString = "Hz"
+
+        nameField.frame = NSRect(x: 0, y: 36, width: 240, height: 24)
+        widthField.frame = NSRect(x: 0, y: 4, width: 76, height: 24)
+        let xLabel = NSTextField(labelWithString: "×")
+        xLabel.frame = NSRect(x: 80, y: 6, width: 14, height: 20)
+        heightField.frame = NSRect(x: 96, y: 4, width: 76, height: 24)
+        hzField.frame = NSRect(x: 180, y: 4, width: 60, height: 24)
+
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 64))
+        accessory.addSubview(nameField)
+        accessory.addSubview(widthField)
+        accessory.addSubview(xLabel)
+        accessory.addSubview(heightField)
+        accessory.addSubview(hzField)
+        alert.accessoryView = accessory
+        alert.window.initialFirstResponder = nameField
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let w = Int(widthField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 2560
+        let h = Int(heightField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 1440
+        let hz = Double(hzField.stringValue.trimmingCharacters(in: .whitespaces)) ?? 60
+        let config = VirtualDisplayConfig(
+            name: nameField.stringValue,
+            width: w,
+            height: h,
+            refreshRate: hz,
+            hiDPI: true,
+            autoCreate: false
+        )
+        Task { @MainActor in
+            _ = await StandaloneVirtualDisplayManager.shared.add(config, activate: true)
+        }
     }
 
     private func buildEmptyState() {

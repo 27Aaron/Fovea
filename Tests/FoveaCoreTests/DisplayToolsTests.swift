@@ -225,4 +225,45 @@ final class DisplayToolsTests: XCTestCase {
             .disableBuiltin
         )
     }
+
+    func testVirtualDisplayConfigSpecAndLossyStoreRecovery() throws {
+        let fixedID = UUID(uuidString: "12345678-1234-5678-9ABC-DEF012345678")!
+        let config = VirtualDisplayConfig(
+            id: fixedID,
+            name: "  测试虚拟屏  ",
+            width: 2560,
+            height: 1440,
+            refreshRate: 120,
+            hiDPI: true,
+            autoCreate: true
+        )
+        XCTAssertEqual(config.name, "测试虚拟屏")
+        XCTAssertEqual(config.derivedProductID, 0x1234_5678)
+
+        let spec = config.buildSpec()
+        XCTAssertEqual(spec.maxPixelsWide, 5120)
+        XCTAssertEqual(spec.maxPixelsHigh, 2880)
+        XCTAssertEqual(spec.serialNumber, VirtualDisplayService.standaloneSerialMarker)
+        XCTAssertEqual(spec.modes.count, 2)
+        XCTAssertEqual(spec.modes[0].refreshRate, 120)
+
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fovea-vd-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let fileURL = tmpDir.appendingPathComponent("virtual-displays.json")
+
+        XCTAssertTrue(VirtualDisplayStore.save([config], to: fileURL))
+        let loaded = VirtualDisplayStore.load(from: fileURL)
+        XCTAssertEqual(loaded, [config])
+
+        // Inject a malformed entry alongside a valid one to verify lossy recovery + `.bad` backup.
+        let validData = try JSONEncoder().encode(config)
+        let validJSON = String(data: validData, encoding: .utf8)!
+        let corruptJSON = "[\(validJSON), {\"bad\": 123}]"
+        try corruptJSON.data(using: .utf8)!.write(to: fileURL)
+
+        let recovered = VirtualDisplayStore.load(from: fileURL)
+        XCTAssertEqual(recovered, [config])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.appendingPathExtension("bad").path))
+    }
 }

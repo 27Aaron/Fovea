@@ -467,6 +467,12 @@ public final class BrightnessService: @unchecked Sendable {
                 BrightnessBoostService.shared.syncOverlay(for: display)
             }
         }
+        if display.isBuiltin {
+            DisplayNotifications.postBuiltinBrightnessDidChange(
+                displayID: displayID,
+                percent: Double(clamped)
+            )
+        }
     }
 
     @MainActor
@@ -557,8 +563,13 @@ public final class BrightnessService: @unchecked Sendable {
     }
 
     @MainActor
-    public func setBrightness(_ percent: Int, for display: DisplayInfo) {
+    public func setBrightness(
+        _ percent: Int,
+        for display: DisplayInfo,
+        isAutoAdjust: Bool = false
+    ) {
         cancelAnimation(for: display.displayID)
+        notifyManualAdjustmentIfNeeded(Double(percent), for: display, isAutoAdjust: isAutoAdjust)
         applyBrightnessStep(Double(percent), for: display, persistSoftware: true)
     }
 
@@ -567,7 +578,8 @@ public final class BrightnessService: @unchecked Sendable {
     public func setBrightnessSmooth(
         _ percent: Double,
         for display: DisplayInfo,
-        duration: TimeInterval = 0.22
+        duration: TimeInterval = 0.22,
+        isAutoAdjust: Bool = false
     ) {
         let maxLevel = Double(display.maxBrightness)
         let clampedTarget = min(maxLevel, max(0.0, percent))
@@ -577,9 +589,11 @@ public final class BrightnessService: @unchecked Sendable {
         guard AppSettings.shared.smoothBrightnessChanges,
               abs(clampedTarget - start) > 0.5,
               duration > 0 else {
-            setBrightness(Int(clampedTarget.rounded()), for: display)
+            setBrightness(Int(clampedTarget.rounded()), for: display, isAutoAdjust: isAutoAdjust)
             return
         }
+
+        notifyManualAdjustmentIfNeeded(clampedTarget, for: display, isAutoAdjust: isAutoAdjust)
 
         let animator = animators[displayID] ?? BrightnessAnimator()
         animators[displayID] = animator
@@ -604,6 +618,27 @@ public final class BrightnessService: @unchecked Sendable {
                 for: display,
                 persistSoftware: isLast,
                 skipDuplicateDDC: &lastDDCWritten
+            )
+        }
+    }
+
+    @MainActor
+    private func notifyManualAdjustmentIfNeeded(
+        _ targetPercent: Double,
+        for display: DisplayInfo,
+        isAutoAdjust: Bool
+    ) {
+        guard !isAutoAdjust else { return }
+        let clamped = min(Double(display.maxBrightness), max(0.0, targetPercent))
+        if display.isBuiltin {
+            DisplayNotifications.postBuiltinBrightnessManualAdjust(
+                displayID: display.displayID,
+                value: clamped
+            )
+        } else if !display.isVirtual {
+            DisplayNotifications.postExternalBrightnessManualAdjust(
+                displayID: display.displayID,
+                value: clamped
             )
         }
     }

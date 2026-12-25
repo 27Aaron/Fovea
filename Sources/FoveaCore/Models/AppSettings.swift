@@ -15,6 +15,9 @@ public final class AppSettings {
         static let showCombinedBrightnessSlider = "fovea.showCombinedBrightnessSlider"
         static let matchBrightnessByLuminance = "fovea.matchBrightnessByLuminance"
         static let combinedBuiltinBrightnessFactor = "fovea.combinedBuiltinBrightnessFactor"
+        static let autoBrightnessEnabled = "fovea.autoBrightnessEnabled"
+        static let autoBrightnessRelativeMode = "fovea.autoBrightnessRelativeMode"
+        static let autoBrightnessSensitivity = "fovea.autoBrightnessSensitivity"
         static let holdBrightnessDownToBlank = "fovea.holdBrightnessDownToBlank"
         static let launchAtLogin = "fovea.launchAtLogin"
         static let showOSD = "fovea.showOSD"
@@ -115,6 +118,40 @@ public final class AppSettings {
             let clamped = CombinedBrightnessMath.clampBuiltinAdjustment(newValue)
             guard abs(clamped - combinedBuiltinBrightnessFactor) > 0.001 else { return }
             defaults.set(clamped, forKey: Keys.combinedBuiltinBrightnessFactor)
+            postChanged()
+        }
+    }
+
+    public var autoBrightnessEnabled: Bool {
+        get { defaults.object(forKey: Keys.autoBrightnessEnabled) as? Bool ?? false }
+        set {
+            guard newValue != autoBrightnessEnabled else { return }
+            defaults.set(newValue, forKey: Keys.autoBrightnessEnabled)
+            postChanged()
+        }
+    }
+
+    public var autoBrightnessRelativeMode: Bool {
+        get { defaults.object(forKey: Keys.autoBrightnessRelativeMode) as? Bool ?? true }
+        set {
+            guard newValue != autoBrightnessRelativeMode else { return }
+            defaults.set(newValue, forKey: Keys.autoBrightnessRelativeMode)
+            postChanged()
+        }
+    }
+
+    public var autoBrightnessSensitivity: Double {
+        get {
+            guard let raw = defaults.object(forKey: Keys.autoBrightnessSensitivity) as? Double,
+                  raw.isFinite else {
+                return 1.0
+            }
+            return min(1.5, max(0.5, raw))
+        }
+        set {
+            let clamped = newValue.isFinite ? min(1.5, max(0.5, newValue)) : 1.0
+            guard abs(clamped - autoBrightnessSensitivity) > 0.001 else { return }
+            defaults.set(clamped, forKey: Keys.autoBrightnessSensitivity)
             postChanged()
         }
     }

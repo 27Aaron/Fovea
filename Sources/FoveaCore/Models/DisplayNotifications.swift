@@ -7,6 +7,9 @@ public extension Notification.Name {
     static let foveaOSDShouldShow = Notification.Name("com.fovea.app.osdShouldShow")
     static let foveaPanelSuppressDismissChanged = Notification.Name("com.fovea.app.panelSuppressDismissChanged")
     static let foveaSettingsDidChange = Notification.Name("com.fovea.app.settingsDidChange")
+    static let foveaBuiltinBrightnessDidChange = Notification.Name("com.fovea.app.builtinBrightnessDidChange")
+    static let foveaExternalBrightnessManualAdjust = Notification.Name("com.fovea.app.externalBrightnessManualAdjust")
+    static let foveaBuiltinBrightnessManualAdjust = Notification.Name("com.fovea.app.builtinBrightnessManualAdjust")
 }
 
 public enum DisplayNotificationKey {
@@ -14,6 +17,7 @@ public enum DisplayNotificationKey {
     public static let displayUUID = "displayUUID"
     public static let osdEvent = "osdEvent"
     public static let suppressDismiss = "suppressDismiss"
+    public static let brightnessValue = "brightnessValue"
 }
 
 public struct OSDEvent: Equatable, Sendable {
@@ -93,5 +97,50 @@ public enum DisplayNotifications {
 
     public static func suppressDismissValue(from notification: Notification) -> Bool? {
         notification.userInfo?[DisplayNotificationKey.suppressDismiss] as? Bool
+    }
+
+    public static func postBuiltinBrightnessDidChange(
+        displayID: CGDirectDisplayID,
+        percent: Double,
+        center: NotificationCenter = .default
+    ) {
+        center.post(
+            name: .foveaBuiltinBrightnessDidChange,
+            object: nil,
+            userInfo: [
+                DisplayNotificationKey.displayID: displayID,
+                DisplayNotificationKey.brightnessValue: percent
+            ]
+        )
+    }
+
+    public static func postExternalBrightnessManualAdjust(
+        displayID: CGDirectDisplayID,
+        value: Double,
+        center: NotificationCenter = .default
+    ) {
+        center.post(
+            name: .foveaExternalBrightnessManualAdjust,
+            object: nil,
+            userInfo: [
+                DisplayNotificationKey.displayID: displayID,
+                DisplayNotificationKey.brightnessValue: value
+            ]
+        )
+    }
+
+    public static func postBuiltinBrightnessManualAdjust(
+        displayID: CGDirectDisplayID,
+        value: Double,
+        center: NotificationCenter = .default
+    ) {
+        center.post(
+            name: .foveaBuiltinBrightnessManualAdjust,
+            object: nil,
+            userInfo: [
+                DisplayNotificationKey.displayID: displayID,
+                DisplayNotificationKey.brightnessValue: value
+            ]
+        )
     }
 }

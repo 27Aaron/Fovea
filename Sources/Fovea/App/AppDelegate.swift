@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             BrightnessScreenOffController.shared.handleBrightnessKeyEvent(event)
         }
         MediaKeyService.shared.syncWithSettings()
+        AutoBrightnessService.shared.syncWithSettings()
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
         scheduleAlignmentProfileAutoRestoreIfNeeded()
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alignmentAutoRestoreTask = nil
         DisplayIdentifierOverlayController.shared.tearDown()
         MediaKeyService.shared.stop()
+        AutoBrightnessService.shared.stop()
         GlobalHotkeyService.shared.stop()
         DisplayManager.shared.prepareForTermination()
 
@@ -432,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if AppSettings.shared.autoRestoreAlignmentLayout {
                     self?.scheduleAlignmentProfileAutoRestoreIfNeeded()
                 }
+                AutoBrightnessService.shared.syncWithSettings()
                 self?.panelViewController?.refreshAllCards()
             }
         }

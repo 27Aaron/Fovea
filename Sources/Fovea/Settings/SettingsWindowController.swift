@@ -79,6 +79,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var smoothBrightnessSwitch: NSSwitch?
     private var combinedBrightnessSwitch: NSSwitch?
     private var matchLuminanceSwitch: NSSwitch?
+    private var autoBrightnessSwitch: NSSwitch?
+    private var autoBrightnessRelativeSwitch: NSSwitch?
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
 
@@ -317,6 +319,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         smoothBrightnessSwitch = nil
         combinedBrightnessSwitch = nil
         matchLuminanceSwitch = nil
+        autoBrightnessSwitch = nil
+        autoBrightnessRelativeSwitch = nil
         subZeroDimmingSwitch = nil
         autoRestoreAlignmentSwitch = nil
         brightnessKeySwitch = nil
@@ -427,6 +431,27 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         matchLuminanceSwitch = nitsSwitch
 
+        let (autoBrightRow, autoBrightSwitch) = makeSettingRow(
+            iconName: "sun.and.horizon.fill",
+            iconTint: .systemGreen,
+            title: "外接屏自动跟随内置屏亮度",
+            subtitle: "监听内置屏环境光自动亮度变化，平滑同步所有外接显示器",
+            isOn: settings.autoBrightnessEnabled,
+            action: #selector(handleAutoBrightnessToggled(_:))
+        )
+        autoBrightnessSwitch = autoBrightSwitch
+
+        let (autoRelRow, autoRelSwitch) = makeSettingRow(
+            iconName: "plusminus.circle",
+            iconTint: .systemMint,
+            title: "保持外接屏相对亮度偏移",
+            subtitle: "开启时保留各外接屏与内置屏的手动差值；关闭时按绝对亮度镜像同步",
+            isOn: settings.autoBrightnessRelativeMode,
+            action: #selector(handleAutoBrightnessRelativeToggled(_:))
+        )
+        autoRelSwitch.isEnabled = settings.autoBrightnessEnabled
+        autoBrightnessRelativeSwitch = autoRelSwitch
+
         let (subZeroRow, subZeroSwitch) = makeSettingRow(
             iconName: "moon.stars.fill",
             iconTint: .systemPurple,
@@ -457,6 +482,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.addArrangedSubview(combinedRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(nitsRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(autoBrightRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(autoRelRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(subZeroRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -1517,6 +1546,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         smoothBrightnessSwitch?.state = settings.smoothBrightnessChanges ? .on : .off
         combinedBrightnessSwitch?.state = settings.showCombinedBrightnessSlider ? .on : .off
         matchLuminanceSwitch?.state = settings.matchBrightnessByLuminance ? .on : .off
+        autoBrightnessSwitch?.state = settings.autoBrightnessEnabled ? .on : .off
+        autoBrightnessRelativeSwitch?.state = settings.autoBrightnessRelativeMode ? .on : .off
+        autoBrightnessRelativeSwitch?.isEnabled = settings.autoBrightnessEnabled
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
@@ -1599,6 +1631,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleMatchLuminanceToggled(_ sender: NSSwitch) {
         settings.matchBrightnessByLuminance = (sender.state == .on)
+    }
+
+    @objc private func handleAutoBrightnessToggled(_ sender: NSSwitch) {
+        settings.autoBrightnessEnabled = (sender.state == .on)
+        autoBrightnessRelativeSwitch?.isEnabled = settings.autoBrightnessEnabled
+    }
+
+    @objc private func handleAutoBrightnessRelativeToggled(_ sender: NSSwitch) {
+        settings.autoBrightnessRelativeMode = (sender.state == .on)
     }
 
     @objc private func handleSubZeroDimmingToggled(_ sender: NSSwitch) {

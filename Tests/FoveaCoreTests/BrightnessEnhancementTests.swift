@@ -331,4 +331,63 @@ final class BrightnessEnhancementTests: XCTestCase {
         settings.combinedBuiltinBrightnessFactor = 9.0
         XCTAssertEqual(settings.combinedBuiltinBrightnessFactor, 1.5, accuracy: 0.001)
     }
+
+    func testAutoBrightnessMathRelativeAbsoluteAndBoostHeadroom() {
+        // Relative mode preserves offset and respects boost ceiling (> 100%).
+        let boostedRelative = AutoBrightnessMath.targetPercent(
+            builtinFraction: 0.80,
+            externalMaxBrightness: 160.0,
+            relativeMode: true,
+            offsetPercent: 40.0,
+            sensitivity: 1.0,
+            nitsContext: nil
+        )
+        XCTAssertEqual(boostedRelative, 120.0, accuracy: 0.01)
+
+        // Absolute mode with nits matching scales built-in linear luminance onto external peak nits.
+        let nitsCtx = AutoBrightnessMath.NitsContext(
+            builtinLinear: 0.25,
+            builtinMaxNits: 600.0,
+            externalMaxNits: 300.0,
+            builtinAdjustment: 1.0,
+            softwareRoute: false
+        )
+        let absoluteNits = AutoBrightnessMath.targetPercent(
+            builtinFraction: 0.50,
+            externalMaxBrightness: 100.0,
+            relativeMode: false,
+            offsetPercent: nil,
+            sensitivity: 1.2,
+            nitsContext: nitsCtx
+        )
+        XCTAssertEqual(absoluteNits, 60.0, accuracy: 0.01)
+
+        // Absolute proportional fallback with sensitivity.
+        let absoluteProp = AutoBrightnessMath.targetPercent(
+            builtinFraction: 0.40,
+            externalMaxBrightness: 100.0,
+            relativeMode: false,
+            offsetPercent: nil,
+            sensitivity: 1.25,
+            nitsContext: nil
+        )
+        XCTAssertEqual(absoluteProp, 50.0, accuracy: 0.01)
+    }
+
+    func testAutoBrightnessSettingsPersistenceAndClamping() {
+        let settings = makeIsolatedSettings()
+        XCTAssertFalse(settings.autoBrightnessEnabled)
+        XCTAssertTrue(settings.autoBrightnessRelativeMode)
+        XCTAssertEqual(settings.autoBrightnessSensitivity, 1.0, accuracy: 0.001)
+
+        settings.autoBrightnessEnabled = true
+        settings.autoBrightnessRelativeMode = false
+        settings.autoBrightnessSensitivity = 2.0
+        XCTAssertTrue(settings.autoBrightnessEnabled)
+        XCTAssertFalse(settings.autoBrightnessRelativeMode)
+        XCTAssertEqual(settings.autoBrightnessSensitivity, 1.5, accuracy: 0.001)
+
+        settings.autoBrightnessSensitivity = 0.1
+        XCTAssertEqual(settings.autoBrightnessSensitivity, 0.5, accuracy: 0.001)
+    }
 }

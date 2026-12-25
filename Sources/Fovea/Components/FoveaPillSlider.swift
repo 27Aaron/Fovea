@@ -513,7 +513,14 @@ final class FoveaPillSlider: NSControl {
         ctx.saveGState()
         trackPath.addClip()
         drawLeadingIcon(in: rect, color: overFillColor)
-        drawValueText(in: rect, fillMaxX: fillRect.maxX, overTrackColor: overTrackColor, overFillColor: overFillColor)
+        let samePolarityOverlay = isDark && (customFillTint != nil || isDimmedStyle)
+        drawValueText(
+            in: rect,
+            fillMaxX: fillRect.maxX,
+            overTrackColor: overTrackColor,
+            overFillColor: overFillColor,
+            samePolarityOverlay: samePolarityOverlay
+        )
         ctx.restoreGState()
     }
 
@@ -538,7 +545,13 @@ final class FoveaPillSlider: NSControl {
         }
     }
 
-    private func drawValueText(in rect: NSRect, fillMaxX: CGFloat, overTrackColor: NSColor, overFillColor: NSColor) {
+    private func drawValueText(
+        in rect: NSRect,
+        fillMaxX: CGFloat,
+        overTrackColor: NSColor,
+        overFillColor: NSColor,
+        samePolarityOverlay: Bool
+    ) {
         let text = formattedValueText() as NSString
         guard text.length > 0 else { return }
 
@@ -551,7 +564,11 @@ final class FoveaPillSlider: NSControl {
         let textX: CGFloat
         let textColor: NSColor
 
-        if fillMaxX >= defaultRightX + textSize.width + 6 {
+        if samePolarityOverlay {
+            // Both track and fill use light ink in dark mode; keep the trailing label steady.
+            textX = defaultRightX
+            textColor = (fillMaxX >= defaultRightX) ? overFillColor : overTrackColor
+        } else if fillMaxX >= defaultRightX + textSize.width + 6 {
             // Fill fully covers the default trailing label area.
             textX = defaultRightX
             textColor = overFillColor

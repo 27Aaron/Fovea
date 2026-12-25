@@ -3,6 +3,91 @@ import QuartzCore
 import FoveaCore
 
 @MainActor
+private var foveaRoundedMaskCache: [Int: NSImage] = [:]
+
+/// Returns a 9-slice stretchable continuous-corner mask image for NSVisualEffectView.
+@MainActor
+func foveaContinuousRoundedMaskImage(cornerRadius: CGFloat) -> NSImage {
+    let key = Int((cornerRadius * 10).rounded())
+    if let cached = foveaRoundedMaskCache[key] {
+        return cached
+    }
+    let r = max(2, cornerRadius)
+    let edge = r * 2 + 2
+    let size = NSSize(width: edge, height: edge)
+    let image = NSImage(size: size, flipped: false) { rect in
+        NSColor.black.setFill()
+        let path = NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r)
+        path.fill()
+        return true
+    }
+    image.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
+    image.resizingMode = .stretch
+    foveaRoundedMaskCache[key] = image
+    return image
+}
+
+@MainActor
+final class FoveaNativeActionButton: NSButton {
+    var onClick: (() -> Void)?
+
+    var isBusy: Bool = false {
+        didSet {
+            isEnabled = !isBusy
+        }
+    }
+
+    init(
+        title: String,
+        symbolName: String? = nil,
+        controlSize: NSControl.ControlSize = .regular,
+        isProminent: Bool = false
+    ) {
+        super.init(frame: .zero)
+        self.title = title
+        bezelStyle = .push
+        self.controlSize = controlSize
+        font = controlSize == .small
+            ? NSFont.systemFont(ofSize: 11.5, weight: .regular)
+            : NSFont.systemFont(ofSize: 12.5, weight: .regular)
+        if isProminent {
+            bezelColor = .controlAccentColor
+        }
+        setSymbol(symbolName)
+        target = self
+        action = #selector(handlePress)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setSymbol(_ symbolName: String?) {
+        guard let symbolName else {
+            image = nil
+            imagePosition = .noImage
+            return
+        }
+        let pointSize: CGFloat = controlSize == .small ? 11 : 12
+        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(cfg)
+        img?.isTemplate = true
+        image = img
+        imagePosition = .imageLeading
+    }
+
+    @objc private func handlePress() {
+        guard !isBusy else { return }
+        onClick?()
+    }
+}
+
+@MainActor
 func foveaWithoutImplicitLayerActions(_ body: () -> Void) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -226,10 +311,17 @@ final class FoveaOverlayScrollView: NSScrollView {
 
 @MainActor
 final class FoveaBottomOverflowFadeView: NSView {
-    private let hairlineInset: CGFloat
+    enum Edge {
+        case top
+        case bottom
+    }
 
-    init(hairlineInset: CGFloat = FoveaGestalt.panelPadding) {
+    private let hairlineInset: CGFloat
+    private let edge: Edge
+
+    init(hairlineInset: CGFloat = FoveaGestalt.panelPadding, edge: Edge = .bottom) {
         self.hairlineInset = hairlineInset
+        self.edge = edge
         super.init(frame: .zero)
     }
 
@@ -250,20 +342,22 @@ final class FoveaBottomOverflowFadeView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let isDark = foveaIsDarkAppearance
         let edgeColor = isDark
-            ? NSColor.black.withAlphaComponent(0.32)
-            : NSColor.black.withAlphaComponent(0.09)
+            ? NSColor.black.withAlphaComponent(0.24)
+            : NSColor.black.withAlphaComponent(0.07)
         let gradient = NSGradient(starting: edgeColor, ending: .clear)
-        gradient?.draw(in: bounds, angle: 90)
+        gradient?.draw(in: bounds, angle: edge == .bottom ? 90 : 270)
 
-        let hairline = (isDark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(isDark ? 0.08 : 0.06)
-        hairline.setFill()
-        NSRect(
-            x: hairlineInset,
-            y: 0,
-            width: max(0, bounds.width - hairlineInset * 2),
-            height: 0.5
-        ).fill()
+        if edge == .bottom {
+            let hairline = (isDark ? NSColor.white : NSColor.black)
+                .withAlphaComponent(isDark ? 0.07 : 0.05)
+            hairline.setFill()
+            NSRect(
+                x: hairlineInset,
+                y: 0,
+                width: max(0, bounds.width - hairlineInset * 2),
+                height: 0.5
+            ).fill()
+        }
     }
 }
 
@@ -446,6 +540,20 @@ final class FoveaNeutralIconWellView: NSView {
 
 @MainActor
 final class FoveaCardContainerView: NSView {
+    enum SurfaceStyle {
+        case panel
+        case settings
+    }
+
+    var surfaceStyle: SurfaceStyle = .panel {
+        didSet {
+            if oldValue != surfaceStyle {
+                cornerRadius = surfaceStyle == .settings ? 10 : FoveaGestalt.cardRadius
+                updateAppearanceColors(animated: false)
+            }
+        }
+    }
+
     var cornerRadius: CGFloat = FoveaGestalt.cardRadius {
         didSet { layer?.cornerRadius = cornerRadius }
     }
@@ -530,21 +638,30 @@ final class FoveaCardContainerView: NSView {
     private func updateAppearanceColors(animated: Bool) {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
+            let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             let targetBg: CGColor
             let targetBorder: CGColor
 
-            if isDark {
+            if self.surfaceStyle == .settings {
+                if isDark {
+                    targetBg = NSColor.white.withAlphaComponent(0.045).cgColor
+                    targetBorder = NSColor.white.withAlphaComponent(highContrast ? 0.22 : 0.085).cgColor
+                } else {
+                    targetBg = NSColor.controlBackgroundColor.withAlphaComponent(0.75).cgColor
+                    targetBorder = NSColor.black.withAlphaComponent(highContrast ? 0.22 : 0.075).cgColor
+                }
+            } else if isDark {
                 let bgAlpha: CGFloat
                 let borderAlpha: CGFloat
                 if self.isActiveExpanded {
-                    bgAlpha = 0.085
-                    borderAlpha = 0.14
+                    bgAlpha = 0.075
+                    borderAlpha = highContrast ? 0.24 : 0.12
                 } else if self.isHoveredHighlight {
-                    bgAlpha = 0.072
-                    borderAlpha = 0.105
+                    bgAlpha = 0.068
+                    borderAlpha = highContrast ? 0.20 : 0.10
                 } else {
                     bgAlpha = 0.048
-                    borderAlpha = 0.065
+                    borderAlpha = highContrast ? 0.16 : 0.065
                 }
                 targetBg = NSColor.white.withAlphaComponent(bgAlpha).cgColor
                 if self.isHighlightedBorder {
@@ -557,14 +674,14 @@ final class FoveaCardContainerView: NSView {
                 let bgAlpha: CGFloat
                 let borderAlpha: CGFloat
                 if self.isActiveExpanded {
-                    bgAlpha = 0.86
-                    borderAlpha = 0.11
+                    bgAlpha = 0.84
+                    borderAlpha = highContrast ? 0.22 : 0.095
                 } else if self.isHoveredHighlight {
                     bgAlpha = 0.76
-                    borderAlpha = 0.085
+                    borderAlpha = highContrast ? 0.18 : 0.08
                 } else {
                     bgAlpha = 0.62
-                    borderAlpha = 0.055
+                    borderAlpha = highContrast ? 0.15 : 0.055
                 }
                 targetBg = NSColor.white.withAlphaComponent(bgAlpha).cgColor
                 if self.isHighlightedBorder {
@@ -1115,6 +1232,14 @@ final class FoveaActionPillButton: NSControl {
         didSet { updateAppearance() }
     }
 
+    var isSubduedPlaceholder: Bool = false {
+        didSet {
+            if oldValue != isSubduedPlaceholder {
+                updateAppearance()
+            }
+        }
+    }
+
     var accentColor: NSColor = .controlAccentColor {
         didSet { updateAppearance() }
     }
@@ -1454,7 +1579,7 @@ final class FoveaActionPillButton: NSControl {
                         }
                         self.titleLabel.textColor = (self.isHovered || self.isPressed)
                             ? .labelColor
-                            : base.withAlphaComponent(isDark ? 0.88 : 0.78)
+                            : (self.isSubduedPlaceholder ? .tertiaryLabelColor : base.withAlphaComponent(isDark ? 0.88 : 0.78))
                         self.iconView.contentTintColor = (self.isHovered || self.isPressed)
                             ? .labelColor
                             : FoveaColor.subtleIcon
@@ -1577,8 +1702,8 @@ final class FoveaPopUpButton: NSControl {
         let textW = ceil(titleLabel.intrinsicContentSize.width)
         switch style {
         case .bordered:
-            let width = max(50, textW + 8 + 4 + 12 + 6)
-            return NSSize(width: width, height: FoveaGestalt.controlHeight)
+            let width = max(56, textW + 10 + 6 + 16 + 4)
+            return NSSize(width: width, height: 24)
         case .inline:
             let width = max(38, textW + 5 + 3 + 9 + 4)
             return NSSize(width: width, height: FoveaGestalt.inlineControlHeight)
@@ -1588,14 +1713,16 @@ final class FoveaPopUpButton: NSControl {
     private func configure(monospacedDigits: Bool) {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = style == .inline ? FoveaGestalt.inlineControlRadius : FoveaGestalt.controlRadius
+        layer?.cornerRadius = style == .inline ? FoveaGestalt.inlineControlRadius : 6
         layer?.cornerCurve = .continuous
         layer?.borderWidth = style == .inline ? 0 : 0.5
         setAccessibilityRole(.popUpButton)
 
         switch style {
         case .bordered:
-            titleLabel.font = monospacedDigits ? FoveaTypography.controlMono : FoveaTypography.control
+            titleLabel.font = monospacedDigits
+                ? NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .regular)
+                : NSFont.systemFont(ofSize: 12.5, weight: .regular)
             titleLabel.alignment = .left
         case .inline:
             titleLabel.font = monospacedDigits
@@ -1613,7 +1740,7 @@ final class FoveaPopUpButton: NSControl {
         titleLabel.setContentCompressionResistancePriority(expandsToFill ? .defaultLow : .defaultHigh, for: .horizontal)
         titleLabel.setContentHuggingPriority(expandsToFill ? .init(1) : .required, for: .horizontal)
 
-        let chevronPointSize: CGFloat = style == .inline ? 8.5 : 9.5
+        let chevronPointSize: CGFloat = style == .inline ? 8.5 : 8.5
         let chevronBox: CGFloat = style == .inline ? 10 : 12
         chevronView.image = foveaCenteredSymbolImage("chevron.up.chevron.down", pointSize: chevronPointSize, weight: .semibold, boxSize: chevronBox)
         chevronView.imageScaling = .scaleNone
@@ -1639,15 +1766,15 @@ final class FoveaPopUpButton: NSControl {
             ])
         } else {
             NSLayoutConstraint.activate([
-                heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
-                titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+                heightAnchor.constraint(equalToConstant: 24),
+                titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
                 titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-                titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: chevronView.leadingAnchor, constant: -4),
+                titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: chevronView.leadingAnchor, constant: -6),
 
-                chevronView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+                chevronView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
                 chevronView.centerYAnchor.constraint(equalTo: centerYAnchor),
-                chevronView.widthAnchor.constraint(equalToConstant: 12),
-                chevronView.heightAnchor.constraint(equalToConstant: 12)
+                chevronView.widthAnchor.constraint(equalToConstant: 14),
+                chevronView.heightAnchor.constraint(equalToConstant: 14)
             ])
         }
 
@@ -1786,26 +1913,33 @@ final class FoveaPopUpButton: NSControl {
     private func updateAppearance() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
+            let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             let base: NSColor = isDark ? .white : .black
             foveaWithoutImplicitLayerActions {
                 switch self.style {
                 case .bordered:
-                    let bgAlpha: CGFloat
-                    if self.isPressed {
-                        bgAlpha = isDark ? 0.16 : 0.10
-                    } else if self.isHovered {
-                        bgAlpha = isDark ? 0.115 : 0.07
+                    if isDark {
+                        let bgAlpha: CGFloat = self.isPressed ? 0.22 : (self.isHovered ? 0.165 : 0.125)
+                        self.layer?.backgroundColor = NSColor.white.withAlphaComponent(bgAlpha).cgColor
+                        self.layer?.borderColor = NSColor.white.withAlphaComponent(
+                            highContrast ? 0.34 : (self.isHovered || self.isPressed ? 0.22 : 0.14)
+                        ).cgColor
+                        self.layer?.shadowOpacity = 0
                     } else {
-                        bgAlpha = isDark ? 0.075 : 0.045
+                        let bgColor = self.isPressed
+                            ? NSColor(calibratedWhite: 0.92, alpha: 1.0)
+                            : (self.isHovered ? NSColor(calibratedWhite: 0.98, alpha: 1.0) : NSColor.white)
+                        self.layer?.backgroundColor = bgColor.cgColor
+                        self.layer?.borderColor = NSColor.black.withAlphaComponent(
+                            highContrast ? 0.32 : (self.isHovered || self.isPressed ? 0.18 : 0.13)
+                        ).cgColor
+                        self.layer?.shadowColor = NSColor.black.cgColor
+                        self.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+                        self.layer?.shadowRadius = 1.0
+                        self.layer?.shadowOpacity = 0.08
                     }
-                    self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
-                    self.layer?.borderColor = base.withAlphaComponent(
-                        self.isHovered || self.isPressed
-                            ? (isDark ? 0.16 : 0.12)
-                            : (isDark ? 0.09 : 0.075)
-                    ).cgColor
                     self.titleLabel.textColor = self.isPlaceholderSelection ? .secondaryLabelColor : .labelColor
-                    self.chevronView.contentTintColor = self.isHovered ? .labelColor : FoveaColor.subtleIcon
+                    self.chevronView.contentTintColor = self.isHovered ? .labelColor : .secondaryLabelColor
                 case .inline:
                     if self.isPressed {
                         self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.15 : 0.105).cgColor
@@ -1815,6 +1949,7 @@ final class FoveaPopUpButton: NSControl {
                         self.layer?.backgroundColor = NSColor.clear.cgColor
                     }
                     self.layer?.borderColor = nil
+                    self.layer?.shadowOpacity = 0
                     if self.isPlaceholderSelection {
                         self.titleLabel.textColor = .tertiaryLabelColor
                     } else if self.isHovered || self.isPressed {

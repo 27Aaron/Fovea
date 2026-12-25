@@ -44,18 +44,10 @@ final class DisplayCardView: NSView {
     private let virtualBadge = FoveaBadgeView(text: "虚拟镜像", style: .indigo, compact: true)
     private var spatialTagTrailingConstraint: NSLayoutConstraint?
     private var virtualBadgeTrailingConstraint: NSLayoutConstraint?
-    private let powerButton = FoveaIconButton(
-        symbolName: "power",
-        accessibilityLabel: "软关闭屏幕",
-        tooltip: "软关闭此屏幕（仅当前会话生效，退出或重启自动恢复）",
-        pointSize: 12,
-        weight: .medium,
-        dimension: FoveaGestalt.iconButtonSize
-    )
-    private let cardSettingsButton = FoveaIconButton(
-        symbolName: "slider.horizontal.3",
-        accessibilityLabel: "显示器设置",
-        tooltip: "此显示器高级设置",
+    private let cardMoreButton = FoveaIconButton(
+        symbolName: "ellipsis",
+        accessibilityLabel: "显示器操作菜单",
+        tooltip: "显示器高级设置与电源管理",
         pointSize: 12,
         weight: .medium,
         dimension: FoveaGestalt.iconButtonSize
@@ -78,17 +70,28 @@ final class DisplayCardView: NSView {
 
     private let slidersGroup = NSStackView()
     private let brightnessSlider = FoveaPillSlider()
-    private let brightnessModeBadge = FoveaBadgeView(text: "原生", style: .neutral, isPill: true, fixedHeight: 24)
+    private let brightnessValueLabel = NSTextField(labelWithString: "")
+    private let brightnessModeBadge = FoveaBadgeView(text: "夜间", style: .indigo, isPill: true, fixedHeight: 16)
 
     private let volumeRowStack = NSStackView()
     private let volumeSlider = FoveaPillSlider()
-    private let volumeBadge = FoveaBadgeView(text: "DDC", style: .neutral, isPill: true, fixedHeight: 24)
+    private let volumeValueLabel = NSTextField(labelWithString: "")
 
     private let detailsClipView = FlippedStackContainerView()
     private var detailsHeightConstraint: NSLayoutConstraint!
     private let detailsContentView = NSStackView()
-    private let settingsGroupCard = FoveaInsetGroupView()
+    private let settingsTopDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
+    private let settingsGroupCard = NSView()
     private let settingsGroupStack = NSStackView()
+
+    private let dividerBeforeMoreOptions = NSView()
+    private let moreOptionsDisclosure = CardSecondaryDisclosureHeaderView()
+    private let moreOptionsClipView = FlippedStackContainerView()
+    private var moreOptionsHeightConstraint: NSLayoutConstraint!
+    private let moreOptionsStack = NSStackView()
+    private var isMoreOptionsExpanded: Bool = false
+    private var isAnimatingMoreOptions: Bool = false
+    private var moreOptionsAnimationToken: UInt64 = 0
 
     private let inputRowView = NSView()
     private let inputTitleLabel = NSTextField(labelWithString: "")
@@ -102,7 +105,9 @@ final class DisplayCardView: NSView {
     private let refreshDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
     private let refreshPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
     private let scalingSliderRowView = NSView()
-    private let scalingSlider = FoveaPillSlider()
+    private let scalingTitleLabel = NSTextField(labelWithString: "")
+    private let scalingSlider = FoveaSteppedTrackSlider()
+    private let scalingValueLabel = NSTextField(labelWithString: "")
     private var scalingStops: [ResolutionScalingMath.ScalingStop] = []
     private var scalingDefaultIndex: Int?
     private var isDraggingScalingSlider = false
@@ -318,7 +323,9 @@ final class DisplayCardView: NSView {
     func measuredBaselineDetailsHeight() -> CGFloat {
         guard hasCollapsibleDetails else { return 0 }
         let full = measuredDetailsHeight()
-        return max(0, ceil(full - colorModeSection.currentExpandedBodyHeight))
+        let nestedMore = moreOptionsClipView.isHidden ? 0 : moreOptionsHeightConstraint.constant
+        let nestedColor = moreOptionsClipView.isHidden ? colorModeSection.currentExpandedBodyHeight : 0
+        return max(0, ceil(full - nestedMore - nestedColor))
     }
 
     struct DrawerTransitionPlan {
@@ -375,6 +382,7 @@ final class DisplayCardView: NSView {
             self.isAnimatingDrawer = false
             if collapseNestedColorMode && !self.isExpanded {
                 self.colorModeSection.setExpanded(false, animated: false)
+                self.setMoreOptionsExpanded(false, animated: false)
             }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -395,6 +403,7 @@ final class DisplayCardView: NSView {
         updateExpandChevronVisuals()
         setHovered(false, animated: false)
         colorModeSection.setExpanded(false, animated: false)
+        setMoreOptionsExpanded(false, animated: false)
         let targetHeight: CGFloat = targetExpanded ? measuredBaselineDetailsHeight() : 0
         detailsHeightConstraint.constant = targetHeight
         detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
@@ -404,20 +413,29 @@ final class DisplayCardView: NSView {
     }
 
     func collapseNestedColorModeSilently() {
-        guard colorModeSection.isExpanded else { return }
-        colorModeSection.setExpanded(false, animated: false)
-        reconcileSettledDrawerHeight(notifyParent: false)
+        var changed = false
+        if colorModeSection.isExpanded {
+            colorModeSection.setExpanded(false, animated: false)
+            changed = true
+        }
+        if isMoreOptionsExpanded {
+            setMoreOptionsExpanded(false, animated: false)
+            changed = true
+        }
+        if changed {
+            reconcileSettledDrawerHeight(notifyParent: false)
+        }
     }
 
     func resetInteractionStates() {
-        powerButton.resetInteractionState()
-        cardSettingsButton.resetInteractionState()
+        cardMoreButton.resetInteractionState()
         expandChevronButton.resetInteractionState()
         brightnessSlider.resetInteractionState()
         volumeSlider.resetInteractionState()
         inputPopUp.resetInteractionState()
         resolutionPopUp.resetInteractionState()
         refreshPopUp.resetInteractionState()
+        moreOptionsDisclosure.resetInteractionState()
         rotationPopUp.resetInteractionState()
         setMainDisplayButton.resetInteractionState()
         nativeHiDPIButton.resetInteractionState()
@@ -427,14 +445,14 @@ final class DisplayCardView: NSView {
     }
 
     func reconcileHoverStates() {
-        powerButton.reconcileHoverWithPointer()
-        cardSettingsButton.reconcileHoverWithPointer()
+        cardMoreButton.reconcileHoverWithPointer()
         expandChevronButton.reconcileHoverWithPointer()
         brightnessSlider.reconcileHoverWithPointer()
         volumeSlider.reconcileHoverWithPointer()
         inputPopUp.reconcileHoverWithPointer()
         resolutionPopUp.reconcileHoverWithPointer()
         refreshPopUp.reconcileHoverWithPointer()
+        moreOptionsDisclosure.reconcileHoverWithPointer()
         rotationPopUp.reconcileHoverWithPointer()
         setMainDisplayButton.reconcileHoverWithPointer()
         nativeHiDPIButton.reconcileHoverWithPointer()
@@ -580,20 +598,17 @@ final class DisplayCardView: NSView {
             virtualBadge.centerYAnchor.constraint(equalTo: subtitleLabel.centerYAnchor)
         ])
 
-        powerButton.onClick = { [weak self] in
-            self?.handleDisableDisplay()
+        cardMoreButton.onClick = { [weak self] in
+            self?.presentCardMoreMenu()
         }
-
-        cardSettingsButton.target = self
-        cardSettingsButton.action = #selector(handleOpenCardSettings)
 
         expandChevronButton.target = self
         expandChevronButton.action = #selector(handleHeaderToggleCollapse)
 
-        let trailingActions = NSStackView(views: [powerButton, cardSettingsButton, expandChevronButton])
+        let trailingActions = NSStackView(views: [cardMoreButton, expandChevronButton])
         trailingActions.orientation = .horizontal
         trailingActions.alignment = .centerY
-        trailingActions.spacing = 2
+        trailingActions.spacing = FoveaSpace.x1
         trailingActions.detachesHiddenViews = true
         trailingActions.translatesAutoresizingMaskIntoConstraints = false
         trailingActions.setHuggingPriority(.required, for: .horizontal)
@@ -622,8 +637,32 @@ final class DisplayCardView: NSView {
     private func buildSlidersGroup() {
         slidersGroup.orientation = .vertical
         slidersGroup.alignment = .leading
-        slidersGroup.spacing = FoveaGestalt.siblingGap
+        slidersGroup.spacing = FoveaSpace.x2
         slidersGroup.translatesAutoresizingMaskIntoConstraints = false
+
+        let brightnessLabel = NSTextField(labelWithString: "亮度")
+        brightnessLabel.font = FoveaTypography.caption
+        brightnessLabel.textColor = .secondaryLabelColor
+        brightnessLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        brightnessValueLabel.font = FoveaTypography.sliderValue
+        brightnessValueLabel.textColor = .secondaryLabelColor
+        brightnessValueLabel.alignment = .right
+        brightnessValueLabel.usesSingleLineMode = true
+        brightnessValueLabel.lineBreakMode = .byTruncatingTail
+        brightnessValueLabel.maximumNumberOfLines = 1
+        brightnessValueLabel.translatesAutoresizingMaskIntoConstraints = false
+        brightnessValueLabel.setContentHuggingPriority(.required, for: .horizontal)
+        brightnessValueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        brightnessModeBadge.isHidden = true
+
+        let brightnessHeader = NSStackView(views: [brightnessLabel, NSView(), brightnessModeBadge, brightnessValueLabel])
+        brightnessHeader.orientation = .horizontal
+        brightnessHeader.alignment = .centerY
+        brightnessHeader.spacing = FoveaGestalt.siblingGap
+        brightnessHeader.detachesHiddenViews = true
+        brightnessHeader.translatesAutoresizingMaskIntoConstraints = false
 
         brightnessSlider.symbolName = "sun.max.fill"
         brightnessSlider.prefersSmoothClick = true
@@ -639,16 +678,38 @@ final class DisplayCardView: NSView {
         }
         brightnessSlider.onDragStateChanged = { [weak self] dragging in
             guard let self else { return }
+            self.brightnessValueLabel.textColor = dragging ? .labelColor : .secondaryLabelColor
             self.onSliderDragStateChanged?(self, dragging)
         }
 
-        brightnessModeBadge.widthAnchor.constraint(equalToConstant: FoveaGestalt.trailingBadgeWidth).isActive = true
+        let brightnessBlock = NSStackView(views: [brightnessHeader, brightnessSlider])
+        brightnessBlock.orientation = .vertical
+        brightnessBlock.alignment = .leading
+        brightnessBlock.spacing = FoveaSpace.x1
+        brightnessBlock.translatesAutoresizingMaskIntoConstraints = false
+        brightnessHeader.widthAnchor.constraint(equalTo: brightnessBlock.widthAnchor).isActive = true
+        brightnessSlider.widthAnchor.constraint(equalTo: brightnessBlock.widthAnchor).isActive = true
 
-        let brightnessRow = NSStackView(views: [brightnessSlider, brightnessModeBadge])
-        brightnessRow.orientation = .horizontal
-        brightnessRow.alignment = .centerY
-        brightnessRow.spacing = FoveaGestalt.siblingGap
-        brightnessRow.translatesAutoresizingMaskIntoConstraints = false
+        let volumeLabel = NSTextField(labelWithString: "音量")
+        volumeLabel.font = FoveaTypography.caption
+        volumeLabel.textColor = .secondaryLabelColor
+        volumeLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        volumeValueLabel.font = FoveaTypography.sliderValue
+        volumeValueLabel.textColor = .secondaryLabelColor
+        volumeValueLabel.alignment = .right
+        volumeValueLabel.usesSingleLineMode = true
+        volumeValueLabel.lineBreakMode = .byTruncatingTail
+        volumeValueLabel.maximumNumberOfLines = 1
+        volumeValueLabel.translatesAutoresizingMaskIntoConstraints = false
+        volumeValueLabel.setContentHuggingPriority(.required, for: .horizontal)
+        volumeValueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let volumeHeader = NSStackView(views: [volumeLabel, NSView(), volumeValueLabel])
+        volumeHeader.orientation = .horizontal
+        volumeHeader.alignment = .centerY
+        volumeHeader.spacing = FoveaGestalt.siblingGap
+        volumeHeader.translatesAutoresizingMaskIntoConstraints = false
 
         volumeSlider.minimumValue = 0
         volumeSlider.maximumValue = 100
@@ -667,21 +728,22 @@ final class DisplayCardView: NSView {
         }
         volumeSlider.onDragStateChanged = { [weak self] dragging in
             guard let self else { return }
+            self.volumeValueLabel.textColor = dragging ? .labelColor : .secondaryLabelColor
             self.onSliderDragStateChanged?(self, dragging)
         }
 
-        volumeBadge.widthAnchor.constraint(equalToConstant: FoveaGestalt.trailingBadgeWidth).isActive = true
-
-        volumeRowStack.orientation = .horizontal
-        volumeRowStack.alignment = .centerY
-        volumeRowStack.spacing = FoveaGestalt.siblingGap
+        volumeRowStack.orientation = .vertical
+        volumeRowStack.alignment = .leading
+        volumeRowStack.spacing = FoveaSpace.x1
         volumeRowStack.translatesAutoresizingMaskIntoConstraints = false
+        volumeRowStack.addArrangedSubview(volumeHeader)
         volumeRowStack.addArrangedSubview(volumeSlider)
-        volumeRowStack.addArrangedSubview(volumeBadge)
+        volumeHeader.widthAnchor.constraint(equalTo: volumeRowStack.widthAnchor).isActive = true
+        volumeSlider.widthAnchor.constraint(equalTo: volumeRowStack.widthAnchor).isActive = true
 
-        slidersGroup.addArrangedSubview(brightnessRow)
+        slidersGroup.addArrangedSubview(brightnessBlock)
         slidersGroup.addArrangedSubview(volumeRowStack)
-        brightnessRow.widthAnchor.constraint(equalTo: slidersGroup.widthAnchor).isActive = true
+        brightnessBlock.widthAnchor.constraint(equalTo: slidersGroup.widthAnchor).isActive = true
         volumeRowStack.widthAnchor.constraint(equalTo: slidersGroup.widthAnchor).isActive = true
 
         mainStack.addArrangedSubview(slidersGroup)
@@ -731,16 +793,22 @@ final class DisplayCardView: NSView {
     }
 
     private func buildSettingsGroup(in container: NSStackView) {
+        settingsGroupCard.translatesAutoresizingMaskIntoConstraints = false
         settingsGroupStack.orientation = .vertical
         settingsGroupStack.alignment = .leading
         settingsGroupStack.spacing = 0
         settingsGroupStack.detachesHiddenViews = true
         settingsGroupStack.translatesAutoresizingMaskIntoConstraints = false
+        settingsGroupCard.addSubview(settingsTopDivider)
         settingsGroupCard.addSubview(settingsGroupStack)
         NSLayoutConstraint.activate([
+            settingsTopDivider.leadingAnchor.constraint(equalTo: settingsGroupCard.leadingAnchor),
+            settingsTopDivider.trailingAnchor.constraint(equalTo: settingsGroupCard.trailingAnchor),
+            settingsTopDivider.topAnchor.constraint(equalTo: settingsGroupCard.topAnchor),
+
             settingsGroupStack.leadingAnchor.constraint(equalTo: settingsGroupCard.leadingAnchor),
             settingsGroupStack.trailingAnchor.constraint(equalTo: settingsGroupCard.trailingAnchor),
-            settingsGroupStack.topAnchor.constraint(equalTo: settingsGroupCard.topAnchor),
+            settingsGroupStack.topAnchor.constraint(equalTo: settingsTopDivider.bottomAnchor, constant: FoveaSpace.x1),
             settingsGroupStack.bottomAnchor.constraint(equalTo: settingsGroupCard.bottomAnchor)
         ])
 
@@ -804,55 +872,52 @@ final class DisplayCardView: NSView {
             pickersStack.centerYAnchor.constraint(equalTo: resolutionRowView.centerYAnchor)
         ])
 
-        scalingSlider.minimumValue = 0
-        scalingSlider.maximumValue = 100
-        scalingSlider.value = 50
-        scalingSlider.symbolName = "textformat.size"
-        scalingSlider.customFillTint = .controlAccentColor
+        let scalingIcon = makeSettingRowIcon("arrow.up.left.and.arrow.down.right", pointSize: 10.5)
+        configureSettingRowTitleLabel(scalingTitleLabel, text: FoveaL10n.tr("panel.card.scale", default: "缩放"))
         scalingSlider.setAccessibilityLabel("分辨率缩放滑块")
         scalingSlider.toolTip = "向左调大文字，向右获得更多桌面空间（松手生效）"
-        scalingSlider.valueFormatter = { [weak self] sliderVal in
-            guard let self, !self.scalingStops.isEmpty else { return "" }
-            let idx = ResolutionScalingMath.snappedIndex(
-                forSliderRatio: sliderVal / 100.0,
-                stopCount: self.scalingStops.count,
-                defaultIndex: self.scalingDefaultIndex
-            )
-            let stop = self.scalingStops[idx]
-            let isDef = (idx == self.scalingDefaultIndex)
-            let defaultSuffix = FoveaL10n.tr("panel.card.default", default: "默认")
-            let scalePrefix = FoveaL10n.tr("panel.card.scale", default: "缩放")
-            if self.isDraggingScalingSlider {
-                return isDef
-                    ? "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)% · \(defaultSuffix)"
-                    : "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)%"
-            }
-            return isDef ? "\(scalePrefix) \(stop.scalePercent)% · \(defaultSuffix)" : "\(scalePrefix) \(stop.scalePercent)%"
-        }
-        scalingSlider.translatesAutoresizingMaskIntoConstraints = false
         scalingSlider.onDragStateChanged = { [weak self] dragging in
             guard let self else { return }
             self.isDraggingScalingSlider = dragging
             self.onSliderDragStateChanged?(self, dragging)
-            self.scalingSlider.needsDisplay = true
+            self.updateScalingValueLabel(index: self.scalingSlider.selectedIndex, dragging: dragging)
         }
-        scalingSlider.onValueChanged = { [weak self] sliderVal, isContinuous in
+        scalingSlider.onIndexChanged = { [weak self] idx, isContinuous in
             guard let self else { return }
-            self.previewScalingSlider(sliderValue: sliderVal)
+            self.updateScalingValueLabel(index: idx, dragging: isContinuous)
             if !isContinuous {
-                self.commitScalingSliderSelection(sliderValue: sliderVal)
+                self.commitScalingStop(at: idx)
             }
         }
 
+        scalingValueLabel.font = FoveaTypography.inlineControlMono
+        scalingValueLabel.textColor = .secondaryLabelColor
+        scalingValueLabel.alignment = .right
+        scalingValueLabel.usesSingleLineMode = true
+        scalingValueLabel.lineBreakMode = .byTruncatingTail
+        scalingValueLabel.maximumNumberOfLines = 1
+        scalingValueLabel.translatesAutoresizingMaskIntoConstraints = false
+        scalingValueLabel.setContentHuggingPriority(.required, for: .horizontal)
+        scalingValueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
         scalingSliderRowView.translatesAutoresizingMaskIntoConstraints = false
         scalingSliderRowView.isHidden = true
+        scalingSliderRowView.addSubview(scalingIcon)
+        scalingSliderRowView.addSubview(scalingTitleLabel)
         scalingSliderRowView.addSubview(scalingSlider)
+        scalingSliderRowView.addSubview(scalingValueLabel)
         NSLayoutConstraint.activate([
             scalingSliderRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
-            scalingSlider.leadingAnchor.constraint(equalTo: scalingSliderRowView.leadingAnchor, constant: FoveaSpace.x2),
-            scalingSlider.trailingAnchor.constraint(equalTo: scalingSliderRowView.trailingAnchor, constant: -FoveaSpace.x2),
+            scalingIcon.leadingAnchor.constraint(equalTo: scalingSliderRowView.leadingAnchor, constant: FoveaSpace.x2),
+            scalingIcon.centerYAnchor.constraint(equalTo: scalingSliderRowView.centerYAnchor),
+            scalingTitleLabel.leadingAnchor.constraint(equalTo: scalingIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            scalingTitleLabel.centerYAnchor.constraint(equalTo: scalingSliderRowView.centerYAnchor),
+            scalingSlider.leadingAnchor.constraint(equalTo: scalingTitleLabel.trailingAnchor, constant: FoveaSpace.x3),
             scalingSlider.centerYAnchor.constraint(equalTo: scalingSliderRowView.centerYAnchor),
-            scalingSlider.heightAnchor.constraint(equalToConstant: 22)
+            scalingValueLabel.leadingAnchor.constraint(equalTo: scalingSlider.trailingAnchor, constant: FoveaSpace.x2),
+            scalingValueLabel.trailingAnchor.constraint(equalTo: scalingSliderRowView.trailingAnchor, constant: -FoveaSpace.x2),
+            scalingValueLabel.widthAnchor.constraint(equalToConstant: 36),
+            scalingValueLabel.centerYAnchor.constraint(equalTo: scalingSliderRowView.centerYAnchor)
         ])
 
         configureInsetDivider(dividerAfterResolution)
@@ -1062,6 +1127,51 @@ final class DisplayCardView: NSView {
 
         configureInsetDivider(dividerAfterColorProfile)
         configureColorModeSection()
+        configureInsetDivider(dividerBeforeMoreOptions)
+
+        moreOptionsDisclosure.onToggle = { [weak self] in
+            guard let self else { return }
+            self.setMoreOptionsExpanded(!self.isMoreOptionsExpanded, animated: true)
+        }
+
+        moreOptionsClipView.translatesAutoresizingMaskIntoConstraints = false
+        moreOptionsClipView.wantsLayer = true
+        moreOptionsClipView.clipsToBounds = true
+        moreOptionsClipView.layer?.masksToBounds = true
+        moreOptionsHeightConstraint = moreOptionsClipView.heightAnchor.constraint(equalToConstant: 0)
+        moreOptionsHeightConstraint.isActive = true
+
+        moreOptionsStack.orientation = .vertical
+        moreOptionsStack.alignment = .leading
+        moreOptionsStack.spacing = 0
+        moreOptionsStack.detachesHiddenViews = true
+        moreOptionsStack.translatesAutoresizingMaskIntoConstraints = false
+        moreOptionsStack.isHidden = true
+        moreOptionsClipView.addSubview(moreOptionsStack)
+        NSLayoutConstraint.activate([
+            moreOptionsStack.leadingAnchor.constraint(equalTo: moreOptionsClipView.leadingAnchor),
+            moreOptionsStack.trailingAnchor.constraint(equalTo: moreOptionsClipView.trailingAnchor),
+            moreOptionsStack.topAnchor.constraint(equalTo: moreOptionsClipView.topAnchor)
+        ])
+
+        let moreOptionsTopDivider = NSView()
+        configureInsetDivider(moreOptionsTopDivider)
+
+        for item in [
+            moreOptionsTopDivider,
+            orientationRowView,
+            dividerAfterOrientation,
+            mainDisplayRowView,
+            dividerAfterMainDisplay,
+            hidpiRowView,
+            dividerAfterHiDPI,
+            colorProfileRowView,
+            dividerAfterColorProfile,
+            colorModeSection
+        ] {
+            moreOptionsStack.addArrangedSubview(item)
+            item.widthAnchor.constraint(equalTo: moreOptionsStack.widthAnchor).isActive = true
+        }
 
         for item in [
             inputRowView,
@@ -1069,21 +1179,14 @@ final class DisplayCardView: NSView {
             resolutionRowView,
             scalingSliderRowView,
             dividerAfterResolution,
-            orientationRowView,
-            dividerAfterOrientation,
-            mainDisplayRowView,
-            dividerAfterMainDisplay,
-            notchRowView,
-            dividerAfterNotch,
-            hidpiRowView,
-            dividerAfterHiDPI,
             hdrRowView,
             dividerAfterHDR,
             extraBrightnessRowView,
             dividerAfterExtraBrightness,
-            colorProfileRowView,
-            dividerAfterColorProfile,
-            colorModeSection
+            notchRowView,
+            dividerBeforeMoreOptions,
+            moreOptionsDisclosure,
+            moreOptionsClipView
         ] {
             settingsGroupStack.addArrangedSubview(item)
             item.widthAnchor.constraint(equalTo: settingsGroupStack.widthAnchor).isActive = true
@@ -1091,6 +1194,110 @@ final class DisplayCardView: NSView {
 
         container.addArrangedSubview(settingsGroupCard)
         settingsGroupCard.widthAnchor.constraint(equalTo: container.widthAnchor).isActive = true
+    }
+
+    private func measuredMoreOptionsHeight() -> CGFloat {
+        moreOptionsClipView.layoutSubtreeIfNeeded()
+        moreOptionsStack.layoutSubtreeIfNeeded()
+        return ceil(moreOptionsStack.fittingSize.height)
+    }
+
+    private func setMoreOptionsExpanded(_ expanded: Bool, animated: Bool) {
+        if !animated {
+            moreOptionsAnimationToken &+= 1
+            isAnimatingMoreOptions = false
+            let shouldExpand = expanded && !moreOptionsDisclosure.isHidden
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if shouldExpand && moreOptionsStack.isHidden {
+                moreOptionsStack.isHidden = false
+                moreOptionsClipView.layoutSubtreeIfNeeded()
+            }
+            isMoreOptionsExpanded = shouldExpand
+            if !shouldExpand {
+                colorModeSection.setExpanded(false, animated: false)
+            }
+            moreOptionsHeightConstraint.constant = shouldExpand ? measuredMoreOptionsHeight() : 0
+            moreOptionsStack.alphaValue = shouldExpand ? 1.0 : 0.0
+            moreOptionsStack.isHidden = !shouldExpand
+            CATransaction.commit()
+            moreOptionsDisclosure.setExpanded(shouldExpand, animated: false)
+            return
+        }
+
+        guard isMoreOptionsExpanded != expanded, !moreOptionsDisclosure.isHidden else { return }
+
+        if expanded && moreOptionsStack.isHidden {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            moreOptionsStack.alphaValue = 0.0
+            moreOptionsStack.isHidden = false
+            moreOptionsClipView.layoutSubtreeIfNeeded()
+            CATransaction.commit()
+        }
+
+        let targetMoreH: CGFloat = expanded ? measuredMoreOptionsHeight() : 0
+        let delta = targetMoreH - moreOptionsHeightConstraint.constant
+        moreOptionsAnimationToken &+= 1
+        let moreToken = moreOptionsAnimationToken
+
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            setMoreOptionsExpanded(expanded, animated: false)
+            reconcileSettledDrawerHeight(notifyParent: true)
+            return
+        }
+
+        let targetDetailsHeight = max(0, detailsHeightConstraint.constant + delta)
+        drawerAnimationToken &+= 1
+        let cardToken = drawerAnimationToken
+
+        let applyCombined: () -> Void = { [weak self] in
+            guard let self, self.moreOptionsAnimationToken == moreToken, self.drawerAnimationToken == cardToken else { return }
+            self.isMoreOptionsExpanded = expanded
+            self.isAnimatingMoreOptions = true
+            self.isAnimatingDrawer = true
+            self.moreOptionsHeightConstraint.animator().constant = targetMoreH
+            self.moreOptionsStack.animator().alphaValue = expanded ? 1.0 : 0.0
+            self.moreOptionsDisclosure.setExpanded(expanded, animated: true)
+            self.detailsHeightConstraint.animator().constant = targetDetailsHeight
+        }
+        let finishCombined: () -> Void = { [weak self] in
+            guard let self, self.moreOptionsAnimationToken == moreToken, self.drawerAnimationToken == cardToken else { return }
+            self.isAnimatingMoreOptions = false
+            self.isAnimatingDrawer = false
+            if !self.isMoreOptionsExpanded {
+                self.colorModeSection.setExpanded(false, animated: false)
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if self.isMoreOptionsExpanded {
+                self.moreOptionsHeightConstraint.constant = self.measuredMoreOptionsHeight()
+                self.moreOptionsStack.alphaValue = 1.0
+                self.moreOptionsStack.isHidden = false
+            } else {
+                self.moreOptionsHeightConstraint.constant = 0
+                self.moreOptionsStack.alphaValue = 0.0
+                self.moreOptionsStack.isHidden = true
+            }
+            self.reconcileSettledDrawerHeight(notifyParent: false)
+            CATransaction.commit()
+        }
+
+        if let coordinator = onNestedAnimationRequested {
+            coordinator(self, delta, FoveaMotion.cardExpandDuration, applyCombined, finishCombined)
+        } else {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = FoveaMotion.cardExpandDuration
+                ctx.timingFunction = FoveaMotion.silkyDeceleration
+                ctx.allowsImplicitAnimation = false
+                applyCombined()
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    finishCombined()
+                    self?.onLayoutHeightMayHaveChanged?()
+                }
+            })
+        }
     }
 
     private func configureColorModeSection() {
@@ -1123,18 +1330,26 @@ final class DisplayCardView: NSView {
                 return
             }
             let targetDetailsHeight = max(0, self.detailsHeightConstraint.constant + delta)
+            let targetMoreHeight = max(0, self.moreOptionsHeightConstraint.constant + delta)
+            let shouldUpdateMore = self.isMoreOptionsExpanded && !self.moreOptionsClipView.isHidden
             self.drawerAnimationToken &+= 1
             let cardToken = self.drawerAnimationToken
             let applyCombined: () -> Void = { [weak self] in
                 guard let self, self.drawerAnimationToken == cardToken else { return }
                 self.isAnimatingDrawer = true
                 applyColorMode()
+                if shouldUpdateMore {
+                    self.moreOptionsHeightConstraint.animator().constant = targetMoreHeight
+                }
                 self.detailsHeightConstraint.animator().constant = targetDetailsHeight
             }
             let finishCombined: () -> Void = { [weak self] in
                 guard let self, self.drawerAnimationToken == cardToken else { return }
                 finishColorMode()
                 self.isAnimatingDrawer = false
+                if self.isMoreOptionsExpanded && !self.moreOptionsClipView.isHidden {
+                    self.moreOptionsHeightConstraint.constant = self.measuredMoreOptionsHeight()
+                }
                 self.reconcileSettledDrawerHeight(notifyParent: false)
             }
             if let coordinator = self.onNestedAnimationRequested {
@@ -1209,6 +1424,7 @@ final class DisplayCardView: NSView {
     private func syncLocalizedStaticLabels() {
         inputTitleLabel.stringValue = FoveaL10n.tr("panel.card.input", default: "信号源")
         resolutionTitleLabel.stringValue = FoveaL10n.tr("panel.card.resolution", default: "分辨率")
+        scalingTitleLabel.stringValue = FoveaL10n.tr("panel.card.scale", default: "缩放")
         orientationTitleLabel.stringValue = FoveaL10n.tr("panel.card.orientation", default: "方向")
         mainDisplayTitleLabel.stringValue = FoveaL10n.tr("panel.card.main_display", default: "主显示器")
         setMainDisplayButton.configure(title: FoveaL10n.tr("panel.card.set_main", default: "设为主屏"), symbolName: nil, active: false, accent: .controlAccentColor)
@@ -1266,25 +1482,13 @@ final class DisplayCardView: NSView {
         virtualBadge.isHidden = !showVirtualBadge
         virtualBadgeTrailingConstraint?.isActive = showVirtualBadge
         cardContainer.isHighlightedBorder = info.isVirtualHiDPIMirrorActive
-        powerButton.isHidden = info.isVirtual
-        if !info.isVirtual {
-            let canDisable = DisplayPowerService.shared.canDisable(displayID: info.displayID)
-            powerButton.isEnabled = canDisable
-            powerButton.toolTip = canDisable
-                ? "软关闭此屏幕（仅当前会话生效，退出或重启自动恢复）"
-                : "仅剩一台活跃物理屏，已锁定以防全黑"
-        }
-        cardSettingsButton.isHidden = info.isBuiltin
+        cardMoreButton.isHidden = info.isVirtual
 
         syncBrightnessControls(from: info)
 
         let shouldShowVolume = !info.volumeDisabled && (info.volumeSupported || info.volumeForced)
         volumeRowStack.isHidden = !shouldShowVolume
         if shouldShowVolume {
-            volumeBadge.set(
-                text: info.isBuiltin ? "系统" : (info.volumeForced && !info.volumeSupported ? "写" : "DDC"),
-                style: .neutral
-            )
             volumeSlider.setExternalValue(Double(info.volume))
             if !volumeSlider.isUserInteracting {
                 updateVolumeSliderVisuals(volume: info.volume, isMuted: info.isMuted)
@@ -1354,25 +1558,43 @@ final class DisplayCardView: NSView {
             colorModeSection.update(from: info)
         }
 
-        let hasAfterInput = hasModes || showOrientationRow || showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterResolution = showOrientationRow || showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterOrientation = showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterMainDisplay = showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterNotch = showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterHiDPI = showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterHDR = showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterBoost = showColorProfileRow || hasColorSection
+        let hasPrimaryRows = shouldShowInputs || hasModes || showHDRRow || showBoostRow || showNotchRow
+        let hasSecondaryRows = showOrientationRow || showMainDisplayRow || showHiDPIStrip || showColorProfileRow || hasColorSection
+
+        let hasAfterInput = hasModes || showHDRRow || showBoostRow || showNotchRow
+        let hasAfterResolution = showHDRRow || showBoostRow || showNotchRow
+        let hasAfterHDR = showBoostRow || showNotchRow
+        let hasAfterBoost = showNotchRow
+
         dividerAfterInput.isHidden = !(shouldShowInputs && hasAfterInput)
         dividerAfterResolution.isHidden = !(hasModes && hasAfterResolution)
-        dividerAfterOrientation.isHidden = !(showOrientationRow && hasAfterOrientation)
-        dividerAfterMainDisplay.isHidden = !(showMainDisplayRow && hasAfterMainDisplay)
-        dividerAfterNotch.isHidden = !(showNotchRow && hasAfterNotch)
-        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && hasAfterHiDPI)
         dividerAfterHDR.isHidden = !(showHDRRow && hasAfterHDR)
         dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasAfterBoost)
+        dividerAfterNotch.isHidden = true
+
+        let hasAfterOrientation = showMainDisplayRow || showHiDPIStrip || showColorProfileRow || hasColorSection
+        let hasAfterMainDisplay = showHiDPIStrip || showColorProfileRow || hasColorSection
+        let hasAfterHiDPI = showColorProfileRow || hasColorSection
+
+        dividerAfterOrientation.isHidden = !(showOrientationRow && hasAfterOrientation)
+        dividerAfterMainDisplay.isHidden = !(showMainDisplayRow && hasAfterMainDisplay)
+        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && hasAfterHiDPI)
         dividerAfterColorProfile.isHidden = !(showColorProfileRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        dividerBeforeMoreOptions.isHidden = !(hasPrimaryRows && hasSecondaryRows)
+        moreOptionsDisclosure.isHidden = !hasSecondaryRows
+        moreOptionsClipView.isHidden = !hasSecondaryRows
+        if !hasSecondaryRows {
+            isMoreOptionsExpanded = false
+            moreOptionsHeightConstraint.constant = 0
+            moreOptionsStack.isHidden = true
+        } else if isMoreOptionsExpanded && !isAnimatingMoreOptions {
+            moreOptionsHeightConstraint.constant = measuredMoreOptionsHeight()
+            moreOptionsStack.isHidden = false
+            moreOptionsStack.alphaValue = 1.0
+        }
+
+        hasCollapsibleDetails = hasPrimaryRows || hasSecondaryRows
         expandChevronButton.isHidden = !hasCollapsibleDetails
         updateExpandChevronVisuals()
         settingsGroupCard.isHidden = !hasCollapsibleDetails
@@ -1437,6 +1659,7 @@ final class DisplayCardView: NSView {
         if !colorModeSection.isHidden { mask |= 1 << 7 }
         if colorModeSection.isExpanded { mask |= 1 << 8 }
         if !statusBannerContainer.isHidden { mask |= 1 << 9 }
+        if isMoreOptionsExpanded { mask |= 1 << 16 }
         return mask
     }
 
@@ -1480,15 +1703,18 @@ final class DisplayCardView: NSView {
             return "\(pct)%"
         }
         brightnessSlider.valueFormatter = formatBrightness
+        brightnessValueLabel.stringValue = formatBrightness(sliderValue)
 
         if sliderValue < -0.5 {
             brightnessSlider.symbolName = "moon.stars.fill"
             brightnessSlider.customFillTint = .systemIndigo
             brightnessModeBadge.set(text: "夜间", style: .indigo)
+            brightnessModeBadge.isHidden = false
         } else if sliderValue > 100.5 {
             brightnessSlider.symbolName = "sun.max.fill"
             brightnessSlider.customFillTint = .systemOrange
             brightnessModeBadge.set(text: "超亮", style: .orange)
+            brightnessModeBadge.isHidden = false
         } else {
             brightnessSlider.symbolName = sliderValue <= 1 ? "sun.min" : "sun.max.fill"
             brightnessSlider.customFillTint = nil
@@ -1496,17 +1722,19 @@ final class DisplayCardView: NSView {
             case .native:
                 if display.isHDREnabled && !display.isBuiltin {
                     brightnessModeBadge.set(text: "HDR", style: .indigo)
+                    brightnessModeBadge.isHidden = false
                 } else {
-                    brightnessModeBadge.set(text: "原生", style: .neutral)
+                    brightnessModeBadge.isHidden = true
                 }
             case .ddc:
-                brightnessModeBadge.set(text: "DDC", style: .neutral)
+                brightnessModeBadge.isHidden = true
             case .software:
                 if display.isHDREnabled && !display.isBuiltin {
                     brightnessModeBadge.set(text: "HDR软", style: .orange)
                 } else {
                     brightnessModeBadge.set(text: "软件", style: .orange)
                 }
+                brightnessModeBadge.isHidden = false
             }
         }
 
@@ -1553,6 +1781,7 @@ final class DisplayCardView: NSView {
         if isMuted {
             volumeSlider.symbolName = "speaker.slash.fill"
             volumeSlider.valueFormatter = { _ in "静音" }
+            volumeValueLabel.stringValue = "静音"
             volumeSlider.toolTip = "点击左侧喇叭图标取消静音，或拖动调节音量"
         } else {
             let sym: String
@@ -1567,6 +1796,7 @@ final class DisplayCardView: NSView {
             }
             volumeSlider.symbolName = sym
             volumeSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
+            volumeValueLabel.stringValue = "\(volume)%"
             volumeSlider.toolTip = "拖动调节音量，点击左侧喇叭图标切换静音"
         }
     }
@@ -1900,7 +2130,42 @@ final class DisplayCardView: NSView {
         actions.onToggleHideNotch(display, sender.state == .on)
     }
 
-    private func handleDisableDisplay() {
+    private func presentCardMoreMenu() {
+        let menu = NSMenu()
+
+        let settingsItem = NSMenuItem(
+            title: "显示器高级设置…",
+            action: #selector(handleOpenCardSettings),
+            keyEquivalent: ""
+        )
+        settingsItem.target = self
+        settingsItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
+        menu.addItem(settingsItem)
+
+        if !display.isVirtual {
+            menu.addItem(.separator())
+            let canDisable = DisplayPowerService.shared.canDisable(displayID: display.displayID)
+            let powerTitle = canDisable ? "软关闭此屏幕" : "软关闭此屏幕（仅剩一台活跃屏）"
+            let powerItem = NSMenuItem(
+                title: powerTitle,
+                action: canDisable ? #selector(handleDisableDisplayMenu) : nil,
+                keyEquivalent: ""
+            )
+            powerItem.target = self
+            powerItem.isEnabled = canDisable
+            powerItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+            menu.addItem(powerItem)
+        }
+
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            cardMoreButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: cardMoreButton)
+    }
+
+    @objc private func handleDisableDisplayMenu() {
         actions.onDisableDisplay(display)
     }
 
@@ -1954,36 +2219,47 @@ final class DisplayCardView: NSView {
         scalingStops = stops
         scalingDefaultIndex = ResolutionScalingMath.defaultStopIndex(in: stops, nativeWidth: info.nativeWidth)
         scalingSliderRowView.isHidden = false
+        scalingSlider.stopCount = stops.count
+        scalingSlider.defaultStopIndex = scalingDefaultIndex
 
         guard !isDraggingScalingSlider else { return }
         if let current = info.currentMode {
             let bestIdx = stops.enumerated().min { lhs, rhs in
                 abs(lhs.element.mode.width - current.width) < abs(rhs.element.mode.width - current.width)
             }?.offset ?? 0
-            let sliderVal = Double(bestIdx) / Double(max(1, stops.count - 1)) * 100.0
-            scalingSlider.value = sliderVal
-            scalingSlider.needsDisplay = true
+            scalingSlider.selectedIndex = bestIdx
+            updateScalingValueLabel(index: bestIdx, dragging: false)
         }
     }
 
-    private func previewScalingSlider(sliderValue: Double) {
-        guard !scalingStops.isEmpty else { return }
-        scalingSlider.needsDisplay = true
-    }
-
-    private func commitScalingSliderSelection(sliderValue: Double) {
-        guard !scalingStops.isEmpty else { return }
-        let idx = ResolutionScalingMath.snappedIndex(
-            forSliderRatio: sliderValue / 100.0,
-            stopCount: scalingStops.count,
-            defaultIndex: scalingDefaultIndex
-        )
+    private func commitScalingStop(at idx: Int) {
+        guard idx >= 0, idx < scalingStops.count else { return }
         let stop = scalingStops[idx]
-        let snappedValue = Double(idx) / Double(max(1, scalingStops.count - 1)) * 100.0
-        scalingSlider.value = snappedValue
-        scalingSlider.needsDisplay = true
         if display.currentMode?.id != stop.mode.id {
             actions.onSelectDisplayMode(display, stop.mode)
+        } else {
+            syncResolutionPopUps(from: display)
+        }
+    }
+
+    private func updateScalingValueLabel(index idx: Int, dragging: Bool) {
+        guard idx >= 0, idx < scalingStops.count else {
+            scalingValueLabel.stringValue = ""
+            return
+        }
+        let stop = scalingStops[idx]
+        let isDef = (idx == scalingDefaultIndex)
+        let defaultSuffix = FoveaL10n.tr("panel.card.default", default: "默认")
+        scalingValueLabel.stringValue = "\(stop.scalePercent)%"
+        scalingValueLabel.textColor = dragging ? .labelColor : .secondaryLabelColor
+        scalingValueLabel.toolTip = isDef
+            ? "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)%（\(defaultSuffix)）"
+            : "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)%"
+        if dragging {
+            let previewLabel = stop.mode.isHiDPI
+                ? "\(stop.mode.width)×\(stop.mode.height)\u{2009}·\u{2009}HiDPI"
+                : "\(stop.mode.width)×\(stop.mode.height)"
+            resolutionPopUp.setCurrentStatusTitle(previewLabel)
         }
     }
 
@@ -2204,6 +2480,418 @@ final class DisplayCardView: NSView {
             VirtualPreset(width: 2304, height: 1296, tag: "均衡"),
             VirtualPreset(width: 2560, height: 1440, tag: "标准 2K")
         ]
+    }
+}
+
+@MainActor
+private final class FoveaSteppedTrackSlider: NSControl {
+    var stopCount: Int = 5 {
+        didSet {
+            stopCount = max(2, stopCount)
+            selectedIndex = min(stopCount - 1, max(0, selectedIndex))
+            needsDisplay = true
+        }
+    }
+
+    var selectedIndex: Int = 0 {
+        didSet {
+            let clamped = min(max(0, stopCount - 1), max(0, selectedIndex))
+            if clamped != selectedIndex {
+                selectedIndex = clamped
+                return
+            }
+            if oldValue != selectedIndex {
+                setAccessibilityValue("\(selectedIndex + 1)/\(stopCount)")
+                needsDisplay = true
+            }
+        }
+    }
+
+    var defaultStopIndex: Int? {
+        didSet { needsDisplay = true }
+    }
+
+    var onIndexChanged: ((Int, Bool) -> Void)?
+    var onDragStateChanged: ((Bool) -> Void)?
+
+    private var isDragging = false
+    private var isHovered = false
+    private var trackingAreaRef: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        setAccessibilityRole(.slider)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 22)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: 22)
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled, foveaContainsEventLocation(event) else { return }
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, let window else { return }
+        isDragging = true
+        onDragStateChanged?(true)
+        updateIndex(forWindowPoint: event.locationInWindow, continuous: true)
+
+        while window.isVisible {
+            guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) else {
+                break
+            }
+            if next.type == .leftMouseDragged {
+                updateIndex(forWindowPoint: next.locationInWindow, continuous: true)
+            } else {
+                updateIndex(forWindowPoint: next.locationInWindow, continuous: false)
+                break
+            }
+        }
+
+        isDragging = false
+        onDragStateChanged?(false)
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 123 {
+            let next = max(0, selectedIndex - 1)
+            if next != selectedIndex {
+                selectedIndex = next
+                onIndexChanged?(selectedIndex, false)
+            }
+        } else if event.keyCode == 124 {
+            let next = min(stopCount - 1, selectedIndex + 1)
+            if next != selectedIndex {
+                selectedIndex = next
+                onIndexChanged?(selectedIndex, false)
+            }
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0, dy: 4), xRadius: 7, yRadius: 7).fill()
+    }
+
+    private func updateIndex(forWindowPoint point: NSPoint, continuous: Bool) {
+        let local = convert(point, from: nil)
+        let thumbRadius: CGFloat = 6.5
+        let travel = max(1, bounds.width - thumbRadius * 2)
+        let ratio = min(1.0, max(0.0, Double((local.x - thumbRadius) / travel)))
+        let idx = min(stopCount - 1, max(0, Int((ratio * Double(max(1, stopCount - 1))).rounded())))
+        let changed = (idx != selectedIndex)
+        selectedIndex = idx
+        if changed || !continuous {
+            onIndexChanged?(idx, continuous)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let isDark = foveaIsDarkAppearance
+        let thumbDiameter: CGFloat = isDragging ? 14 : 13
+        let thumbRadius = thumbDiameter * 0.5
+        let trackHeight: CGFloat = 5
+        let trackY = round((bounds.height - trackHeight) * 0.5)
+        let trackRect = NSRect(x: 1, y: trackY, width: max(4, bounds.width - 2), height: trackHeight)
+        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: trackHeight * 0.5, yRadius: trackHeight * 0.5)
+
+        let trackColor = (isDark ? NSColor.white : NSColor.black)
+            .withAlphaComponent(isDark ? (isHovered || isDragging ? 0.19 : 0.14) : (isHovered || isDragging ? 0.14 : 0.10))
+        trackColor.setFill()
+        trackPath.fill()
+
+        let fraction = stopCount > 1 ? CGFloat(selectedIndex) / CGFloat(stopCount - 1) : 0
+        let travel = max(1, bounds.width - thumbDiameter)
+        let thumbCenterX = thumbRadius + fraction * travel
+
+        let fillWidth = max(trackHeight, min(trackRect.width, thumbCenterX - trackRect.minX))
+        let fillRect = NSRect(x: trackRect.minX, y: trackY, width: fillWidth, height: trackHeight)
+        let fillPath = NSBezierPath(roundedRect: fillRect, xRadius: trackHeight * 0.5, yRadius: trackHeight * 0.5)
+        let fillColor = isDark
+            ? NSColor.white.withAlphaComponent(isDragging ? 0.92 : 0.80)
+            : NSColor.black.withAlphaComponent(isDragging ? 0.62 : 0.48)
+        fillColor.setFill()
+        fillPath.fill()
+
+        if let defaultStopIndex, defaultStopIndex >= 0, defaultStopIndex < stopCount, defaultStopIndex != selectedIndex {
+            let defFrac = stopCount > 1 ? CGFloat(defaultStopIndex) / CGFloat(stopCount - 1) : 0
+            let defX = thumbRadius + defFrac * travel
+            let dotRect = NSRect(x: defX - 1.5, y: bounds.midY - 1.5, width: 3, height: 3)
+            let dotColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.32)
+            dotColor.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+        }
+
+        let thumbRect = NSRect(
+            x: thumbCenterX - thumbRadius,
+            y: bounds.midY - thumbRadius,
+            width: thumbDiameter,
+            height: thumbDiameter
+        )
+        ctx.saveGState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.34 : 0.22)
+        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+        shadow.shadowBlurRadius = 3
+        shadow.set()
+        NSColor.white.withAlphaComponent(isDark ? 0.98 : 1.0).setFill()
+        NSBezierPath(ovalIn: thumbRect).fill()
+        ctx.restoreGState()
+
+        if !isDark {
+            NSColor.black.withAlphaComponent(0.12).setStroke()
+            let strokePath = NSBezierPath(ovalIn: thumbRect.insetBy(dx: 0.25, dy: 0.25))
+            strokePath.lineWidth = 0.5
+            strokePath.stroke()
+        }
+    }
+}
+
+@MainActor
+private final class CardSecondaryDisclosureHeaderView: NSControl {
+    var onToggle: (() -> Void)?
+
+    private let iconView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "更多显示选项")
+    private let chevronContainer = NSView()
+    private let chevronView = NSImageView()
+    private var trackingAreaRef: NSTrackingArea?
+    private var isHovered = false
+    private var isPressed = false
+    private var expandedState = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configure()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func configure() {
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = FoveaGestalt.inlineControlRadius
+        layer?.cornerCurve = .continuous
+        setAccessibilityRole(.disclosureTriangle)
+        setAccessibilityLabel("更多显示选项")
+
+        iconView.image = foveaCenteredSymbolImage("ellipsis.circle", pointSize: 11.5, weight: .medium, boxSize: 15)
+        iconView.imageScaling = .scaleNone
+        iconView.contentTintColor = FoveaColor.subtleIcon
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = FoveaTypography.control
+        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        chevronContainer.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 15),
+            iconView.heightAnchor.constraint(equalToConstant: 15),
+            chevronContainer.widthAnchor.constraint(equalToConstant: 10),
+            chevronContainer.heightAnchor.constraint(equalToConstant: 10)
+        ])
+
+        chevronView.wantsLayer = true
+        chevronView.translatesAutoresizingMaskIntoConstraints = true
+        chevronView.frame = NSRect(x: 0, y: 0, width: 10, height: 10)
+        chevronView.imageScaling = .scaleNone
+        chevronView.image = foveaCenteredSymbolImage("chevron.right", pointSize: 8.5, weight: .semibold, boxSize: 10)
+        chevronView.contentTintColor = .tertiaryLabelColor
+        chevronContainer.addSubview(chevronView)
+
+        addSubview(iconView)
+        addSubview(titleLabel)
+        addSubview(chevronContainer)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: FoveaSpace.x2),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            chevronContainer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -FoveaSpace.x2),
+            chevronContainer.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        setExpanded(false, animated: false)
+    }
+
+    func setExpanded(_ expanded: Bool, animated: Bool) {
+        expandedState = expanded
+        setAccessibilityExpanded(expanded)
+        updateBackground()
+
+        let targetRadians: CGFloat = expanded ? -(.pi * 0.5) : 0
+        var targetTransform = CATransform3DIdentity
+        targetTransform = CATransform3DTranslate(targetTransform, 5, 5, 0)
+        targetTransform = CATransform3DRotate(targetTransform, targetRadians, 0, 0, 1)
+        targetTransform = CATransform3DTranslate(targetTransform, -5, -5, 0)
+
+        guard let layer = chevronView.layer else { return }
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fromTransform = layer.presentation()?.transform ?? layer.transform
+            let anim = CABasicAnimation(keyPath: "transform")
+            anim.fromValue = NSValue(caTransform3D: fromTransform)
+            anim.toValue = NSValue(caTransform3D: targetTransform)
+            anim.duration = FoveaMotion.cardExpandDuration
+            anim.timingFunction = FoveaMotion.silkyDeceleration
+            foveaWithoutImplicitLayerActions {
+                layer.transform = targetTransform
+            }
+            layer.add(anim, forKey: "fovea.moreChevronRotation")
+        } else {
+            layer.removeAnimation(forKey: "fovea.moreChevronRotation")
+            foveaWithoutImplicitLayerActions {
+                layer.transform = targetTransform
+            }
+        }
+    }
+
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateBackground()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        if !foveaIsPointerInsideVisibleRect && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
+            updateBackground()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+        if isHovered && !foveaIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard foveaContainsEventLocation(event) else { return }
+        isHovered = true
+        updateBackground()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        updateBackground()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        updateBackground()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        updateBackground()
+        guard wasPressed else { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onToggle?()
+        }
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: FoveaGestalt.inlineControlRadius, yRadius: FoveaGestalt.inlineControlRadius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onToggle?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onToggle?()
+        return true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBackground()
+    }
+
+    private func updateBackground() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.foveaIsDarkAppearance
+            let base: NSColor = isDark ? .white : .black
+            foveaWithoutImplicitLayerActions {
+                if self.isPressed {
+                    self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.10 : 0.07).cgColor
+                } else if self.isHovered {
+                    self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.055 : 0.038).cgColor
+                } else {
+                    self.layer?.backgroundColor = NSColor.clear.cgColor
+                }
+            }
+            self.titleLabel.textColor = (self.isHovered || self.isPressed) ? .labelColor : .secondaryLabelColor
+            self.chevronView.contentTintColor = (self.isHovered || self.isPressed) ? .secondaryLabelColor : .tertiaryLabelColor
+        }
     }
 }
 

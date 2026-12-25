@@ -51,6 +51,12 @@ final class FoveaPillSlider: NSControl {
         didSet { needsDisplay = true }
     }
 
+    var showsInlineValueText: Bool = false {
+        didSet {
+            if oldValue != showsInlineValueText { needsDisplay = true }
+        }
+    }
+
     var onLeadingIconClick: (() -> Void)? {
         didSet {
             window?.invalidateCursorRects(for: self)
@@ -397,14 +403,15 @@ final class FoveaPillSlider: NSControl {
         let fraction = normalizedFraction
 
         let trackPath = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let trackFillColor: NSColor
         let trackBorderColor: NSColor
         if isDark {
             trackFillColor = NSColor.white.withAlphaComponent(isHovered || isDragging ? 0.145 : 0.115)
-            trackBorderColor = NSColor.white.withAlphaComponent(isHovered || isDragging ? 0.16 : 0.10)
+            trackBorderColor = NSColor.white.withAlphaComponent(highContrast ? 0.28 : (isHovered || isDragging ? 0.16 : 0.10))
         } else {
             trackFillColor = NSColor.black.withAlphaComponent(isHovered || isDragging ? 0.105 : 0.08)
-            trackBorderColor = NSColor.black.withAlphaComponent(isHovered || isDragging ? 0.13 : 0.09)
+            trackBorderColor = NSColor.black.withAlphaComponent(highContrast ? 0.24 : (isHovered || isDragging ? 0.13 : 0.09))
         }
 
         trackFillColor.setFill()
@@ -439,36 +446,31 @@ final class FoveaPillSlider: NSControl {
         let activeFillColor: NSColor
         if !isEnabled || isDimmedStyle {
             activeFillColor = isDark
-                ? NSColor.white.withAlphaComponent(0.26)
-                : NSColor.white.withAlphaComponent(0.68)
+                ? NSColor.white.withAlphaComponent(0.32)
+                : NSColor.white.withAlphaComponent(0.76)
         } else if let customFillTint {
             activeFillColor = activeFillTintColor(customFillTint, isDark: isDark)
         } else {
             activeFillColor = isDark
-                ? NSColor.white.withAlphaComponent(isDragging ? 0.97 : 0.92)
-                : NSColor.white.withAlphaComponent(0.98)
+                ? NSColor.white.withAlphaComponent(isDragging ? 0.98 : 0.94)
+                : NSColor.white.withAlphaComponent(0.99)
         }
 
+        // Draw fill once so dark mode never double-blends a brighter circle over the bar.
         if !isDark && isEnabled && !isDimmedStyle {
             ctx.saveGState()
-            let knobRect = NSRect(
-                x: fillRect.maxX - rect.height,
-                y: fillRect.minY,
-                width: rect.height,
-                height: rect.height
-            )
             let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.14)
-            shadow.shadowOffset = NSSize(width: -0.5, height: 0)
-            shadow.shadowBlurRadius = 3
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.12)
+            shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+            shadow.shadowBlurRadius = 2.5
             shadow.set()
             activeFillColor.setFill()
-            NSBezierPath(ovalIn: knobRect.insetBy(dx: 0.5, dy: 0.5)).fill()
+            fillPath.fill()
             ctx.restoreGState()
+        } else {
+            activeFillColor.setFill()
+            fillPath.fill()
         }
-
-        activeFillColor.setFill()
-        fillPath.fill()
 
         if !isDark {
             NSColor.black.withAlphaComponent(0.08).setStroke()
@@ -501,7 +503,7 @@ final class FoveaPillSlider: NSControl {
         if isDark {
             overTrackColor = NSColor.white.withAlphaComponent(isEnabled ? 0.78 : 0.40)
             overFillColor = (customFillTint != nil || isDimmedStyle)
-                ? NSColor.white.withAlphaComponent(isDimmedStyle ? 0.85 : 0.95)
+                ? NSColor.white.withAlphaComponent(isDimmedStyle ? 0.94 : 0.95)
                 : NSColor(calibratedWhite: 0.12, alpha: isEnabled ? 0.90 : 0.55)
         } else {
             overTrackColor = NSColor.black.withAlphaComponent(isEnabled ? 0.58 : 0.30)
@@ -513,14 +515,15 @@ final class FoveaPillSlider: NSControl {
         ctx.saveGState()
         trackPath.addClip()
         drawLeadingIcon(in: rect, color: overFillColor)
-        let samePolarityOverlay = isDark && (customFillTint != nil || isDimmedStyle)
-        drawValueText(
-            in: rect,
-            fillMaxX: fillRect.maxX,
-            overTrackColor: overTrackColor,
-            overFillColor: overFillColor,
-            samePolarityOverlay: samePolarityOverlay
-        )
+        if showsInlineValueText {
+            drawValueText(
+                in: rect,
+                fillPath: fillPath,
+                overTrackColor: overTrackColor,
+                overFillColor: overFillColor,
+                ctx: ctx
+            )
+        }
         ctx.restoreGState()
     }
 
@@ -549,55 +552,42 @@ final class FoveaPillSlider: NSControl {
 
     private func drawValueText(
         in rect: NSRect,
-        fillMaxX: CGFloat,
+        fillPath: NSBezierPath,
         overTrackColor: NSColor,
         overFillColor: NSColor,
-        samePolarityOverlay: Bool
+        ctx: CGContext
     ) {
         let text = formattedValueText() as NSString
         guard text.length > 0 else { return }
 
         let baseAttrs: [NSAttributedString.Key: Any] = [.font: FoveaTypography.sliderValue]
         let textSize = text.size(withAttributes: baseAttrs)
-        let defaultRightX = rect.maxX - textSize.width - 13
-        let minInsideFillX = rect.minX + rect.height + 6
-        let capClearance: CGFloat = 10
-
-        let textX: CGFloat
-        let textColor: NSColor
-
-        if samePolarityOverlay {
-            // Both track and fill use light ink in dark mode; keep the trailing label steady.
-            textX = defaultRightX
-            textColor = (fillMaxX >= defaultRightX) ? overFillColor : overTrackColor
-        } else if fillMaxX >= defaultRightX + textSize.width + 6 {
-            // Fill fully covers the default trailing label area.
-            textX = defaultRightX
-            textColor = overFillColor
-        } else if fillMaxX <= defaultRightX - 4 {
-            // Fill stays cleanly to the left of the trailing label.
-            textX = defaultRightX
-            textColor = overTrackColor
-        } else if fillMaxX - textSize.width - capClearance >= minInsideFillX {
-            // Keep the label completely inside the fill cap so glyphs are never split across the edge.
-            textX = min(defaultRightX, fillMaxX - textSize.width - capClearance)
-            textColor = overFillColor
-        } else {
-            textX = defaultRightX
-            textColor = (fillMaxX >= defaultRightX + textSize.width * 0.5) ? overFillColor : overTrackColor
-        }
-
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: FoveaTypography.sliderValue,
-            .foregroundColor: textColor
-        ]
+        let textX = rect.maxX - textSize.width - 13
         let textRect = NSRect(
             x: textX,
             y: rect.midY - textSize.height * 0.5 - 0.5,
             width: ceil(textSize.width),
             height: ceil(textSize.height)
         )
-        text.draw(in: textRect, withAttributes: attrs)
+
+        // Anchor label at the trailing edge and dual-clip across the fill boundary so text never jumps during drag.
+        ctx.saveGState()
+        let trackOnlyPath = NSBezierPath(rect: rect)
+        trackOnlyPath.append(fillPath.reversed)
+        trackOnlyPath.addClip()
+        text.draw(in: textRect, withAttributes: [
+            .font: FoveaTypography.sliderValue,
+            .foregroundColor: overTrackColor
+        ])
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        fillPath.addClip()
+        text.draw(in: textRect, withAttributes: [
+            .font: FoveaTypography.sliderValue,
+            .foregroundColor: overFillColor
+        ])
+        ctx.restoreGState()
     }
 
     private func tintedTemplateImage(_ image: NSImage, color: NSColor) -> NSImage {

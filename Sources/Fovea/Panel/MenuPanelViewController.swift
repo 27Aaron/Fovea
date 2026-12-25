@@ -20,6 +20,7 @@ final class MenuPanelViewController: NSViewController {
     var onResolveClampedPanelHeight: ((CGFloat) -> CGFloat)?
 
     private let visualEffectView = NSVisualEffectView()
+    private let glassBorderLayer = CAShapeLayer()
 
     private let headerView = NSView()
     private let countBadge = FoveaBadgeView(text: "0 台", style: .neutral, isPill: true)
@@ -27,44 +28,45 @@ final class MenuPanelViewController: NSViewController {
         symbolName: "align.vertical.center",
         accessibilityLabel: "屏幕对齐校准",
         tooltip: "屏幕对齐校准",
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 24
+        dimension: 26
     )
     private let presetsButton = FoveaIconButton(
         symbolName: "square.stack.3d.up",
         accessibilityLabel: "多屏预设",
         tooltip: FoveaL10n.tr("panel.presets.tooltip", default: "保存或一键切换多屏场景预设"),
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 24
+        dimension: 26
     )
     private let settingsButton = FoveaIconButton(
         symbolName: "gearshape",
         accessibilityLabel: "偏好设置",
         tooltip: "偏好设置",
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 24
+        dimension: 26
     )
     private let moreButton = FoveaIconButton(
         symbolName: "ellipsis.circle",
         accessibilityLabel: "更多操作",
         tooltip: "识别屏幕、虚拟显示器、刷新与退出",
-        pointSize: 12,
+        pointSize: 12.5,
         weight: .medium,
-        dimension: 24
+        dimension: 26
     )
 
     private let scrollView = FoveaOverlayScrollView()
     private let documentContainer = FlippedStackContainerView()
     private let cardsStack = NSStackView()
     private let combinedBrightnessCard = FoveaCardContainerView()
+    private let combinedBrightnessValueLabel = NSTextField(labelWithString: "")
     private let combinedBrightnessSlider = FoveaPillSlider()
-    private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 24, style: .compactPill)
+    private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 20, style: .inline)
     private let footerContainer = NSView()
     private let footerDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
-    private let systemToolsCard = FoveaCardContainerView()
+    private let systemToolsRow = NSStackView()
     private var scrollBottomToFooterConstraint: NSLayoutConstraint?
     private var scrollBottomToRootConstraint: NSLayoutConstraint?
     private let darkModeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色模式"), symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
@@ -74,7 +76,8 @@ final class MenuPanelViewController: NSViewController {
     private let disabledDisplaysCard = FoveaCardContainerView()
     private let disabledDisplaysStack = NSStackView()
     private var lastDisabledDisplays: [SoftDisabledDisplaySummary] = []
-    private let bottomFadeView = FoveaBottomOverflowFadeView()
+    private let topFadeView = FoveaBottomOverflowFadeView(hairlineInset: 0, edge: .top)
+    private let bottomFadeView = FoveaBottomOverflowFadeView(edge: .bottom)
     private let emptyStateView = NSView()
     nonisolated(unsafe) private var scrollObservers: [NSObjectProtocol] = []
 
@@ -137,6 +140,7 @@ final class MenuPanelViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        updateGlassBorderPath()
         updateBottomOverflowFade()
     }
 
@@ -365,7 +369,7 @@ final class MenuPanelViewController: NSViewController {
         combinedBrightnessSlider.symbolName = controlVal <= 1 ? "sun.min" : "sun.max.fill"
         let refNits = CombinedBrightnessService.shared.referenceMaxNits(for: physical)
         let luminanceActive = (refNits != nil)
-        combinedBrightnessSlider.valueFormatter = { val in
+        let formatCombined: (Double) -> String = { val in
             let pct = Int(val.rounded())
             if let refNits {
                 let est = Int(DisplayLuminanceService.estimatedCurrentNits(
@@ -377,13 +381,15 @@ final class MenuPanelViewController: NSViewController {
             }
             return "\(pct)%"
         }
+        combinedBrightnessSlider.valueFormatter = formatCombined
+        combinedBrightnessValueLabel.stringValue = formatCombined(combinedBrightnessSlider.value)
         combinedBrightnessModeButton.configure(
             title: luminanceActive
                 ? FoveaL10n.tr("panel.brightness.nits", default: "尼特")
                 : FoveaL10n.tr("panel.brightness.sync", default: "同步"),
             symbolName: nil,
             active: luminanceActive,
-            accent: .systemIndigo
+            accent: .controlAccentColor
         )
         let baseModeTooltip = luminanceActive
             ? FoveaL10n.tr("panel.brightness.nits_tooltip", default: "当前按真实亮度（尼特）匹配多屏，点击切换为按比例同步")
@@ -433,13 +439,13 @@ final class MenuPanelViewController: NSViewController {
         visualEffectView.material = .popover
         visualEffectView.blendingMode = .behindWindow
         visualEffectView.state = .active
+        visualEffectView.maskImage = foveaContinuousRoundedMaskImage(cornerRadius: FoveaGestalt.panelRadius)
         visualEffectView.wantsLayer = true
-        visualEffectView.clipsToBounds = true
-        visualEffectView.layer?.cornerRadius = FoveaGestalt.panelRadius
-        visualEffectView.layer?.cornerCurve = .continuous
-        visualEffectView.layer?.borderWidth = FoveaGestalt.glassBorderWidth
-        visualEffectView.layer?.masksToBounds = true
         visualEffectView.translatesAutoresizingMaskIntoConstraints = false
+
+        glassBorderLayer.fillColor = nil
+        glassBorderLayer.lineWidth = FoveaGestalt.glassBorderWidth
+        visualEffectView.layer?.addSublayer(glassBorderLayer)
 
         root.addSubview(visualEffectView)
         NSLayoutConstraint.activate([
@@ -449,6 +455,22 @@ final class MenuPanelViewController: NSViewController {
             visualEffectView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             visualEffectView.widthAnchor.constraint(equalToConstant: MenuPanel.panelWidth)
         ])
+    }
+
+    private func updateGlassBorderPath() {
+        let bounds = visualEffectView.bounds
+        guard bounds.width > 2, bounds.height > 2 else { return }
+        let insetRect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        foveaWithoutImplicitLayerActions {
+            glassBorderLayer.frame = bounds
+            glassBorderLayer.path = CGPath(
+                roundedRect: insetRect,
+                cornerWidth: FoveaGestalt.panelRadius - 0.5,
+                cornerHeight: FoveaGestalt.panelRadius - 0.5,
+                transform: nil
+            )
+            glassBorderLayer.zPosition = 999
+        }
     }
 
     private func buildTopBar() {
@@ -498,7 +520,7 @@ final class MenuPanelViewController: NSViewController {
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.distribution = .gravityAreas
-        rightStack.spacing = 4
+        rightStack.spacing = 6
         rightStack.translatesAutoresizingMaskIntoConstraints = false
 
         let topDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
@@ -518,7 +540,7 @@ final class MenuPanelViewController: NSViewController {
 
             rightStack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -FoveaGestalt.panelPadding),
             rightStack.centerYAnchor.constraint(equalTo: headerView.centerYAnchor),
-            rightStack.heightAnchor.constraint(equalToConstant: 24),
+            rightStack.heightAnchor.constraint(equalToConstant: 26),
 
             topDivider.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor, constant: FoveaGestalt.panelPadding),
             topDivider.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor, constant: -FoveaGestalt.panelPadding),
@@ -575,8 +597,12 @@ final class MenuPanelViewController: NSViewController {
 
         footerContainer.translatesAutoresizingMaskIntoConstraints = false
         footerContainer.addSubview(footerDivider)
-        footerContainer.addSubview(systemToolsCard)
+        footerContainer.addSubview(systemToolsRow)
         visualEffectView.addSubview(footerContainer)
+
+        topFadeView.translatesAutoresizingMaskIntoConstraints = false
+        topFadeView.isHidden = true
+        visualEffectView.addSubview(topFadeView)
 
         bottomFadeView.translatesAutoresizingMaskIntoConstraints = false
         bottomFadeView.isHidden = true
@@ -600,10 +626,10 @@ final class MenuPanelViewController: NSViewController {
             footerDivider.trailingAnchor.constraint(equalTo: footerContainer.trailingAnchor, constant: -FoveaGestalt.panelPadding),
             footerDivider.topAnchor.constraint(equalTo: footerContainer.topAnchor),
 
-            systemToolsCard.leadingAnchor.constraint(equalTo: footerContainer.leadingAnchor, constant: FoveaGestalt.panelPadding),
-            systemToolsCard.trailingAnchor.constraint(equalTo: footerContainer.trailingAnchor, constant: -FoveaGestalt.panelPadding),
-            systemToolsCard.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: FoveaSpace.x2),
-            systemToolsCard.bottomAnchor.constraint(equalTo: footerContainer.bottomAnchor, constant: -FoveaGestalt.panelPadding),
+            systemToolsRow.leadingAnchor.constraint(equalTo: footerContainer.leadingAnchor, constant: FoveaGestalt.panelPadding),
+            systemToolsRow.trailingAnchor.constraint(equalTo: footerContainer.trailingAnchor, constant: -FoveaGestalt.panelPadding),
+            systemToolsRow.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: FoveaSpace.x2),
+            systemToolsRow.bottomAnchor.constraint(equalTo: footerContainer.bottomAnchor, constant: -FoveaGestalt.panelPadding),
 
             documentContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
             documentContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
@@ -614,6 +640,11 @@ final class MenuPanelViewController: NSViewController {
             cardsStack.trailingAnchor.constraint(equalTo: documentContainer.trailingAnchor, constant: -FoveaGestalt.panelPadding),
             cardsStack.topAnchor.constraint(equalTo: documentContainer.topAnchor, constant: FoveaGestalt.panelPadding),
             cardsStack.bottomAnchor.constraint(equalTo: documentContainer.bottomAnchor, constant: -FoveaGestalt.panelPadding),
+
+            topFadeView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            topFadeView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            topFadeView.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            topFadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x4),
 
             bottomFadeView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             bottomFadeView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
@@ -656,6 +687,17 @@ final class MenuPanelViewController: NSViewController {
     private func buildCombinedBrightnessCard() {
         combinedBrightnessCard.translatesAutoresizingMaskIntoConstraints = false
 
+        let titleLabel = NSTextField(labelWithString: "全部显示器")
+        titleLabel.font = FoveaTypography.caption
+        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        combinedBrightnessValueLabel.font = FoveaTypography.sliderValue
+        combinedBrightnessValueLabel.textColor = .secondaryLabelColor
+        combinedBrightnessValueLabel.alignment = .right
+        combinedBrightnessValueLabel.setContentHuggingPriority(.required, for: .horizontal)
+        combinedBrightnessValueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
         combinedBrightnessSlider.minimumValue = 0
         combinedBrightnessSlider.maximumValue = 100
         combinedBrightnessSlider.symbolName = "sun.max.fill"
@@ -663,16 +705,21 @@ final class MenuPanelViewController: NSViewController {
         combinedBrightnessSlider.setAccessibilityLabel("全部显示器合并亮度")
         combinedBrightnessSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
         combinedBrightnessSlider.onValueChanged = { [weak self] value, _ in
-            self?.combinedBrightnessSlider.symbolName = value <= 1 ? "sun.min" : "sun.max.fill"
-            self?.onCombinedBrightnessChanged?(value, false)
+            guard let self else { return }
+            self.combinedBrightnessSlider.symbolName = value <= 1 ? "sun.min" : "sun.max.fill"
+            self.combinedBrightnessValueLabel.stringValue = self.combinedBrightnessSlider.valueFormatter?(value) ?? "\(Int(value.rounded()))%"
+            self.onCombinedBrightnessChanged?(value, false)
         }
         combinedBrightnessSlider.onClickValueSelected = { [weak self] value in
-            self?.combinedBrightnessSlider.symbolName = value <= 1 ? "sun.min" : "sun.max.fill"
-            self?.onCombinedBrightnessChanged?(value, true)
+            guard let self else { return }
+            self.combinedBrightnessSlider.symbolName = value <= 1 ? "sun.min" : "sun.max.fill"
+            self.combinedBrightnessValueLabel.stringValue = self.combinedBrightnessSlider.valueFormatter?(value) ?? "\(Int(value.rounded()))%"
+            self.onCombinedBrightnessChanged?(value, true)
         }
         combinedBrightnessSlider.onDragStateChanged = { [weak self] dragging in
             guard let self else { return }
             self.isAnySliderDragging = dragging || self.cardsByUUID.values.contains(where: \.isSliderInteracting)
+            self.combinedBrightnessValueLabel.textColor = dragging ? .labelColor : .secondaryLabelColor
             if dragging {
                 for item in self.cardsByUUID.values {
                     item.setHovered(false, animated: false)
@@ -680,7 +727,8 @@ final class MenuPanelViewController: NSViewController {
             }
         }
 
-        combinedBrightnessModeButton.widthAnchor.constraint(equalToConstant: FoveaGestalt.trailingBadgeWidth).isActive = true
+        combinedBrightnessModeButton.setContentHuggingPriority(.required, for: .horizontal)
+        combinedBrightnessModeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         combinedBrightnessModeButton.onClick = { [weak self] in
             guard let self else { return }
             self.settings.matchBrightnessByLuminance.toggle()
@@ -688,24 +736,31 @@ final class MenuPanelViewController: NSViewController {
             self.syncCombinedBrightnessSlider(from: currentDisplays)
         }
 
-        let row = NSStackView(views: [combinedBrightnessSlider, combinedBrightnessModeButton])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = FoveaGestalt.siblingGap
-        row.translatesAutoresizingMaskIntoConstraints = false
+        let headerRow = NSStackView(views: [titleLabel, NSView(), combinedBrightnessValueLabel, combinedBrightnessModeButton])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        headerRow.spacing = FoveaGestalt.siblingGap
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
 
-        combinedBrightnessCard.addSubview(row)
+        let cardStack = NSStackView(views: [headerRow, combinedBrightnessSlider])
+        cardStack.orientation = .vertical
+        cardStack.alignment = .leading
+        cardStack.spacing = FoveaGestalt.siblingGap
+        cardStack.translatesAutoresizingMaskIntoConstraints = false
+
+        combinedBrightnessCard.addSubview(cardStack)
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: combinedBrightnessCard.leadingAnchor, constant: FoveaGestalt.cardPadding),
-            row.trailingAnchor.constraint(equalTo: combinedBrightnessCard.trailingAnchor, constant: -FoveaGestalt.cardPadding),
-            row.topAnchor.constraint(equalTo: combinedBrightnessCard.topAnchor, constant: FoveaGestalt.siblingGap + 2),
-            row.bottomAnchor.constraint(equalTo: combinedBrightnessCard.bottomAnchor, constant: -(FoveaGestalt.siblingGap + 2))
+            headerRow.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
+            combinedBrightnessSlider.widthAnchor.constraint(equalTo: cardStack.widthAnchor),
+
+            cardStack.leadingAnchor.constraint(equalTo: combinedBrightnessCard.leadingAnchor, constant: FoveaGestalt.cardPadding),
+            cardStack.trailingAnchor.constraint(equalTo: combinedBrightnessCard.trailingAnchor, constant: -FoveaGestalt.cardPadding),
+            cardStack.topAnchor.constraint(equalTo: combinedBrightnessCard.topAnchor, constant: FoveaSpace.x2),
+            cardStack.bottomAnchor.constraint(equalTo: combinedBrightnessCard.bottomAnchor, constant: -FoveaGestalt.cardPadding)
         ])
     }
 
     private func buildSystemToolsCard() {
-        systemToolsCard.translatesAutoresizingMaskIntoConstraints = false
-
         darkModeToolButton.onClick = { [weak self] in
             let next = !CoreBrightnessService.shared.darkModeEnabled
             CoreBrightnessService.shared.setDarkMode(next)
@@ -725,26 +780,15 @@ final class MenuPanelViewController: NSViewController {
             self?.handleKeepAwakeToolClicked()
         }
 
-        let row = NSStackView(views: [
-            darkModeToolButton,
-            nightShiftToolButton,
-            trueToneToolButton,
-            keepAwakeToolButton
-        ])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.distribution = .fillEqually
-        row.spacing = FoveaGestalt.siblingGap
-        row.detachesHiddenViews = true
-        row.translatesAutoresizingMaskIntoConstraints = false
-
-        systemToolsCard.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: systemToolsCard.leadingAnchor, constant: FoveaGestalt.cardPadding),
-            row.trailingAnchor.constraint(equalTo: systemToolsCard.trailingAnchor, constant: -FoveaGestalt.cardPadding),
-            row.topAnchor.constraint(equalTo: systemToolsCard.topAnchor, constant: FoveaGestalt.siblingGap + 2),
-            row.bottomAnchor.constraint(equalTo: systemToolsCard.bottomAnchor, constant: -(FoveaGestalt.siblingGap + 2))
-        ])
+        systemToolsRow.orientation = .horizontal
+        systemToolsRow.alignment = .centerY
+        systemToolsRow.distribution = .fillEqually
+        systemToolsRow.spacing = FoveaGestalt.siblingGap
+        systemToolsRow.detachesHiddenViews = true
+        systemToolsRow.translatesAutoresizingMaskIntoConstraints = false
+        for button in [darkModeToolButton, nightShiftToolButton, trueToneToolButton, keepAwakeToolButton] {
+            systemToolsRow.addArrangedSubview(button)
+        }
     }
 
     private func shouldShowSystemToolsCard() -> Bool {
@@ -1545,7 +1589,8 @@ final class MenuPanelViewController: NSViewController {
             deltaAboveFocus: 0,
             totalDelta: delta,
             baseStackHeight: baseStackHeight,
-            targetPanelHeight: targetPanelHeight
+            targetPanelHeight: targetPanelHeight,
+            preferRevealBottom: true
         )
         let finalDocHeight = max(0, baseStackHeight + delta) + verticalPadding
 
@@ -1583,8 +1628,14 @@ final class MenuPanelViewController: NSViewController {
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.accordionAnimationGeneration == gen else { return }
-                flippedClip?.animatedMinDocumentHeight = nil
                 finish()
+                self.view.layoutSubtreeIfNeeded()
+                flippedClip?.animatedMinDocumentHeight = nil
+                if let predictedScrollY {
+                    let clipView = self.scrollView.contentView
+                    let maxOffsetY = max(0, self.documentContainer.bounds.height - clipView.bounds.height)
+                    clipView.setBoundsOrigin(NSPoint(x: 0, y: min(maxOffsetY, max(0, predictedScrollY))))
+                }
                 self.isAccordionAnimating = false
                 self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
                 self.reconcileAllHoverStates()
@@ -1599,7 +1650,8 @@ final class MenuPanelViewController: NSViewController {
         deltaAboveFocus: CGFloat,
         totalDelta: CGFloat,
         baseStackHeight: CGFloat,
-        targetPanelHeight: CGFloat
+        targetPanelHeight: CGFloat,
+        preferRevealBottom: Bool = false
     ) -> CGFloat? {
         let clipView = scrollView.contentView
         let currentY = clipView.bounds.origin.y
@@ -1619,7 +1671,7 @@ final class MenuPanelViewController: NSViewController {
             if finalCardMaxY + pad > targetY + finalVisibleHeight {
                 let bottomAlignedY = (finalCardMaxY + pad) - finalVisibleHeight
                 let topAlignedY = finalCardMinY - pad
-                if (finalCardMaxY - finalCardMinY) + pad * 2 <= finalVisibleHeight {
+                if preferRevealBottom || (finalCardMaxY - finalCardMinY) + pad * 2 <= finalVisibleHeight {
                     targetY = bottomAlignedY
                 } else {
                     targetY = min(topAlignedY, bottomAlignedY)
@@ -1637,8 +1689,12 @@ final class MenuPanelViewController: NSViewController {
     private func updateGlassBorder() {
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.view.foveaIsDarkAppearance
+            let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
             foveaWithoutImplicitLayerActions {
-                self.visualEffectView.layer?.borderColor = FoveaColor.glassBorder(isDark: isDark)
+                self.glassBorderLayer.strokeColor = FoveaColor.glassBorder(isDark: isDark)
+                self.visualEffectView.layer?.backgroundColor = reduceTransparency
+                    ? NSColor.windowBackgroundColor.cgColor
+                    : nil
             }
         }
     }
@@ -1651,43 +1707,54 @@ final class MenuPanelViewController: NSViewController {
 
     private func updateBottomOverflowFade() {
         guard !scrollView.isHidden else {
+            topFadeView.isHidden = true
+            topFadeView.alphaValue = 0
             bottomFadeView.isHidden = true
             bottomFadeView.alphaValue = 0
             return
         }
         let visibleHeight = scrollView.contentView.bounds.height
         guard visibleHeight > 0 else {
+            topFadeView.isHidden = true
+            topFadeView.alphaValue = 0
             bottomFadeView.isHidden = true
             bottomFadeView.alphaValue = 0
             return
         }
+        let scrollY = scrollView.contentView.bounds.origin.y
         let docHeight = documentContainer.bounds.height
-        let visibleBottom = scrollView.contentView.bounds.origin.y + visibleHeight
+        let visibleBottom = scrollY + visibleHeight
+        let hasOverflowAbove = !isAccordionAnimating && scrollY > 4
         let hasOverflowBelow = !isAccordionAnimating && (docHeight - visibleBottom) > 6
-        if hasOverflowBelow {
-            if bottomFadeView.isHidden {
-                bottomFadeView.alphaValue = 0
-                bottomFadeView.isHidden = false
+        applyOverflowFadeVisibility(topFadeView, visible: hasOverflowAbove)
+        applyOverflowFadeVisibility(bottomFadeView, visible: hasOverflowBelow)
+    }
+
+    private func applyOverflowFadeVisibility(_ fadeView: NSView, visible: Bool) {
+        if visible {
+            if fadeView.isHidden {
+                fadeView.alphaValue = 0
+                fadeView.isHidden = false
             }
-            if bottomFadeView.alphaValue < 0.99 {
+            if fadeView.alphaValue < 0.99 {
                 NSAnimationContext.runAnimationGroup { ctx in
                     ctx.duration = 0.14
-                    self.bottomFadeView.animator().alphaValue = 1.0
+                    fadeView.animator().alphaValue = 1.0
                 }
             }
-        } else if !bottomFadeView.isHidden {
-            if bottomFadeView.alphaValue > 0.01 {
+        } else if !fadeView.isHidden {
+            if fadeView.alphaValue > 0.01 {
                 NSAnimationContext.runAnimationGroup({ ctx in
                     ctx.duration = 0.10
-                    self.bottomFadeView.animator().alphaValue = 0.0
-                }, completionHandler: { [weak self] in
+                    fadeView.animator().alphaValue = 0.0
+                }, completionHandler: { [weak fadeView] in
                     MainActor.assumeIsolated {
-                        guard let self, self.bottomFadeView.alphaValue < 0.05 else { return }
-                        self.bottomFadeView.isHidden = true
+                        guard let fadeView, fadeView.alphaValue < 0.05 else { return }
+                        fadeView.isHidden = true
                     }
                 })
             } else {
-                bottomFadeView.isHidden = true
+                fadeView.isHidden = true
             }
         }
     }

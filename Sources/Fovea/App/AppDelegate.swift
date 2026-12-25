@@ -425,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.handleDisableDisplay(display)
             },
             onOpenDisplaySettings: { [weak self] display in
-                self?.menuPanel?.dismiss(animated: true)
+                self?.menuPanel?.dismiss(animated: false)
                 self?.openSettings(tab: .displays, focusDisplayUUID: display.displayUUID)
             }
         )
@@ -442,7 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.handleRefreshDisplays()
         }
         vc.onSettingsRequested = { [weak self] in
-            self?.menuPanel?.dismiss(animated: true)
+            self?.menuPanel?.dismiss(animated: false)
             self?.openSettings(tab: .general)
         }
         vc.onQuitRequested = { [weak self] in

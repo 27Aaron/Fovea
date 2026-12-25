@@ -202,11 +202,8 @@ final class MenuPanel: NSPanel {
             makeFirstResponder(nil)
             NSApp.activate(ignoringOtherApps: false)
         } else {
-            var startFrame = targetFrame
-            startFrame.origin.y += 5
-            // Avoid WindowServer per-frame alpha shadow recomputation during slide animation.
-            hasShadow = false
-            setFrame(startFrame, display: true)
+            hasShadow = true
+            setFrame(targetFrame, display: true)
             contentViewController?.view.layoutSubtreeIfNeeded()
             alphaValue = 0
 
@@ -216,14 +213,12 @@ final class MenuPanel: NSPanel {
 
             let expectedGen = visibilityGeneration
             NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = 0.14
+                ctx.duration = 0.11
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                animator().setFrame(targetFrame, display: true)
                 animator().alphaValue = 1.0
             }, completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.visibilityGeneration == expectedGen else { return }
-                    self.hasShadow = true
                     self.invalidateShadow()
                 }
             })

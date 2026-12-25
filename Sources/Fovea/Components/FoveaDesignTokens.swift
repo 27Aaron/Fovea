@@ -30,10 +30,10 @@ enum FoveaGestalt {
     static let windowPadding: CGFloat = FoveaSpace.x5
     static let glassBorderWidth: CGFloat = 0.5
 
-    static let headerHeight: CGFloat = 42
-    static let sliderHeight: CGFloat = 28
-    static let sliderRadius: CGFloat = 14
-    static let controlHeight: CGFloat = 28
+    static let headerHeight: CGFloat = 38
+    static let sliderHeight: CGFloat = 24
+    static let sliderRadius: CGFloat = 12
+    static let controlHeight: CGFloat = 30
     static let inlineControlHeight: CGFloat = 22
     static let compactButtonHeight: CGFloat = FoveaSpace.x6
     static let actionButtonHeight: CGFloat = 30
@@ -42,29 +42,32 @@ enum FoveaGestalt {
 }
 
 enum FoveaTypography {
-    static let panelTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
-    static let cardTitle = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+    static let panelTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    static let cardTitle = NSFont.systemFont(ofSize: 13, weight: .semibold)
     static let cardSubtitle = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-    static let formLabel = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-    static let control = NSFont.systemFont(ofSize: 12, weight: .medium)
-    static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
-    static let inlineControl = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    static let formLabel = NSFont.systemFont(ofSize: 12, weight: .regular)
+    static let control = NSFont.systemFont(ofSize: 12, weight: .regular)
+    static let controlMono = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+    static let inlineControl = NSFont.systemFont(ofSize: 12, weight: .regular)
     static let inlineControlCompact = NSFont.systemFont(ofSize: 11, weight: .medium)
-    static let inlineControlMono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-    static let actionButton = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-    static let sliderValue = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    static let inlineControlMono = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    static let actionButton = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let sliderValue = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     static let badge = NSFont.systemFont(ofSize: 10, weight: .semibold)
-    static let badgeCompact = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+    static let badgeCompact = NSFont.systemFont(ofSize: 10, weight: .semibold)
     static let caption = NSFont.systemFont(ofSize: 11, weight: .regular)
-    static let microCaption = NSFont.systemFont(ofSize: 10.5, weight: .regular)
-    static let settingTitle = NSFont.systemFont(ofSize: 12.5, weight: .medium)
-    static let monoMeta = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)
+    static let microCaption = NSFont.systemFont(ofSize: 11, weight: .regular)
+    static let settingTitle = NSFont.systemFont(ofSize: 13, weight: .regular)
+    static let monoMeta = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
 }
 
 enum FoveaColor {
     static func glassBorder(isDark: Bool) -> CGColor {
-        (isDark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        if isDark {
+            return NSColor.white.withAlphaComponent(highContrast ? 0.28 : 0.14).cgColor
+        }
+        return NSColor.black.withAlphaComponent(highContrast ? 0.22 : 0.08).cgColor
     }
 
     static let formLabel = NSColor(name: nil) { appearance in

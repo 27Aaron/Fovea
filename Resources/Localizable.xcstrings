@@ -2336,13 +2336,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "调节亮度无反应、闪烁或卡顿时，可切换仅亮度软件调光或完全禁用 DDC"
+            "value": "调光无反应、闪烁或卡顿时，可改用软件调光或禁用 DDC"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "調整亮度無反應、閃爍或卡頓時，可切換僅亮度軟體調光或完全停用 DDC"
+            "value": "調光無反應、閃爍或卡頓時，可改用軟體調光或停用 DDC"
           }
         }
       }

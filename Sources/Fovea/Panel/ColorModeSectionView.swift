@@ -112,7 +112,7 @@ final class ColorModeSectionView: NSView {
         NSLayoutConstraint.activate([
             bodyContainer.leadingAnchor.constraint(equalTo: bodyClipView.leadingAnchor),
             bodyContainer.trailingAnchor.constraint(equalTo: bodyClipView.trailingAnchor),
-            bodyContainer.topAnchor.constraint(equalTo: bodyClipView.topAnchor),
+            bodyContainer.topAnchor.constraint(equalTo: bodyClipView.topAnchor, constant: FoveaSpace.x1),
 
             bodyStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor, constant: FoveaSpace.x1),
             bodyStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor, constant: -FoveaSpace.x1),
@@ -192,7 +192,7 @@ final class ColorModeSectionView: NSView {
             self?.onResetColorModeToAuto?()
         }
 
-        protectionSwitch.controlSize = .mini
+        protectionSwitch.controlSize = .small
         protectionSwitch.target = self
         protectionSwitch.action = #selector(handleProtectionSwitchChanged(_:))
         protectionSwitch.setAccessibilityLabel("自动设定保护")
@@ -231,7 +231,7 @@ final class ColorModeSectionView: NSView {
         titleLabel.textColor = .labelColor
         titleLabel.toolTip = "控制 Apple Silicon 显示控制器的帧缓冲色彩抖动（Dithering）"
 
-        ditheringSwitch.controlSize = .mini
+        ditheringSwitch.controlSize = .small
         ditheringSwitch.target = self
         ditheringSwitch.action = #selector(handleDitheringSwitchChanged(_:))
         ditheringSwitch.setAccessibilityLabel("GPU 抖色")
@@ -289,7 +289,7 @@ final class ColorModeSectionView: NSView {
         titleLabel.textColor = .labelColor
         titleLabel.toolTip = "控制 Apple Silicon 显示控制器的帧缓冲色彩抖动（Dithering）"
 
-        inlineDitheringSwitch.controlSize = .mini
+        inlineDitheringSwitch.controlSize = .small
         inlineDitheringSwitch.target = self
         inlineDitheringSwitch.action = #selector(handleDitheringSwitchChanged(_:))
         inlineDitheringSwitch.setAccessibilityLabel("GPU 抖色")
@@ -563,7 +563,7 @@ final class ColorModeSectionView: NSView {
     private func measuredBodyHeight() -> CGFloat {
         bodyClipView.layoutSubtreeIfNeeded()
         bodyContainer.layoutSubtreeIfNeeded()
-        return ceil(bodyContainer.fittingSize.height)
+        return ceil(bodyContainer.fittingSize.height) + FoveaSpace.x1
     }
 
     private func rebuildModeRows(from snapshot: DisplayColorModeSnapshot) {
@@ -644,6 +644,9 @@ private final class ColorModeDisclosureHeaderView: NSControl {
     private func configure() {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
+        layer?.cornerRadius = FoveaGestalt.inlineControlRadius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
         setAccessibilityRole(.disclosureTriangle)
         setAccessibilityLabel("色彩模式")
 
@@ -900,8 +903,6 @@ private final class ColorModeDisclosureHeaderView: NSControl {
                 self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.11 : 0.075).cgColor
             } else if self.isHovered {
                 self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.06 : 0.04).cgColor
-            } else if self.expandedState {
-                self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.03 : 0.02).cgColor
             } else {
                 self.layer?.backgroundColor = NSColor.clear.cgColor
             }
@@ -940,17 +941,14 @@ private final class ColorModeInlineSurfaceView: NSView {
 
 @MainActor
 private final class ColorModeBodyContainerView: NSView {
-    private let topDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
-
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        addSubview(topDivider)
-        NSLayoutConstraint.activate([
-            topDivider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: FoveaSpace.x2),
-            topDivider.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -FoveaSpace.x2),
-            topDivider.topAnchor.constraint(equalTo: topAnchor)
-        ])
+        clipsToBounds = true
+        layer?.cornerRadius = FoveaGestalt.controlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.5
+        layer?.masksToBounds = true
         updateColors()
     }
 
@@ -967,9 +965,12 @@ private final class ColorModeBodyContainerView: NSView {
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
+            let base: NSColor = isDark ? .white : .black
             foveaWithoutImplicitLayerActions {
-                self.layer?.backgroundColor = NSColor.black
-                    .withAlphaComponent(isDark ? 0.14 : 0.025).cgColor
+                self.layer?.backgroundColor = base
+                    .withAlphaComponent(isDark ? 0.035 : 0.022).cgColor
+                self.layer?.borderColor = base
+                    .withAlphaComponent(isDark ? 0.08 : 0.06).cgColor
             }
         }
     }
@@ -1021,81 +1022,82 @@ private final class ColorModeOptionRowView: NSControl {
             indicator.heightAnchor.constraint(equalToConstant: 13)
         ])
 
-        let bitDepthLabel = NSTextField(labelWithString: mode.bitDepthLabel)
-        bitDepthLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: isSelectedMode ? .semibold : .regular)
+        let primaryText: String
+        if let chroma = mode.chromaSubsampling {
+            primaryText = "\(mode.bitDepthLabel) · \(mode.baseEncoding) \(chroma)"
+        } else {
+            primaryText = "\(mode.bitDepthLabel) · \(mode.baseEncoding)"
+        }
+
+        let bitDepthLabel = NSTextField(labelWithString: primaryText)
+        bitDepthLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: isSelectedMode ? .semibold : .regular)
         bitDepthLabel.textColor = isSelectedMode ? .labelColor : .secondaryLabelColor
         bitDepthLabel.setContentHuggingPriority(.required, for: .horizontal)
         bitDepthLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         var leftViews: [NSView] = [indicator, bitDepthLabel]
         if mode.isPreferred {
-            let star = NSTextField(labelWithString: "★")
-            star.font = FoveaTypography.badge
-            star.textColor = .systemOrange
-            star.toolTip = "系统推荐默认色彩模式"
-            star.setContentHuggingPriority(.required, for: .horizontal)
-            leftViews.append(star)
+            let starIcon = NSImageView()
+            starIcon.image = foveaCenteredSymbolImage(
+                "star.fill",
+                pointSize: 9,
+                weight: .semibold,
+                boxSize: 11,
+                accessibilityDescription: "系统推荐默认色彩模式"
+            )
+            starIcon.imageScaling = .scaleNone
+            starIcon.contentTintColor = NSColor.systemOrange.withAlphaComponent(0.85)
+            starIcon.toolTip = "系统推荐默认色彩模式"
+            starIcon.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                starIcon.widthAnchor.constraint(equalToConstant: 11),
+                starIcon.heightAnchor.constraint(equalToConstant: 11)
+            ])
+            leftViews.append(starIcon)
         }
 
         let leftStack = NSStackView(views: leftViews)
         leftStack.orientation = .horizontal
         leftStack.alignment = .centerY
-        leftStack.spacing = 3
+        leftStack.spacing = 4
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        var badgeViews: [NSView] = []
-        badgeViews.append(
-            FoveaBadgeView(
-                text: mode.dynamicRangeLabel,
-                style: mode.isHDR ? .teal : .green,
-                compact: true
-            )
-        )
-
-        let isRGB = (mode.baseEncoding == "RGB")
-        badgeViews.append(
-            FoveaBadgeView(
-                text: mode.baseEncoding,
-                style: isRGB ? .green : .orange,
-                compact: true
-            )
-        )
-
-        if let chroma = mode.chromaSubsampling {
-            let chromaStyle: FoveaBadgeView.Style
-            if chroma == "4:4:4" {
-                chromaStyle = .green
-            } else if chroma == "4:2:2" {
-                chromaStyle = .orange
-            } else if chroma == "4:2:0" {
-                chromaStyle = .red
-            } else {
-                chromaStyle = .neutral
-            }
-            badgeViews.append(
+        var trailingViews: [NSView] = []
+        if mode.isHDR {
+            trailingViews.append(
                 FoveaBadgeView(
-                    text: chroma,
-                    style: chromaStyle,
+                    text: mode.dynamicRangeLabel,
+                    style: .teal,
                     compact: true
                 )
             )
+            if mode.isFullRange == false {
+                let rangeBadge = FoveaBadgeView(text: "有限", style: .orange, compact: true)
+                rangeBadge.toolTip = mode.rangeLabel
+                trailingViews.append(rangeBadge)
+            }
+        } else {
+            var metaParts = [mode.dynamicRangeLabel]
+            if mode.isFullRange == true, let rangeLabel = mode.rangeLabel {
+                metaParts.append(rangeLabel)
+            }
+            let metaLabel = NSTextField(labelWithString: metaParts.joined(separator: " · "))
+            metaLabel.font = FoveaTypography.microCaption
+            metaLabel.textColor = .tertiaryLabelColor
+            metaLabel.setContentHuggingPriority(.required, for: .horizontal)
+            trailingViews.append(metaLabel)
+
+            if mode.isFullRange == false {
+                let rangeBadge = FoveaBadgeView(text: "有限", style: .orange, compact: true)
+                rangeBadge.toolTip = mode.rangeLabel
+                trailingViews.append(rangeBadge)
+            }
         }
 
-        if let rangeLabel = mode.rangeLabel {
-            let compactRangeText = (mode.isFullRange == false) ? "有限" : rangeLabel
-            let rangeBadge = FoveaBadgeView(
-                text: compactRangeText,
-                style: (mode.isFullRange == true) ? .green : .red,
-                compact: true
-            )
-            rangeBadge.toolTip = rangeLabel
-            badgeViews.append(rangeBadge)
-        }
-
-        let badgesStack = NSStackView(views: badgeViews)
+        let badgesStack = NSStackView(views: trailingViews)
         badgesStack.orientation = .horizontal
         badgesStack.alignment = .centerY
-        badgesStack.spacing = 3
+        badgesStack.spacing = 4
         badgesStack.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(leftStack)

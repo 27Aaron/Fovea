@@ -5,8 +5,8 @@ import FoveaCore
 
 @MainActor
 final class OSDHUDController {
-    private static let sliderHUDSize = NSSize(width: 344, height: 82)
-    private static let toastHUDSize = NSSize(width: 324, height: 66)
+    private static let sliderHUDSize = NSSize(width: 304, height: 68)
+    private static let toastHUDSize = NSSize(width: 288, height: 56)
 
     private let panel: NSPanel
     private let hudView: OSDHUDContentView
@@ -291,10 +291,7 @@ private final class OSDHUDContentView: NSView {
 
     private let settings: AppSettings
     private let effectView = NSVisualEffectView()
-    private let ambientWashLayer = CAGradientLayer()
-    private let topSpecularLayer = CAGradientLayer()
-    private let iconTile = NSView()
-    private let iconTileSheenLayer = CAGradientLayer()
+    private let innerBorderLayer = CAShapeLayer()
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let spatialBadge = FoveaBadgeView(text: "", style: .neutral, compact: true, isPill: true)
@@ -306,9 +303,9 @@ private final class OSDHUDContentView: NSView {
     private var hoverTrackingArea: NSTrackingArea?
     private var isDragging = false
     private var isBarInteractive = true
-    private var currentIconTint: NSColor = .systemOrange
-    private var isIconNeutral = false
-    private var currentCornerRadius: CGFloat = 22
+    private var currentIconTint: NSColor = .labelColor
+    private var isIconNeutral = true
+    private var currentCornerRadius: CGFloat = 20
 
     init(settings: AppSettings, frame frameRect: NSRect) {
         self.settings = settings
@@ -323,10 +320,22 @@ private final class OSDHUDContentView: NSView {
 
     override func layout() {
         super.layout()
+        updateInnerBorderPath()
+    }
+
+    private func updateInnerBorderPath() {
+        let bounds = effectView.bounds
+        guard bounds.width > 2, bounds.height > 2 else { return }
+        let insetRect = bounds.insetBy(dx: 0.5, dy: 0.5)
         foveaWithoutImplicitLayerActions {
-            ambientWashLayer.frame = effectView.bounds
-            topSpecularLayer.frame = CGRect(x: 14, y: effectView.bounds.height - 1.25, width: max(0, effectView.bounds.width - 28), height: 1.0)
-            iconTileSheenLayer.frame = iconTile.bounds
+            innerBorderLayer.frame = bounds
+            innerBorderLayer.path = CGPath(
+                roundedRect: insetRect,
+                cornerWidth: currentCornerRadius - 0.5,
+                cornerHeight: currentCornerRadius - 0.5,
+                transform: nil
+            )
+            innerBorderLayer.zPosition = 999
         }
     }
 
@@ -401,49 +410,24 @@ private final class OSDHUDContentView: NSView {
         effectView.material = .hudWindow
         effectView.blendingMode = .behindWindow
         effectView.state = .active
+        effectView.maskImage = foveaContinuousRoundedMaskImage(cornerRadius: currentCornerRadius)
         effectView.wantsLayer = true
-        effectView.clipsToBounds = true
-        effectView.layer?.cornerRadius = currentCornerRadius
-        effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.borderWidth = 0.75
-        effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
 
-        ambientWashLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
-        ambientWashLayer.endPoint = CGPoint(x: 0.72, y: 0.5)
-        effectView.layer?.addSublayer(ambientWashLayer)
-
-        topSpecularLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
-        topSpecularLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
-        topSpecularLayer.locations = [0.0, 0.25, 0.5, 0.75, 1.0]
-        effectView.layer?.addSublayer(topSpecularLayer)
-
-        iconTile.wantsLayer = true
-        iconTile.layer?.cornerRadius = 14
-        iconTile.layer?.cornerCurve = .continuous
-        iconTile.layer?.borderWidth = 0.75
-        iconTile.layer?.masksToBounds = true
-        iconTile.translatesAutoresizingMaskIntoConstraints = false
-
-        iconTileSheenLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
-        iconTileSheenLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
-        iconTile.layer?.addSublayer(iconTileSheenLayer)
+        innerBorderLayer.fillColor = nil
+        innerBorderLayer.lineWidth = 0.5
+        effectView.layer?.addSublayer(innerBorderLayer)
 
         iconView.wantsLayer = true
         iconView.imageScaling = .scaleNone
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconTile.addSubview(iconView)
         NSLayoutConstraint.activate([
-            iconTile.widthAnchor.constraint(equalToConstant: 44),
-            iconTile.heightAnchor.constraint(equalToConstant: 44),
-            iconView.centerXAnchor.constraint(equalTo: iconTile.centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: iconTile.centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 22),
-            iconView.heightAnchor.constraint(equalToConstant: 22)
+            iconView.widthAnchor.constraint(equalToConstant: 26),
+            iconView.heightAnchor.constraint(equalToConstant: 26)
         ])
 
-        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
@@ -451,14 +435,14 @@ private final class OSDHUDContentView: NSView {
 
         spatialBadge.isHidden = true
 
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .bold)
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         valueLabel.textColor = .labelColor
         valueLabel.alignment = .right
         valueLabel.maximumNumberOfLines = 1
         valueLabel.setContentHuggingPriority(.required, for: .horizontal)
         valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        nitsLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        nitsLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         nitsLabel.textColor = .secondaryLabelColor
         nitsLabel.alignment = .right
         nitsLabel.maximumNumberOfLines = 1
@@ -471,13 +455,13 @@ private final class OSDHUDContentView: NSView {
         let leadingInfo = NSStackView(views: [titleLabel, spatialBadge])
         leadingInfo.orientation = .horizontal
         leadingInfo.alignment = .centerY
-        leadingInfo.spacing = 6
+        leadingInfo.spacing = 5
         leadingInfo.detachesHiddenViews = true
 
         let trailingInfo = NSStackView(views: [valueLabel, nitsLabel, statusBadge])
         trailingInfo.orientation = .horizontal
         trailingInfo.alignment = .firstBaseline
-        trailingInfo.spacing = 5
+        trailingInfo.spacing = 4
         trailingInfo.detachesHiddenViews = true
 
         let spacer = NSView()
@@ -493,7 +477,7 @@ private final class OSDHUDContentView: NSView {
 
         rightColumn.orientation = .vertical
         rightColumn.alignment = .leading
-        rightColumn.spacing = 10
+        rightColumn.spacing = 8
         rightColumn.detachesHiddenViews = true
         rightColumn.translatesAutoresizingMaskIntoConstraints = false
         rightColumn.addArrangedSubview(topRow)
@@ -501,10 +485,10 @@ private final class OSDHUDContentView: NSView {
         topRow.widthAnchor.constraint(equalTo: rightColumn.widthAnchor).isActive = true
         progressBar.widthAnchor.constraint(equalTo: rightColumn.widthAnchor).isActive = true
 
-        let rootRow = NSStackView(views: [iconTile, rightColumn])
+        let rootRow = NSStackView(views: [iconView, rightColumn])
         rootRow.orientation = .horizontal
         rootRow.alignment = .centerY
-        rootRow.spacing = 14
+        rootRow.spacing = 12
         rootRow.translatesAutoresizingMaskIntoConstraints = false
 
         effectView.addSubview(rootRow)
@@ -515,7 +499,7 @@ private final class OSDHUDContentView: NSView {
             effectView.topAnchor.constraint(equalTo: topAnchor),
             effectView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            progressBar.heightAnchor.constraint(equalToConstant: 10),
+            progressBar.heightAnchor.constraint(equalToConstant: 6),
 
             rootRow.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: 16),
             rootRow.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -18),
@@ -534,57 +518,24 @@ private final class OSDHUDContentView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
             let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             foveaWithoutImplicitLayerActions {
-                self.effectView.layer?.cornerRadius = self.currentCornerRadius
-                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.20 : 0.11).cgColor
+                self.effectView.maskImage = foveaContinuousRoundedMaskImage(cornerRadius: self.currentCornerRadius)
+                self.innerBorderLayer.strokeColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(highContrast ? (isDark ? 0.30 : 0.22) : (isDark ? 0.16 : 0.08)).cgColor
                 self.effectView.layer?.backgroundColor = reduceTransparency
                     ? NSColor.windowBackgroundColor.cgColor
                     : nil
 
-                let specularPeak = (isDark ? NSColor.white : NSColor.white)
-                    .withAlphaComponent(isDark ? 0.30 : 0.65).cgColor
-                let specularEdge = NSColor.clear.cgColor
-                self.topSpecularLayer.colors = [
-                    specularEdge,
-                    specularPeak,
-                    specularPeak,
-                    specularPeak,
-                    specularEdge
-                ]
-
                 if self.isIconNeutral {
-                    self.ambientWashLayer.colors = [
-                        (isDark ? NSColor.white : NSColor.black).withAlphaComponent(isDark ? 0.04 : 0.025).cgColor,
-                        NSColor.clear.cgColor
-                    ]
-                    self.iconTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                        .withAlphaComponent(isDark ? 0.11 : 0.07).cgColor
-                    self.iconTile.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                        .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
-                    self.iconTileSheenLayer.colors = [
-                        NSColor.white.withAlphaComponent(isDark ? 0.10 : 0.28).cgColor,
-                        NSColor.clear.cgColor
-                    ]
-                    self.iconView.contentTintColor = .secondaryLabelColor
+                    self.iconView.contentTintColor = .labelColor
                 } else {
-                    self.ambientWashLayer.colors = [
-                        self.currentIconTint.withAlphaComponent(isDark ? 0.13 : 0.08).cgColor,
-                        NSColor.clear.cgColor
-                    ]
-                    self.iconTile.layer?.backgroundColor = self.currentIconTint
-                        .withAlphaComponent(isDark ? 0.22 : 0.14).cgColor
-                    self.iconTile.layer?.borderColor = self.currentIconTint
-                        .withAlphaComponent(isDark ? 0.46 : 0.30).cgColor
-                    self.iconTileSheenLayer.colors = [
-                        NSColor.white.withAlphaComponent(isDark ? 0.18 : 0.34).cgColor,
-                        NSColor.clear.cgColor
-                    ]
                     self.iconView.contentTintColor = isDark
-                        ? (self.currentIconTint.blended(withFraction: 0.34, of: .white) ?? self.currentIconTint)
+                        ? (self.currentIconTint.blended(withFraction: 0.24, of: .white) ?? self.currentIconTint)
                         : self.currentIconTint
                 }
             }
+            self.updateInnerBorderPath()
         }
     }
 
@@ -654,12 +605,13 @@ private final class OSDHUDContentView: NSView {
             if isInfoToast {
                 symbolName = event.symbolName ?? "info.circle.fill"
                 currentIconTint = .controlAccentColor
+                isIconNeutral = false
             } else {
                 symbolName = event.value <= 0.01 ? "sun.min" : "sun.max.fill"
-                currentIconTint = .systemOrange
+                currentIconTint = isBoost ? .systemOrange : .labelColor
+                isIconNeutral = !isBoost
                 sunRotationLevel = event.value
             }
-            isIconNeutral = false
             isBarInteractive = !isInfoToast
             showProgressBar = !isInfoToast
 
@@ -734,8 +686,8 @@ private final class OSDHUDContentView: NSView {
                 } else {
                     symbolName = "speaker.wave.3.fill"
                 }
-                currentIconTint = .systemTeal
-                isIconNeutral = false
+                currentIconTint = .labelColor
+                isIconNeutral = true
                 primaryValue = event.subtitle ?? "\(Int((event.value * 100).rounded()))%"
                 progressBar.barTheme = .volume
                 progressBar.isDimmed = false
@@ -765,8 +717,8 @@ private final class OSDHUDContentView: NSView {
             }
         }
 
-        currentCornerRadius = showProgressBar ? 22 : 20
-        iconView.image = foveaCenteredSymbolImage(symbolName, pointSize: 18.5, weight: .semibold, boxSize: 22)
+        currentCornerRadius = showProgressBar ? 20 : 18
+        iconView.image = foveaCenteredSymbolImage(symbolName, pointSize: 21, weight: .medium, boxSize: 26)
         titleLabel.stringValue = event.displayName
 
         valueLabel.stringValue = primaryValue
@@ -796,9 +748,7 @@ private final class OSDProgressPillBarView: NSView {
         case volume
     }
 
-    private let fillContainerLayer = CALayer()
-    private let fillGradientLayer = CAGradientLayer()
-    private let capHighlightLayer = CALayer()
+    private let fillLayer = CALayer()
     private var currentLevel: Double = 0.5
 
     var isDimmed: Bool = false {
@@ -820,26 +770,14 @@ private final class OSDProgressPillBarView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = 5
+        layer?.cornerRadius = 3
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 0.5
-        layer?.masksToBounds = false
+        layer?.masksToBounds = true
 
-        fillContainerLayer.cornerRadius = 5
-        fillContainerLayer.cornerCurve = .continuous
-        fillContainerLayer.masksToBounds = false
-        layer?.addSublayer(fillContainerLayer)
-
-        fillGradientLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
-        fillGradientLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
-        fillGradientLayer.cornerRadius = 5
-        fillGradientLayer.cornerCurve = .continuous
-        fillGradientLayer.masksToBounds = true
-        fillContainerLayer.addSublayer(fillGradientLayer)
-
-        capHighlightLayer.cornerRadius = 3
-        capHighlightLayer.cornerCurve = .continuous
-        fillGradientLayer.addSublayer(capHighlightLayer)
+        fillLayer.cornerRadius = 3
+        fillLayer.cornerCurve = .continuous
+        fillLayer.masksToBounds = true
+        layer?.addSublayer(fillLayer)
 
         updateColors()
     }
@@ -859,19 +797,18 @@ private final class OSDProgressPillBarView: NSView {
         super.layout()
         let radius = bounds.height * 0.5
         layer?.cornerRadius = radius
-        fillContainerLayer.cornerRadius = radius
-        fillGradientLayer.cornerRadius = radius
+        fillLayer.cornerRadius = radius
         layoutFillLayer(animated: false)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let isDark = foveaIsDarkAppearance
         let tickColor = (isDark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(isDark ? 0.14 : 0.09)
+            .withAlphaComponent(isDark ? 0.11 : 0.08)
         tickColor.setFill()
         for frac in [0.25, 0.5, 0.75] {
             let x = round(bounds.width * CGFloat(frac))
-            NSRect(x: x - 0.5, y: 2, width: 1, height: max(1, bounds.height - 4)).fill()
+            NSRect(x: x - 0.5, y: 1, width: 1, height: max(1, bounds.height - 2)).fill()
         }
     }
 
@@ -890,12 +827,6 @@ private final class OSDProgressPillBarView: NSView {
         }
         let clampedW = min(bounds.width, fillW)
         let targetFrame = NSRect(x: 0, y: 0, width: clampedW, height: bounds.height)
-        let capFrame = CGRect(
-            x: max(0, clampedW - 6),
-            y: 2,
-            width: clampedW >= bounds.height ? 3.5 : 0,
-            height: max(0, bounds.height - 4)
-        )
 
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
@@ -903,9 +834,7 @@ private final class OSDProgressPillBarView: NSView {
             CATransaction.setAnimationDuration(0.09)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
         }
-        fillContainerLayer.frame = targetFrame
-        fillGradientLayer.frame = CGRect(origin: .zero, size: targetFrame.size)
-        capHighlightLayer.frame = capFrame
+        fillLayer.frame = targetFrame
         CATransaction.commit()
     }
 
@@ -914,61 +843,25 @@ private final class OSDProgressPillBarView: NSView {
             let isDark = self.foveaIsDarkAppearance
             foveaWithoutImplicitLayerActions {
                 self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? (self.isHovered ? 0.18 : 0.13) : (self.isHovered ? 0.14 : 0.09)).cgColor
-                self.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.10 : 0.08).cgColor
+                    .withAlphaComponent(isDark ? (self.isHovered ? 0.20 : 0.14) : (self.isHovered ? 0.14 : 0.10)).cgColor
 
                 if self.isDimmed {
-                    self.fillGradientLayer.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor]
-                    self.fillContainerLayer.shadowOpacity = 0
-                    self.capHighlightLayer.opacity = 0
+                    self.fillLayer.backgroundColor = NSColor.clear.cgColor
                     return
                 }
 
-                let startColor: NSColor
-                let endColor: NSColor
-                let glowColor: NSColor
-
+                let fillColor: NSColor
                 switch self.barTheme {
-                case .brightness:
-                    if isDark {
-                        startColor = NSColor(srgbRed: 1.0, green: 0.87, blue: 0.62, alpha: 0.96)
-                        endColor = NSColor(srgbRed: 1.0, green: 0.98, blue: 0.94, alpha: 0.98)
-                        glowColor = NSColor(srgbRed: 1.0, green: 0.82, blue: 0.45, alpha: 1.0)
-                    } else {
-                        startColor = NSColor(srgbRed: 0.96, green: 0.62, blue: 0.16, alpha: 0.94)
-                        endColor = NSColor(srgbRed: 0.99, green: 0.46, blue: 0.10, alpha: 0.96)
-                        glowColor = .systemOrange
-                    }
+                case .brightness, .volume:
+                    fillColor = isDark
+                        ? NSColor.white.withAlphaComponent(self.isHovered ? 0.98 : 0.92)
+                        : NSColor.black.withAlphaComponent(self.isHovered ? 0.85 : 0.76)
                 case .boost:
-                    startColor = NSColor(srgbRed: 1.0, green: 0.64, blue: 0.14, alpha: 0.96)
-                    endColor = NSColor(srgbRed: 1.0, green: 0.84, blue: 0.36, alpha: 0.98)
-                    glowColor = .systemOrange
+                    fillColor = NSColor.systemOrange.withAlphaComponent(isDark ? 0.94 : 0.90)
                 case .nightDimming:
-                    startColor = NSColor(srgbRed: 0.40, green: 0.42, blue: 0.94, alpha: 0.94)
-                    endColor = NSColor(srgbRed: 0.62, green: 0.56, blue: 0.98, alpha: 0.96)
-                    glowColor = .systemIndigo
-                case .volume:
-                    if isDark {
-                        startColor = NSColor(srgbRed: 0.38, green: 0.82, blue: 0.88, alpha: 0.95)
-                        endColor = NSColor(srgbRed: 0.84, green: 0.97, blue: 1.0, alpha: 0.98)
-                        glowColor = .systemTeal
-                    } else {
-                        startColor = NSColor(srgbRed: 0.12, green: 0.62, blue: 0.72, alpha: 0.92)
-                        endColor = NSColor(srgbRed: 0.08, green: 0.50, blue: 0.68, alpha: 0.95)
-                        glowColor = .systemTeal
-                    }
+                    fillColor = NSColor.systemIndigo.withAlphaComponent(isDark ? 0.92 : 0.88)
                 }
-
-                self.fillGradientLayer.colors = [startColor.cgColor, endColor.cgColor]
-                self.fillContainerLayer.shadowColor = glowColor.cgColor
-                self.fillContainerLayer.shadowOffset = .zero
-                self.fillContainerLayer.shadowRadius = self.isHovered ? 7 : 4.5
-                self.fillContainerLayer.shadowOpacity = isDark ? (self.isHovered ? 0.38 : 0.24) : 0.12
-
-                self.capHighlightLayer.backgroundColor = NSColor.white
-                    .withAlphaComponent(self.isHovered ? 0.85 : 0.45).cgColor
-                self.capHighlightLayer.opacity = isDark ? (self.isHovered ? 0.95 : 0.50) : (self.isHovered ? 0.80 : 0.35)
+                self.fillLayer.backgroundColor = fillColor.cgColor
             }
         }
     }

@@ -82,6 +82,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var matchLuminanceSwitch: NSSwitch?
     private var autoBrightnessSwitch: NSSwitch?
     private var autoBrightnessRelativeSwitch: NSSwitch?
+    private var autoBrightnessRelativeRowView: NSView?
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
     private var edgeCrossingSwitch: NSSwitch?
@@ -101,8 +102,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var holdBlankConflictLabel: NSTextField?
     private var shortcutsFooterLabel: NSTextField?
     private var brightnessTargetPopUp: FoveaPopUpButton?
+    private var brightnessTargetRowView: NSView?
     private var brightnessTargetOptions: [BrightnessKeyTarget] = []
     private var volumeTargetPopUp: FoveaPopUpButton?
+    private var volumeTargetRowView: NSView?
     private var volumeTargetOptions: [VolumeKeyTarget] = []
     private var hotkeyTargetPopUp: FoveaPopUpButton?
     private var hotkeyTargetOptions: [InputHotkeyTarget] = []
@@ -115,16 +118,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var recordingHotkeySlot: RecordingHotkeySlot?
     nonisolated(unsafe) private var hotkeyKeyMonitor: Any?
     private var axIconTile: FoveaIconTileView?
+    private var axStatusTitleLabel: NSTextField?
     private var axStatusBadge: FoveaBadgeView?
     private var axStatusSubtitleLabel: NSTextField?
+    private var axRequestButton: FoveaNativeActionButton?
 
     private var selectedDisplayUUID: String?
-    private var displaySelectorStack: NSStackView?
+    private var displaySelectorControl: NSSegmentedControl?
+    private var displaySelectorUUIDs: [String] = []
     private var displayCardScrollView: FoveaOverlayScrollView?
     private var displayCardHost: NSView?
     private var isUpdatingDisplayAdvancedSetting = false
-    private var copyDiagnosticsButton: FoveaActionPillButton?
-    private var checkUpdateButton: FoveaActionPillButton?
+    private var copyDiagnosticsButton: FoveaNativeActionButton?
+    private var checkUpdateButton: FoveaNativeActionButton?
     private var aboutSubtitleLabel: NSTextField?
     nonisolated(unsafe) private var updateCheckTask: Task<Void, Never>?
     nonisolated(unsafe) private var updateInstallTask: Task<Void, Never>?
@@ -266,7 +272,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 tabView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
             ])
 
-            window?.title = "Fovea · \(tab.title)"
+            window?.title = tab.title
             refreshDynamicStates()
             contentContainer.layoutSubtreeIfNeeded()
         }
@@ -353,6 +359,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         matchLuminanceSwitch = nil
         autoBrightnessSwitch = nil
         autoBrightnessRelativeSwitch = nil
+        autoBrightnessRelativeRowView = nil
         subZeroDimmingSwitch = nil
         autoRestoreAlignmentSwitch = nil
         edgeCrossingSwitch = nil
@@ -365,8 +372,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         holdBlankConflictLabel = nil
         shortcutsFooterLabel = nil
         brightnessTargetPopUp = nil
+        brightnessTargetRowView = nil
         brightnessTargetOptions = []
         volumeTargetPopUp = nil
+        volumeTargetRowView = nil
         volumeTargetOptions = []
         hotkeyTargetPopUp = nil
         hotkeyTargetOptions = []
@@ -377,9 +386,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         presetHotkeyRecorderButtons = [:]
         presetHotkeyClearButtons = [:]
         axIconTile = nil
+        axStatusTitleLabel = nil
         axStatusBadge = nil
         axStatusSubtitleLabel = nil
-        displaySelectorStack = nil
+        axRequestButton = nil
+        displaySelectorControl = nil
+        displaySelectorUUIDs = []
         displayCardScrollView = nil
         displayCardHost = nil
         copyDiagnosticsButton = nil
@@ -483,10 +495,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             title: FoveaL10n.tr("settings.general.autorel_title", default: "保持外接屏相对亮度偏移"),
             subtitle: FoveaL10n.tr("settings.general.autorel_subtitle", default: "开启时保留各外接屏与内置屏的手动差值；关闭时按绝对亮度镜像同步"),
             isOn: settings.autoBrightnessRelativeMode,
-            action: #selector(handleAutoBrightnessRelativeToggled(_:))
+            action: #selector(handleAutoBrightnessRelativeToggled(_:)),
+            leadingIndent: FoveaSpace.x3
         )
         autoRelSwitch.isEnabled = settings.autoBrightnessEnabled
+        autoRelRow.alphaValue = settings.autoBrightnessEnabled ? 1.0 : 0.48
         autoBrightnessRelativeSwitch = autoRelSwitch
+        autoBrightnessRelativeRowView = autoRelRow
 
         let (subZeroRow, subZeroSwitch) = makeSettingRow(
             iconName: "moon.stars.fill",
@@ -564,7 +579,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
         languagePopUp = languagePop
         let languageRow = wrapSettingRow(
-            iconTile: FoveaIconTileView(symbolName: "globe", tint: .systemBlue),
+            iconTile: nil,
             title: FoveaL10n.tr("settings.language.label", default: "界面语言"),
             subtitle: FoveaL10n.tr("settings.language.subtitle", default: "默认跟随 macOS 系统语言，也可手动指定中/英文（切换后立即生效）"),
             control: languagePop
@@ -611,20 +626,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         docContainer.addSubview(bodyStack)
         scrollView.documentView = docContainer
         root.addSubview(scrollView)
-
-        let footer = makeUnifiedFooterBar(
-            leadingIcon: "checkmark.circle",
-            leadingText: FoveaL10n.tr("settings.footer.saved", default: "所有偏好设置会即时生效并自动保存"),
-            trailingControl: nil
-        )
-        root.addSubview(footer)
-        attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: footer.topAnchor)
+        attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: root.bottomAnchor)
 
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: root.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
             docContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
             docContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
@@ -634,12 +642,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             bodyStack.leadingAnchor.constraint(equalTo: docContainer.leadingAnchor, constant: FoveaGestalt.windowPadding),
             bodyStack.trailingAnchor.constraint(equalTo: docContainer.trailingAnchor, constant: -FoveaGestalt.windowPadding),
             bodyStack.topAnchor.constraint(equalTo: docContainer.topAnchor, constant: FoveaGestalt.windowPadding),
-            bodyStack.bottomAnchor.constraint(equalTo: docContainer.bottomAnchor, constant: -FoveaGestalt.windowPadding),
-
-            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            footer.heightAnchor.constraint(equalToConstant: Self.footerHeight)
+            bodyStack.bottomAnchor.constraint(equalTo: docContainer.bottomAnchor, constant: -FoveaGestalt.windowPadding)
         ])
 
         return root
@@ -647,6 +650,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func buildAboutQuickLinkCard() -> NSView {
         let card = FoveaCardContainerView()
+        card.surfaceStyle = .settings
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let iconView: NSView
@@ -700,20 +704,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         textCol.translatesAutoresizingMaskIntoConstraints = false
         textCol.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let updateButton = FoveaActionPillButton(
+        let updateButton = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.about.check_update", default: "检查更新"),
-            symbolName: "arrow.down.circle",
-            height: Self.buttonHeight
+            controlSize: .regular
         )
         updateButton.onClick = { [weak self] in
             self?.handleCheckForUpdates()
         }
         checkUpdateButton = updateButton
 
-        let systemDisplaysButton = FoveaActionPillButton(
+        let systemDisplaysButton = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.about.system_displays", default: "系统显示"),
-            symbolName: "display",
-            height: Self.buttonHeight
+            controlSize: .regular
         )
         systemDisplaysButton.onClick = { [weak self] in
             self?.handleOpenSystemDisplaysSettings()
@@ -771,15 +773,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         bodyStack.spacing = FoveaGestalt.settingsCardGap
         bodyStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let keysCard = FoveaCardContainerView()
-        keysCard.translatesAutoresizingMaskIntoConstraints = false
-
-        let keysStack = NSStackView()
-        keysStack.orientation = .vertical
-        keysStack.alignment = .leading
-        keysStack.spacing = FoveaGestalt.groupGap
-        keysStack.translatesAutoresizingMaskIntoConstraints = false
-
         let (brightRow, brightSwitch) = makeSettingRow(
             iconName: "sun.max.fill",
             iconTint: .systemOrange,
@@ -817,69 +810,75 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         holdConflict.isHidden = !settings.allowSubZeroDimming
         holdBlankConflictLabel = holdConflict
 
-        let brightnessTargetLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.shortcuts.brightness_target", default: "亮度键作用目标"))
-        brightnessTargetLabel.font = FoveaTypography.formLabel
-        brightnessTargetLabel.textColor = FoveaColor.formLabel
-        let brightTargetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: true)
+        let brightTargetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false)
+        brightTargetPopUp.isEnabled = settings.interceptBrightnessKeys
         brightTargetPopUp.onSelectTag = { [weak self] idx in
             guard let self, idx >= 0, idx < self.brightnessTargetOptions.count else { return }
             self.settings.brightnessKeyTarget = self.brightnessTargetOptions[idx]
         }
         brightnessTargetPopUp = brightTargetPopUp
-        let brightTargetRow = NSStackView(views: [brightnessTargetLabel, brightTargetPopUp])
-        brightTargetRow.orientation = .horizontal
-        brightTargetRow.alignment = .centerY
-        brightTargetRow.spacing = FoveaSpace.x3
+        let brightTargetRow = makeCompactControlRow(
+            title: FoveaL10n.tr("settings.shortcuts.brightness_target", default: "亮度键作用目标"),
+            control: brightTargetPopUp,
+            leadingIndent: FoveaSpace.x3
+        )
+        brightTargetRow.alphaValue = settings.interceptBrightnessKeys ? 1.0 : 0.48
+        brightnessTargetRowView = brightTargetRow
 
-        let volumeTargetLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.shortcuts.volume_target", default: "音量键作用目标"))
-        volumeTargetLabel.font = FoveaTypography.formLabel
-        volumeTargetLabel.textColor = FoveaColor.formLabel
-        let volTargetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: true)
+        let volTargetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false)
+        volTargetPopUp.isEnabled = settings.interceptVolumeKeys
         volTargetPopUp.onSelectTag = { [weak self] idx in
             guard let self, idx >= 0, idx < self.volumeTargetOptions.count else { return }
             self.settings.volumeKeyTarget = self.volumeTargetOptions[idx]
         }
         volumeTargetPopUp = volTargetPopUp
-        let volTargetRow = NSStackView(views: [volumeTargetLabel, volTargetPopUp])
-        volTargetRow.orientation = .horizontal
-        volTargetRow.alignment = .centerY
-        volTargetRow.spacing = FoveaSpace.x3
+        let volTargetRow = makeCompactControlRow(
+            title: FoveaL10n.tr("settings.shortcuts.volume_target", default: "音量键作用目标"),
+            control: volTargetPopUp,
+            leadingIndent: FoveaSpace.x3
+        )
+        volTargetRow.alphaValue = settings.interceptVolumeKeys ? 1.0 : 0.48
+        volumeTargetRowView = volTargetRow
 
-        keysStack.detachesHiddenViews = true
-        keysStack.addArrangedSubview(brightRow)
-        keysStack.addArrangedSubview(brightTargetRow)
-        keysStack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        keysStack.addArrangedSubview(volRow)
-        keysStack.addArrangedSubview(volTargetRow)
-        keysStack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        keysStack.addArrangedSubview(holdBlankRow)
-        keysStack.addArrangedSubview(holdConflict)
-        for arranged in keysStack.arrangedSubviews {
-            arranged.widthAnchor.constraint(equalTo: keysStack.widthAnchor).isActive = true
-        }
+        let hasBuiltin = actions.currentDisplays().contains(where: \.isBuiltin)
+        let shortcutsTip = hasBuiltin
+            ? FoveaL10n.tr("settings.shortcuts.footer_builtin", default: "提示：按住 ⌥ 临时调节内置屏，按住 ⌥+⇧ 精细微调")
+            : FoveaL10n.tr("settings.shortcuts.footer_external", default: "提示：按住 ⌥+⇧ 可进行精细微调")
 
-        keysCard.addSubview(keysStack)
-        NSLayoutConstraint.activate([
-            keysStack.leadingAnchor.constraint(equalTo: keysCard.leadingAnchor, constant: FoveaSpace.x4),
-            keysStack.trailingAnchor.constraint(equalTo: keysCard.trailingAnchor, constant: -FoveaSpace.x4),
-            keysStack.topAnchor.constraint(equalTo: keysCard.topAnchor, constant: FoveaSpace.x4),
-            keysStack.bottomAnchor.constraint(equalTo: keysCard.bottomAnchor, constant: -FoveaSpace.x4)
-        ])
+        let keysTipLabel = NSTextField(wrappingLabelWithString: shortcutsTip)
+        keysTipLabel.font = FoveaTypography.caption
+        keysTipLabel.textColor = FoveaColor.subtleSubtitle
+        keysTipLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        shortcutsFooterLabel = keysTipLabel
+
+        let keysSection = makeSettingsSectionCard(
+            title: "媒体键接管",
+            rows: [
+                [brightRow, brightTargetRow],
+                [volRow, volTargetRow],
+                [holdBlankRow, holdConflict]
+            ],
+            footerView: keysTipLabel
+        )
 
         let globalActionsCard = buildGlobalActionHotkeysCard()
         let inputHotkeysCard = buildInputHotkeysCard()
 
-        let axCard = FoveaCardContainerView()
-        axCard.translatesAutoresizingMaskIntoConstraints = false
-
-        let iconTile = FoveaIconTileView(symbolName: "hand.raised.fill", tint: .systemOrange)
+        let trusted = actions.isAccessibilityTrusted()
+        let iconTile = FoveaIconTileView(symbolName: trusted ? "checkmark.shield.fill" : "hand.raised.fill", tint: trusted ? .systemGreen : .systemOrange)
         axIconTile = iconTile
 
-        let statusTitle = NSTextField(labelWithString: FoveaL10n.tr("settings.ax.title", default: "辅助功能权限"))
-        statusTitle.font = FoveaTypography.cardTitle
+        let statusTitle = NSTextField(labelWithString: trusted ? "媒体键接管已就绪" : "需要授予辅助功能权限")
+        statusTitle.font = FoveaTypography.settingTitle
         statusTitle.textColor = .labelColor
+        axStatusTitleLabel = statusTitle
 
-        let statusBadge = FoveaBadgeView(text: FoveaL10n.tr("settings.ax.unauthorized", default: "未授权"), style: .orange)
+        let statusBadge = FoveaBadgeView(
+            text: trusted
+                ? FoveaL10n.tr("settings.ax.authorized", default: "已授权")
+                : FoveaL10n.tr("settings.ax.unauthorized", default: "未授权"),
+            style: trusted ? .green : .orange
+        )
         axStatusBadge = statusBadge
 
         let statusHeader = NSView()
@@ -907,60 +906,46 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         statusSub.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         axStatusSubtitleLabel = statusSub
 
-        let openSettingsBtn = FoveaActionPillButton(
+        let openSettingsBtn = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.ax.open_settings", default: "打开系统设置"),
-            symbolName: "gearshape",
-            height: Self.buttonHeight
-        )
-        openSettingsBtn.configure(
-            title: FoveaL10n.tr("settings.ax.open_settings", default: "打开系统设置"),
-            symbolName: "gearshape",
-            active: true,
-            accent: .controlAccentColor
+            controlSize: .regular,
+            isProminent: !trusted
         )
         openSettingsBtn.onClick = { [weak self] in
             self?.handleOpenAccessibilitySettings()
         }
 
-        let requestBtn = FoveaActionPillButton(
+        let requestBtn = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.ax.request", default: "请求授权"),
-            symbolName: "lock.open",
-            height: Self.buttonHeight
+            controlSize: .regular
         )
+        requestBtn.isHidden = trusted
         requestBtn.onClick = { [weak self] in
             self?.handleRequestAccessibility()
         }
+        axRequestButton = requestBtn
 
         let btnRow = NSStackView(views: [openSettingsBtn, requestBtn])
         btnRow.orientation = .horizontal
         btnRow.alignment = .centerY
-        btnRow.spacing = FoveaGestalt.siblingGap
+        btnRow.spacing = FoveaSpace.x2
+        btnRow.detachesHiddenViews = true
 
-        let axStack = NSStackView(views: [statusHeader, statusSub, btnRow])
-        axStack.orientation = .vertical
-        axStack.alignment = .leading
-        axStack.spacing = FoveaGestalt.groupGap
-        axStack.translatesAutoresizingMaskIntoConstraints = false
-
-        statusHeader.widthAnchor.constraint(equalTo: axStack.widthAnchor).isActive = true
-        statusSub.widthAnchor.constraint(equalTo: axStack.widthAnchor).isActive = true
-
-        axCard.addSubview(axStack)
-        NSLayoutConstraint.activate([
-            axStack.leadingAnchor.constraint(equalTo: axCard.leadingAnchor, constant: FoveaSpace.x4),
-            axStack.trailingAnchor.constraint(equalTo: axCard.trailingAnchor, constant: -FoveaSpace.x4),
-            axStack.topAnchor.constraint(equalTo: axCard.topAnchor, constant: FoveaSpace.x4),
-            axStack.bottomAnchor.constraint(equalTo: axCard.bottomAnchor, constant: -FoveaSpace.x4)
-        ])
+        let axSection = makeSettingsSectionCard(
+            title: FoveaL10n.tr("settings.ax.title", default: "辅助功能权限"),
+            rows: [
+                [statusHeader, statusSub, btnRow]
+            ]
+        )
 
         if !actions.isAccessibilityTrusted() {
-            bodyStack.addArrangedSubview(axCard)
+            bodyStack.addArrangedSubview(axSection)
         }
-        bodyStack.addArrangedSubview(keysCard)
+        bodyStack.addArrangedSubview(keysSection)
         bodyStack.addArrangedSubview(globalActionsCard)
         bodyStack.addArrangedSubview(inputHotkeysCard)
         if actions.isAccessibilityTrusted() {
-            bodyStack.addArrangedSubview(axCard)
+            bodyStack.addArrangedSubview(axSection)
         }
         for arranged in bodyStack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
@@ -969,25 +954,13 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         docContainer.addSubview(bodyStack)
         scrollView.documentView = docContainer
         root.addSubview(scrollView)
-
-        let hasBuiltin = actions.currentDisplays().contains(where: \.isBuiltin)
-        let shortcutsTip = hasBuiltin
-            ? FoveaL10n.tr("settings.shortcuts.footer_builtin", default: "提示：按住 ⌥ 临时调节内置屏，按住 ⌥+⇧ 精细微调")
-            : FoveaL10n.tr("settings.shortcuts.footer_external", default: "提示：按住 ⌥+⇧ 可进行精细微调")
-        let (footer, footerLabel) = makeUnifiedFooterBarWithLabel(
-            leadingIcon: "info.circle",
-            leadingText: shortcutsTip,
-            trailingControl: nil
-        )
-        shortcutsFooterLabel = footerLabel
-        root.addSubview(footer)
-        attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: footer.topAnchor)
+        attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: root.bottomAnchor)
 
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: root.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
             docContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
             docContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
@@ -997,40 +970,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             bodyStack.leadingAnchor.constraint(equalTo: docContainer.leadingAnchor, constant: FoveaGestalt.windowPadding),
             bodyStack.trailingAnchor.constraint(equalTo: docContainer.trailingAnchor, constant: -FoveaGestalt.windowPadding),
             bodyStack.topAnchor.constraint(equalTo: docContainer.topAnchor, constant: FoveaGestalt.windowPadding),
-            bodyStack.bottomAnchor.constraint(equalTo: docContainer.bottomAnchor, constant: -FoveaGestalt.windowPadding),
-
-            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            footer.heightAnchor.constraint(equalToConstant: Self.footerHeight)
+            bodyStack.bottomAnchor.constraint(equalTo: docContainer.bottomAnchor, constant: -FoveaGestalt.windowPadding)
         ])
 
         return root
     }
 
     private func buildGlobalActionHotkeysCard() -> NSView {
-        let card = FoveaCardContainerView()
-        card.translatesAutoresizingMaskIntoConstraints = false
-
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = FoveaGestalt.siblingGap
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        let iconTile = FoveaIconTileView(symbolName: "command.square.fill", tint: .systemBlue)
-        let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.shortcuts.global_title", default: "全局控制与预设快捷键"))
-        titleLabel.font = FoveaTypography.cardTitle
-        titleLabel.textColor = .labelColor
-        let zeroAXBadge = FoveaBadgeView(text: FoveaL10n.tr("settings.shortcuts.no_ax", default: "免辅助功能权限"), style: .green, compact: true)
-
-        let headRow = NSStackView(views: [iconTile, titleLabel, NSView(), zeroAXBadge])
-        headRow.orientation = .horizontal
-        headRow.alignment = .centerY
-        headRow.spacing = FoveaSpace.x3
-
-        stack.addArrangedSubview(headRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        var rows: [[NSView]] = []
 
         globalHotkeyRecorderButtons.removeAll()
         globalHotkeyClearButtons.removeAll()
@@ -1042,7 +989,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let recorderBtn = FoveaActionPillButton(
                 title: "点击录制",
                 symbolName: nil,
-                height: FoveaGestalt.compactButtonHeight
+                height: FoveaGestalt.compactButtonHeight,
+                style: .inline
             )
             recorderBtn.onClick = { [weak self] in
                 self?.toggleHotkeyRecording(for: .globalAction(action))
@@ -1057,6 +1005,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 weight: .semibold,
                 dimension: FoveaGestalt.compactButtonHeight
             )
+            clearBtn.isHidden = true
             clearBtn.onClick = { [weak self] in
                 self?.clearHotkeyBinding(for: .globalAction(action))
             }
@@ -1066,14 +1015,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             row.orientation = .horizontal
             row.alignment = .centerY
             row.spacing = FoveaGestalt.siblingGap
-            stack.addArrangedSubview(row)
+            row.detachesHiddenViews = true
+            rows.append([row])
         }
 
         presetHotkeyRecorderButtons.removeAll()
         presetHotkeyClearButtons.removeAll()
         let savedPresets = PresetService.shared.presets
         if !savedPresets.isEmpty {
-            stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
             for preset in savedPresets {
                 let nameLabel = NSTextField(labelWithString: "预设：\(preset.name)")
                 nameLabel.font = FoveaTypography.settingTitle
@@ -1083,7 +1032,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 let recorderBtn = FoveaActionPillButton(
                     title: "点击录制",
                     symbolName: nil,
-                    height: FoveaGestalt.compactButtonHeight
+                    height: FoveaGestalt.compactButtonHeight,
+                    style: .inline
                 )
                 recorderBtn.onClick = { [weak self] in
                     self?.toggleHotkeyRecording(for: .preset(preset.id))
@@ -1098,6 +1048,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     weight: .semibold,
                     dimension: FoveaGestalt.compactButtonHeight
                 )
+                clearBtn.isHidden = true
                 clearBtn.onClick = { [weak self] in
                     self?.clearHotkeyBinding(for: .preset(preset.id))
                 }
@@ -1107,69 +1058,35 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 row.orientation = .horizontal
                 row.alignment = .centerY
                 row.spacing = FoveaGestalt.siblingGap
-                stack.addArrangedSubview(row)
+                row.detachesHiddenViews = true
+                rows.append([row])
             }
         }
 
-        for arranged in stack.arrangedSubviews {
-            arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-
-        card.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: FoveaSpace.x4),
-            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -FoveaSpace.x4),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: FoveaSpace.x4),
-            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -FoveaSpace.x4)
-        ])
-
-        return card
+        return makeSettingsSectionCard(
+            title: FoveaL10n.tr("settings.shortcuts.global_title", default: "全局控制与预设快捷键"),
+            trailingCaption: FoveaL10n.tr("settings.shortcuts.no_ax", default: "免辅助功能权限"),
+            rows: rows,
+            rowSpacing: FoveaSpace.x2
+        )
     }
 
     private func buildInputHotkeysCard() -> NSView {
-        let card = FoveaCardContainerView()
-        card.translatesAutoresizingMaskIntoConstraints = false
-
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = FoveaGestalt.siblingGap
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        let iconTile = FoveaIconTileView(symbolName: "cable.connector", tint: .systemIndigo)
-        let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.shortcuts.input_title", default: "全局信号源快捷键"))
-        titleLabel.font = FoveaTypography.cardTitle
-        titleLabel.textColor = .labelColor
-        let zeroAXBadge = FoveaBadgeView(text: FoveaL10n.tr("settings.shortcuts.no_ax", default: "免辅助功能权限"), style: .green, compact: true)
-
-        let headRow = NSStackView(views: [iconTile, titleLabel, NSView(), zeroAXBadge])
-        headRow.orientation = .horizontal
-        headRow.alignment = .centerY
-        headRow.spacing = FoveaSpace.x3
-
-        let targetLabel = NSTextField(labelWithString: FoveaL10n.tr("settings.shortcuts.target", default: "作用目标"))
-        targetLabel.font = FoveaTypography.formLabel
-        targetLabel.textColor = FoveaColor.formLabel
-
-        let targetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: true)
+        let targetPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false)
         targetPopUp.onSelectTag = { [weak self] idx in
             guard let self, idx >= 0, idx < self.hotkeyTargetOptions.count else { return }
             self.settings.inputHotkeyTarget = self.hotkeyTargetOptions[idx]
         }
         hotkeyTargetPopUp = targetPopUp
 
-        let targetRow = NSStackView(views: [targetLabel, targetPopUp])
-        targetRow.orientation = .horizontal
-        targetRow.alignment = .centerY
-        targetRow.spacing = FoveaSpace.x3
-
-        stack.addArrangedSubview(headRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(targetRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        let targetRow = makeCompactControlRow(
+            title: FoveaL10n.tr("settings.shortcuts.target", default: "作用目标"),
+            control: targetPopUp
+        )
 
         hotkeyRecorderButtons.removeAll()
         hotkeyClearButtons.removeAll()
+        var rows: [[NSView]] = [[targetRow]]
         for action in InputHotkeyAction.allCases {
             let nameLabel = NSTextField(labelWithString: action.displayName)
             nameLabel.font = FoveaTypography.settingTitle
@@ -1178,7 +1095,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let recorderBtn = FoveaActionPillButton(
                 title: "点击录制",
                 symbolName: nil,
-                height: FoveaGestalt.compactButtonHeight
+                height: FoveaGestalt.compactButtonHeight,
+                style: .inline
             )
             recorderBtn.onClick = { [weak self] in
                 self?.toggleHotkeyRecording(for: .input(action))
@@ -1193,6 +1111,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 weight: .semibold,
                 dimension: FoveaGestalt.compactButtonHeight
             )
+            clearBtn.isHidden = true
             clearBtn.onClick = { [weak self] in
                 self?.clearHotkeyBinding(for: .input(action))
             }
@@ -1202,23 +1121,36 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             row.orientation = .horizontal
             row.alignment = .centerY
             row.spacing = FoveaGestalt.siblingGap
-            stack.addArrangedSubview(row)
+            row.detachesHiddenViews = true
+            rows.append([row])
         }
 
-        for arranged in stack.arrangedSubviews {
-            arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-
-        card.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: FoveaSpace.x4),
-            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -FoveaSpace.x4),
-            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: FoveaSpace.x4),
-            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -FoveaSpace.x4)
-        ])
+        let section = makeSettingsSectionCard(
+            title: FoveaL10n.tr("settings.shortcuts.input_title", default: "全局信号源快捷键"),
+            trailingCaption: FoveaL10n.tr("settings.shortcuts.no_ax", default: "免辅助功能权限"),
+            rows: rows,
+            rowSpacing: FoveaSpace.x2
+        )
 
         refreshAllHotkeysUI()
-        return card
+        return section
+    }
+
+    private func makeCompactControlRow(title: String, control: NSView, leadingIndent: CGFloat = 0) -> NSView {
+        let label = NSTextField(labelWithString: title)
+        label.font = FoveaTypography.formLabel
+        label.textColor = FoveaColor.formLabel
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let row = NSStackView(views: [label, NSView(), control])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = FoveaSpace.x3
+        if leadingIndent > 0 {
+            row.edgeInsets = NSEdgeInsets(top: 0, left: leadingIndent, bottom: 0, right: 0)
+        }
+        return row
     }
 
     private func buildDisplaysTabView() -> NSView {
@@ -1236,14 +1168,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let selectorDoc = NSView()
         selectorDoc.translatesAutoresizingMaskIntoConstraints = false
 
-        let selectorStack = NSStackView()
-        selectorStack.orientation = .horizontal
-        selectorStack.alignment = .centerY
-        selectorStack.spacing = FoveaGestalt.siblingGap
-        selectorStack.translatesAutoresizingMaskIntoConstraints = false
-        displaySelectorStack = selectorStack
+        let segmented = NSSegmentedControl()
+        segmented.segmentStyle = .automatic
+        segmented.trackingMode = .selectOne
+        segmented.controlSize = .regular
+        segmented.target = self
+        segmented.action = #selector(handleDisplaySegmentChanged(_:))
+        segmented.translatesAutoresizingMaskIntoConstraints = false
+        displaySelectorControl = segmented
 
-        selectorDoc.addSubview(selectorStack)
+        selectorDoc.addSubview(segmented)
         selectorScroll.documentView = selectorDoc
         root.addSubview(selectorScroll)
 
@@ -1265,32 +1199,29 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         cardScroll.documentView = cardHost
         root.addSubview(cardScroll)
 
-        let identifyButton = FoveaActionPillButton(
+        let identifyButton = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.displays.identify", default: "识别屏幕"),
             symbolName: "number.square",
-            height: Self.selectorPillHeight
+            controlSize: .regular
         )
         identifyButton.onClick = { [weak self] in
             self?.actions.onIdentifyScreensRequested()
         }
-        identifyButton.translatesAutoresizingMaskIntoConstraints = false
-        identifyButton.setContentHuggingPriority(.required, for: .horizontal)
-        identifyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         root.addSubview(identifyButton)
 
-        let exportLogButton = FoveaActionPillButton(
+        let exportLogButton = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.displays.export_log", default: "导出日志"),
             symbolName: "square.and.arrow.up",
-            height: Self.buttonHeight
+            controlSize: .regular
         )
         exportLogButton.onClick = { [weak self] in
             self?.handleExportDiagnosticsLog()
         }
 
-        let copyButton = FoveaActionPillButton(
+        let copyButton = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.displays.copy_diag", default: "复制诊断"),
             symbolName: "doc.on.doc",
-            height: Self.buttonHeight
+            controlSize: .regular
         )
         copyButton.onClick = { [weak self] in
             self?.handleCopyDiagnostics()
@@ -1300,7 +1231,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let footerActions = NSStackView(views: [exportLogButton, copyButton])
         footerActions.orientation = .horizontal
         footerActions.alignment = .centerY
-        footerActions.spacing = FoveaGestalt.siblingGap
+        footerActions.spacing = FoveaSpace.x2
 
         let footer = makeUnifiedFooterBar(
             leadingIcon: nil,
@@ -1312,7 +1243,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         NSLayoutConstraint.activate([
             selectorScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: FoveaGestalt.windowPadding),
-            selectorScroll.trailingAnchor.constraint(equalTo: identifyButton.leadingAnchor, constant: -FoveaGestalt.siblingGap),
+            selectorScroll.trailingAnchor.constraint(equalTo: identifyButton.leadingAnchor, constant: -FoveaSpace.x2),
             selectorScroll.topAnchor.constraint(equalTo: root.topAnchor, constant: FoveaGestalt.windowPadding),
             selectorScroll.heightAnchor.constraint(equalToConstant: Self.selectorPillHeight),
 
@@ -1324,9 +1255,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             selectorDoc.bottomAnchor.constraint(equalTo: selectorScroll.contentView.bottomAnchor),
             selectorDoc.heightAnchor.constraint(equalTo: selectorScroll.heightAnchor),
 
-            selectorStack.leadingAnchor.constraint(equalTo: selectorDoc.leadingAnchor),
-            selectorStack.trailingAnchor.constraint(equalTo: selectorDoc.trailingAnchor),
-            selectorStack.centerYAnchor.constraint(equalTo: selectorDoc.centerYAnchor),
+            segmented.leadingAnchor.constraint(equalTo: selectorDoc.leadingAnchor),
+            segmented.trailingAnchor.constraint(equalTo: selectorDoc.trailingAnchor),
+            segmented.centerYAnchor.constraint(equalTo: selectorDoc.centerYAnchor),
 
             cardScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             cardScroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -1348,7 +1279,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         return root
     }
 
-    private func makeSettingsSectionCard(title: String, rows: [[NSView]]) -> NSView {
+    @objc private func handleDisplaySegmentChanged(_ sender: NSSegmentedControl) {
+        let idx = sender.selectedSegment
+        guard idx >= 0, idx < displaySelectorUUIDs.count else { return }
+        let targetUUID = displaySelectorUUIDs[idx]
+        guard selectedDisplayUUID != targetUUID else { return }
+        selectedDisplayUUID = targetUUID
+        rebuildDisplaysSelectionUI(preserveScrollPosition: false)
+    }
+
+    private func makeSettingsSectionCard(
+        title: String,
+        trailingCaption: String? = nil,
+        rows: [[NSView]],
+        footerView: NSView? = nil,
+        rowSpacing: CGFloat = FoveaGestalt.groupGap
+    ) -> NSView {
         let wrapper = NSStackView()
         wrapper.orientation = .vertical
         wrapper.alignment = .leading
@@ -1363,20 +1309,35 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let headerWrap = NSView()
         headerWrap.translatesAutoresizingMaskIntoConstraints = false
         headerWrap.addSubview(headerLabel)
-        NSLayoutConstraint.activate([
+        var headerConstraints: [NSLayoutConstraint] = [
             headerLabel.leadingAnchor.constraint(equalTo: headerWrap.leadingAnchor, constant: FoveaSpace.x1),
-            headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerWrap.trailingAnchor),
             headerLabel.topAnchor.constraint(equalTo: headerWrap.topAnchor),
             headerLabel.bottomAnchor.constraint(equalTo: headerWrap.bottomAnchor)
-        ])
+        ]
+        if let trailingCaption {
+            let capLabel = NSTextField(labelWithString: trailingCaption)
+            capLabel.font = FoveaTypography.microCaption
+            capLabel.textColor = .tertiaryLabelColor
+            capLabel.translatesAutoresizingMaskIntoConstraints = false
+            headerWrap.addSubview(capLabel)
+            headerConstraints.append(contentsOf: [
+                headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: capLabel.leadingAnchor, constant: -FoveaSpace.x2),
+                capLabel.trailingAnchor.constraint(equalTo: headerWrap.trailingAnchor, constant: -FoveaSpace.x1),
+                capLabel.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor)
+            ])
+        } else {
+            headerConstraints.append(headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerWrap.trailingAnchor))
+        }
+        NSLayoutConstraint.activate(headerConstraints)
 
         let card = FoveaCardContainerView()
+        card.surfaceStyle = .settings
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = FoveaGestalt.groupGap
+        stack.spacing = rowSpacing
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1404,6 +1365,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         wrapper.addArrangedSubview(card)
         headerWrap.widthAnchor.constraint(equalTo: wrapper.widthAnchor).isActive = true
         card.widthAnchor.constraint(equalTo: wrapper.widthAnchor).isActive = true
+
+        if let footerView {
+            let footerWrap = NSView()
+            footerWrap.translatesAutoresizingMaskIntoConstraints = false
+            footerView.translatesAutoresizingMaskIntoConstraints = false
+            footerWrap.addSubview(footerView)
+            NSLayoutConstraint.activate([
+                footerView.leadingAnchor.constraint(equalTo: footerWrap.leadingAnchor, constant: FoveaSpace.x1),
+                footerView.trailingAnchor.constraint(equalTo: footerWrap.trailingAnchor, constant: -FoveaSpace.x1),
+                footerView.topAnchor.constraint(equalTo: footerWrap.topAnchor),
+                footerView.bottomAnchor.constraint(equalTo: footerWrap.bottomAnchor)
+            ])
+            wrapper.addArrangedSubview(footerWrap)
+            footerWrap.widthAnchor.constraint(equalTo: wrapper.widthAnchor).isActive = true
+        }
+
         return wrapper
     }
 
@@ -1554,20 +1531,19 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     }
 
     private func rebuildDisplaysSelectionUI(preserveScrollPosition: Bool) {
-        guard let selectorStack = displaySelectorStack, let cardHost = displayCardHost else { return }
+        guard let segmented = displaySelectorControl, let cardHost = displayCardHost else { return }
 
         let savedOrigin = preserveScrollPosition ? displayCardScrollView?.contentView.bounds.origin : nil
         let displays = actions.currentDisplays().filter { !$0.isVirtual }
 
         foveaWithoutImplicitLayerActions {
-            selectorStack.arrangedSubviews.forEach {
-                selectorStack.removeArrangedSubview($0)
-                $0.removeFromSuperview()
-            }
             cardHost.subviews.forEach { $0.removeFromSuperview() }
 
             guard !displays.isEmpty else {
                 selectedDisplayUUID = nil
+                displaySelectorUUIDs = []
+                segmented.segmentCount = 0
+                segmented.isHidden = true
                 let emptyCard = buildEmptyDisplaysCard()
                 cardHost.addSubview(emptyCard)
                 NSLayoutConstraint.activate([
@@ -1587,28 +1563,23 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 selectedDisplayUUID = displays.first(where: { !$0.isBuiltin })?.displayUUID ?? displays[0].displayUUID
             }
 
-            for display in displays {
-                let isSelected = (display.displayUUID == selectedDisplayUUID)
-                let symbol = display.isBuiltin ? "laptopcomputer" : "display"
+            displaySelectorUUIDs = displays.map(\.displayUUID)
+            segmented.isHidden = false
+            segmented.segmentCount = displays.count
+            for (idx, display) in displays.enumerated() {
                 let pillTitle = display.spatialTag.map { "\(display.name)（\($0)）" } ?? display.name
-                let pill = FoveaActionPillButton(
-                    title: pillTitle,
-                    symbolName: symbol,
-                    height: Self.selectorPillHeight
-                )
-                pill.configure(
-                    title: pillTitle,
-                    symbolName: symbol,
-                    active: isSelected,
-                    accent: .controlAccentColor
-                )
-                let targetUUID = display.displayUUID
-                pill.onClick = { [weak self] in
-                    guard let self, self.selectedDisplayUUID != targetUUID else { return }
-                    self.selectedDisplayUUID = targetUUID
-                    self.rebuildDisplaysSelectionUI(preserveScrollPosition: false)
-                }
-                selectorStack.addArrangedSubview(pill)
+                segmented.setLabel(pillTitle, forSegment: idx)
+                let symbol = display.isBuiltin ? "laptopcomputer" : "display"
+                let cfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .medium)
+                let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+                img?.isTemplate = true
+                segmented.setImage(img, forSegment: idx)
+                segmented.setImageScaling(.scaleNone, forSegment: idx)
+            }
+            if let selectedIdx = displaySelectorUUIDs.firstIndex(where: { $0 == selectedDisplayUUID }) {
+                segmented.selectedSegment = selectedIdx
+            } else {
+                segmented.selectedSegment = 0
             }
 
             let selectedDisplay = displays.first(where: { $0.displayUUID == selectedDisplayUUID }) ?? displays[0]
@@ -1634,6 +1605,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func buildEmptyDisplaysCard() -> NSView {
         let card = FoveaCardContainerView()
+        card.surfaceStyle = .settings
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let label = NSTextField(labelWithString: "未检测到连接的显示器。")
@@ -1652,6 +1624,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func buildDisplayAdvancedCard(for display: DisplayInfo) -> NSView {
         let card = FoveaCardContainerView()
+        card.surfaceStyle = .settings
         card.translatesAutoresizingMaskIntoConstraints = false
 
         let inner = NSStackView()
@@ -1835,22 +1808,25 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         title: String,
         subtitle: String,
         isOn: Bool,
-        action: Selector
+        action: Selector,
+        leadingIndent: CGFloat = 0
     ) -> (NSView, NSSwitch) {
+        _ = iconName
+        _ = iconTint
         let toggle = NSSwitch()
         toggle.controlSize = .small
         toggle.state = isOn ? .on : .off
         toggle.target = self
         toggle.action = action
-        let tile = FoveaIconTileView(symbolName: iconName, tint: iconTint)
-        return (wrapSettingRow(iconTile: tile, title: title, subtitle: subtitle, control: toggle), toggle)
+        return (wrapSettingRow(iconTile: nil, title: title, subtitle: subtitle, control: toggle, leadingIndent: leadingIndent), toggle)
     }
 
     private func wrapSettingRow(
         iconTile: FoveaIconTileView?,
         title: String,
         subtitle: String,
-        control: NSView
+        control: NSView,
+        leadingIndent: CGFloat = 0
     ) -> NSView {
         let row = NSView()
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -1908,7 +1884,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 textCol.leadingAnchor.constraint(equalTo: iconTile.trailingAnchor, constant: FoveaSpace.x3)
             ])
         } else {
-            constraints.append(textCol.leadingAnchor.constraint(equalTo: row.leadingAnchor))
+            constraints.append(textCol.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: leadingIndent))
         }
 
         NSLayoutConstraint.activate(constraints)
@@ -1972,13 +1948,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         autoBrightnessSwitch?.state = settings.autoBrightnessEnabled ? .on : .off
         autoBrightnessRelativeSwitch?.state = settings.autoBrightnessRelativeMode ? .on : .off
         autoBrightnessRelativeSwitch?.isEnabled = settings.autoBrightnessEnabled
+        autoBrightnessRelativeRowView?.alphaValue = settings.autoBrightnessEnabled ? 1.0 : 0.48
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
         edgeCrossingSwitch?.state = settings.edgeCrossingEnabled ? .on : .off
         kvmDisconnectSwitch?.state = settings.disconnectOnInputSwitch ? .on : .off
         dockedBuiltinOffSwitch?.state = settings.autoDisableBuiltinWhenDocked ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
+        brightnessTargetPopUp?.isEnabled = settings.interceptBrightnessKeys
+        brightnessTargetRowView?.alphaValue = settings.interceptBrightnessKeys ? 1.0 : 0.48
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
+        volumeTargetPopUp?.isEnabled = settings.interceptVolumeKeys
+        volumeTargetRowView?.alphaValue = settings.interceptVolumeKeys ? 1.0 : 0.48
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
         holdBlankSwitch?.isEnabled = !settings.allowSubZeroDimming
         holdBlankConflictLabel?.isHidden = !settings.allowSubZeroDimming
@@ -2004,7 +1985,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 item.image = NSImage(systemSymbolName: tab.symbolName, accessibilityDescription: tab.title)
             }
         }
-        window?.title = "Fovea · \(activeTab.title)"
+        window?.title = activeTab.title
     }
 
     private func refreshAccessibilityUI() {
@@ -2013,6 +1994,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             trusted ? "checkmark.shield.fill" : "hand.raised.fill",
             tint: trusted ? .systemGreen : .systemOrange
         )
+        axStatusTitleLabel?.stringValue = trusted ? "媒体键接管已就绪" : "需要授予辅助功能权限"
+        axRequestButton?.isHidden = trusted
         axStatusBadge?.set(
             text: trusted
                 ? FoveaL10n.tr("settings.ax.authorized", default: "已授权")
@@ -2087,6 +2070,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     @objc private func handleAutoBrightnessToggled(_ sender: NSSwitch) {
         settings.autoBrightnessEnabled = (sender.state == .on)
         autoBrightnessRelativeSwitch?.isEnabled = settings.autoBrightnessEnabled
+        autoBrightnessRelativeRowView?.alphaValue = settings.autoBrightnessEnabled ? 1.0 : 0.48
     }
 
     @objc private func handleAutoBrightnessRelativeToggled(_ sender: NSSwitch) {
@@ -2122,11 +2106,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleInterceptBrightnessToggled(_ sender: NSSwitch) {
         settings.interceptBrightnessKeys = (sender.state == .on)
+        brightnessTargetPopUp?.isEnabled = settings.interceptBrightnessKeys
+        brightnessTargetRowView?.alphaValue = settings.interceptBrightnessKeys ? 1.0 : 0.48
         actions.onMediaKeySettingsChanged()
     }
 
     @objc private func handleInterceptVolumeToggled(_ sender: NSSwitch) {
         settings.interceptVolumeKeys = (sender.state == .on)
+        volumeTargetPopUp?.isEnabled = settings.interceptVolumeKeys
+        volumeTargetRowView?.alphaValue = settings.interceptVolumeKeys ? 1.0 : 0.48
         actions.onMediaKeySettingsChanged()
     }
 
@@ -2194,14 +2182,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             buttonTitle = FoveaL10n.tr("settings.displays.nits_set", default: "设置尼特")
         }
 
-        let editBtn = FoveaActionPillButton(
+        let editBtn = FoveaNativeActionButton(
             title: buttonTitle,
-            symbolName: "sun.max",
-            height: FoveaGestalt.compactButtonHeight
+            controlSize: .regular
         )
-        if manualNits != nil {
-            editBtn.configure(title: buttonTitle, symbolName: "sun.max", active: true, accent: .systemIndigo)
-        }
         editBtn.onClick = { [weak self] in
             self?.promptManualMaxNits(for: display)
         }
@@ -2266,10 +2250,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             ?? FoveaL10n.tr("settings.displays.diagonal_auto", default: "自动读取屏幕物理尺寸；若多屏对齐比例不准，可手动指定对角线英寸")
         let buttonTitle = currentInches.map { FoveaL10n.trFormat("settings.displays.diagonal_value", default: "%.1f 英寸", $0) }
             ?? FoveaL10n.tr("settings.displays.diagonal_set", default: "设置尺寸")
-        let editBtn = FoveaActionPillButton(
+        let editBtn = FoveaNativeActionButton(
             title: buttonTitle,
-            symbolName: "ruler",
-            height: FoveaGestalt.compactButtonHeight
+            controlSize: .regular
         )
         editBtn.onClick = { [weak self] in
             self?.promptManualDiagonalInches(for: display)
@@ -2402,7 +2385,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func refreshGlobalActionHotkeysUI() {
         let globalBindings = settings.globalActionHotkeyBindings()
         for action in GlobalActionHotkey.allCases {
-            globalHotkeyClearButtons[action]?.isEnabled = (globalBindings[action] != nil)
+            let hasBinding = (globalBindings[action] != nil)
+            globalHotkeyClearButtons[action]?.isEnabled = hasBinding
+            globalHotkeyClearButtons[action]?.isHidden = !hasBinding
             guard let button = globalHotkeyRecorderButtons[action] else { continue }
             configureRecorderButton(
                 button,
@@ -2413,7 +2398,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let presetBindings = settings.presetHotkeyBindings()
         for (presetID, button) in presetHotkeyRecorderButtons {
-            presetHotkeyClearButtons[presetID]?.isEnabled = (presetBindings[presetID] != nil)
+            let hasBinding = (presetBindings[presetID] != nil)
+            presetHotkeyClearButtons[presetID]?.isEnabled = hasBinding
+            presetHotkeyClearButtons[presetID]?.isHidden = !hasBinding
             configureRecorderButton(
                 button,
                 isRecording: recordingHotkeySlot == .preset(presetID),
@@ -2428,6 +2415,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         binding: HotkeyBinding?
     ) {
         if isRecording {
+            button.isSubduedPlaceholder = false
             button.configure(
                 title: FoveaL10n.tr("settings.shortcuts.recording", default: "请按下组合键…"),
                 symbolName: nil,
@@ -2435,6 +2423,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 accent: .systemOrange
             )
         } else if let binding {
+            button.isSubduedPlaceholder = false
             button.configure(
                 title: binding.displayString,
                 symbolName: nil,
@@ -2442,6 +2431,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 accent: .controlAccentColor
             )
         } else {
+            button.isSubduedPlaceholder = true
             button.configure(
                 title: FoveaL10n.tr("settings.shortcuts.record", default: "点击录制"),
                 symbolName: nil,
@@ -2454,7 +2444,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func refreshInputHotkeysUI() {
         let bindings = settings.inputHotkeyBindings()
         for action in InputHotkeyAction.allCases {
-            hotkeyClearButtons[action]?.isEnabled = (bindings[action] != nil)
+            let hasBinding = (bindings[action] != nil)
+            hotkeyClearButtons[action]?.isEnabled = hasBinding
+            hotkeyClearButtons[action]?.isHidden = !hasBinding
             guard let button = hotkeyRecorderButtons[action] else { continue }
             configureRecorderButton(
                 button,
@@ -2615,19 +2607,18 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         textCol.setContentHuggingPriority(.init(1), for: .horizontal)
         textCol.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let addBtn = FoveaActionPillButton(
+        let addBtn = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.displays.inputs_add", default: "添加端口"),
             symbolName: "plus",
-            height: FoveaGestalt.compactButtonHeight
+            controlSize: .small
         )
         addBtn.onClick = { [weak self] in
             self?.promptAddCustomInputPort(for: display)
         }
 
-        let resetBtn = FoveaActionPillButton(
+        let resetBtn = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.displays.inputs_reset", default: "重置默认"),
-            symbolName: "arrow.counterclockwise",
-            height: FoveaGestalt.compactButtonHeight
+            controlSize: .small
         )
         resetBtn.isEnabled = !customPorts.isEmpty || !hiddenCodes.isEmpty
         resetBtn.onClick = { [weak self] in
@@ -3076,19 +3067,11 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         pb.setString(report, forType: .string)
 
         copyResetWorkItem?.cancel()
-        copyDiagnosticsButton?.configure(
-            title: "已复制",
-            symbolName: "checkmark",
-            active: true,
-            accent: .systemGreen
-        )
+        copyDiagnosticsButton?.title = "已复制"
+        copyDiagnosticsButton?.setSymbol("checkmark")
         let resetWork = DispatchWorkItem { [weak self] in
-            self?.copyDiagnosticsButton?.configure(
-                title: "复制诊断",
-                symbolName: "doc.on.doc",
-                active: false,
-                accent: .controlAccentColor
-            )
+            self?.copyDiagnosticsButton?.title = FoveaL10n.tr("settings.displays.copy_diag", default: "复制诊断")
+            self?.copyDiagnosticsButton?.setSymbol("doc.on.doc")
         }
         copyResetWorkItem = resetWork
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: resetWork)

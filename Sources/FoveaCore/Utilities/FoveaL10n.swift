@@ -104,6 +104,6 @@ public enum FoveaL10n {
         _ args: CVarArg...
     ) -> String {
         let template = tr(key, default: defaultValue, bundle: bundle, languageOverride: languageOverride)
-        return String(format: template, locale: Locale.current, arguments: args)
+        return String(format: template, locale: nil, arguments: args)
     }
 }

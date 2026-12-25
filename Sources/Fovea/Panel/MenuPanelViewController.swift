@@ -679,12 +679,12 @@ final class MenuPanelViewController: NSViewController {
             topFadeView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             topFadeView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
             topFadeView.topAnchor.constraint(equalTo: scrollView.topAnchor),
-            topFadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x4),
+            topFadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x5),
 
             bottomFadeView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             bottomFadeView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
             bottomFadeView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
-            bottomFadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x4)
+            bottomFadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x5)
         ])
 
         updatePinnedFooterVisibility()
@@ -845,7 +845,7 @@ final class MenuPanelViewController: NSViewController {
             title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色模式"),
             symbolName: cb.darkModeEnabled ? "moon.fill" : "moon",
             active: cb.darkModeEnabled,
-            accent: .systemIndigo
+            accent: .controlAccentColor
         )
         darkModeToolButton.toolTip = nil
 

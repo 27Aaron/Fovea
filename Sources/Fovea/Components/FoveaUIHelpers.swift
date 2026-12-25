@@ -586,8 +586,8 @@ final class FoveaBottomOverflowFadeView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let isDark = foveaIsDarkAppearance
         let edgeColor = isDark
-            ? NSColor.black.withAlphaComponent(0.24)
-            : NSColor.black.withAlphaComponent(0.07)
+            ? NSColor.black.withAlphaComponent(0.42)
+            : NSColor.black.withAlphaComponent(0.11)
         let gradient = NSGradient(starting: edgeColor, ending: .clear)
         gradient?.draw(in: bounds, angle: edge == .bottom ? 90 : 270)
 

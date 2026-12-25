@@ -2661,9 +2661,9 @@ private final class FoveaSteppedTrackSlider: NSControl {
 
     private func updateIndex(forWindowPoint point: NSPoint, continuous: Bool) {
         let local = convert(point, from: nil)
-        let thumbRadius: CGFloat = 6.5
-        let travel = max(1, bounds.width - thumbRadius * 2)
-        let ratio = min(1.0, max(0.0, Double((local.x - thumbRadius) / travel)))
+        let capInset: CGFloat = 7
+        let travel = max(1, bounds.width - capInset * 2)
+        let ratio = min(1.0, max(0.0, Double((local.x - capInset) / travel)))
         let idx = min(stopCount - 1, max(0, Int((ratio * Double(max(1, stopCount - 1))).rounded())))
         let changed = (idx != selectedIndex)
         selectedIndex = idx
@@ -2675,62 +2675,58 @@ private final class FoveaSteppedTrackSlider: NSControl {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let isDark = foveaIsDarkAppearance
-        let thumbDiameter: CGFloat = isDragging ? 14 : 13
-        let thumbRadius = thumbDiameter * 0.5
-        let trackHeight: CGFloat = 5
+        let trackHeight: CGFloat = isDragging ? 14 : 12
+        let trackRadius = trackHeight * 0.5
         let trackY = round((bounds.height - trackHeight) * 0.5)
-        let trackRect = NSRect(x: 1, y: trackY, width: max(4, bounds.width - 2), height: trackHeight)
-        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: trackHeight * 0.5, yRadius: trackHeight * 0.5)
+        let trackRect = NSRect(x: 0.5, y: trackY, width: max(trackHeight, bounds.width - 1), height: trackHeight)
+        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: trackRadius, yRadius: trackRadius)
 
         let trackColor = (isDark ? NSColor.white : NSColor.black)
-            .withAlphaComponent(isDark ? (isHovered || isDragging ? 0.19 : 0.14) : (isHovered || isDragging ? 0.14 : 0.10))
+            .withAlphaComponent(isDark ? (isHovered || isDragging ? 0.16 : 0.12) : (isHovered || isDragging ? 0.12 : 0.085))
         trackColor.setFill()
         trackPath.fill()
 
-        let fraction = stopCount > 1 ? CGFloat(selectedIndex) / CGFloat(stopCount - 1) : 0
-        let travel = max(1, bounds.width - thumbDiameter)
-        let thumbCenterX = thumbRadius + fraction * travel
+        let borderColor = (isDark ? NSColor.white : NSColor.black)
+            .withAlphaComponent(isDark ? 0.12 : 0.08)
+        borderColor.setStroke()
+        trackPath.lineWidth = 0.5
+        trackPath.stroke()
 
-        let fillWidth = max(trackHeight, min(trackRect.width, thumbCenterX - trackRect.minX))
+        let fraction = stopCount > 1 ? CGFloat(selectedIndex) / CGFloat(stopCount - 1) : 0
+        let minFillW = trackHeight
+        let fillWidth = minFillW + fraction * max(0, trackRect.width - minFillW)
         let fillRect = NSRect(x: trackRect.minX, y: trackY, width: fillWidth, height: trackHeight)
-        let fillPath = NSBezierPath(roundedRect: fillRect, xRadius: trackHeight * 0.5, yRadius: trackHeight * 0.5)
+
+        ctx.saveGState()
+        trackPath.addClip()
+        let fillPath = NSBezierPath(roundedRect: fillRect, xRadius: trackRadius, yRadius: trackRadius)
         let fillColor = isDark
-            ? NSColor.white.withAlphaComponent(isDragging ? 0.92 : 0.80)
-            : NSColor.black.withAlphaComponent(isDragging ? 0.62 : 0.48)
+            ? NSColor.white.withAlphaComponent(isDragging ? 0.96 : 0.88)
+            : NSColor.white.withAlphaComponent(isDragging ? 1.0 : 0.96)
         fillColor.setFill()
         fillPath.fill()
 
-        if let defaultStopIndex, defaultStopIndex >= 0, defaultStopIndex < stopCount, defaultStopIndex != selectedIndex {
+        if !isDark {
+            NSColor.black.withAlphaComponent(0.10).setStroke()
+            fillPath.lineWidth = 0.5
+            fillPath.stroke()
+        }
+
+        if let defaultStopIndex, defaultStopIndex >= 0, defaultStopIndex < stopCount {
             let defFrac = stopCount > 1 ? CGFloat(defaultStopIndex) / CGFloat(stopCount - 1) : 0
-            let defX = thumbRadius + defFrac * travel
+            let defX = trackRect.minX + trackRadius + defFrac * max(0, trackRect.width - trackHeight)
+            let isInsideFill = defX <= fillRect.maxX - 2
             let dotRect = NSRect(x: defX - 1.5, y: bounds.midY - 1.5, width: 3, height: 3)
-            let dotColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.32)
+            let dotColor: NSColor
+            if isInsideFill {
+                dotColor = NSColor.black.withAlphaComponent(0.28)
+            } else {
+                dotColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.36)
+            }
             dotColor.setFill()
             NSBezierPath(ovalIn: dotRect).fill()
         }
-
-        let thumbRect = NSRect(
-            x: thumbCenterX - thumbRadius,
-            y: bounds.midY - thumbRadius,
-            width: thumbDiameter,
-            height: thumbDiameter
-        )
-        ctx.saveGState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.34 : 0.22)
-        shadow.shadowOffset = NSSize(width: 0, height: -0.5)
-        shadow.shadowBlurRadius = 3
-        shadow.set()
-        NSColor.white.withAlphaComponent(isDark ? 0.98 : 1.0).setFill()
-        NSBezierPath(ovalIn: thumbRect).fill()
         ctx.restoreGState()
-
-        if !isDark {
-            NSColor.black.withAlphaComponent(0.12).setStroke()
-            let strokePath = NSBezierPath(ovalIn: thumbRect.insetBy(dx: 0.25, dy: 0.25))
-            strokePath.lineWidth = 0.5
-            strokePath.stroke()
-        }
     }
 }
 

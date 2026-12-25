@@ -178,23 +178,24 @@
       }
     },
     "app.menu.settings": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings…"
+            "value": "Settings"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "偏好设置…"
+            "value": "偏好设置"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "偏好設定…"
+            "value": "偏好設定"
           }
         }
       }
@@ -244,23 +245,24 @@
       }
     },
     "app.status.align": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Screen Alignment…"
+            "value": "Screen Alignment"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "屏幕对齐校准…"
+            "value": "屏幕对齐校准"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "螢幕對齊校準…"
+            "value": "螢幕對齊校準"
           }
         }
       }

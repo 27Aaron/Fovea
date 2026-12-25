@@ -41,7 +41,7 @@ final class MenuPanelViewController: NSViewController {
     private let settingsButton = FoveaIconButton(
         symbolName: "gearshape",
         accessibilityLabel: "偏好设置",
-        tooltip: "偏好设置…",
+        tooltip: "偏好设置",
         pointSize: 12,
         weight: .medium,
         dimension: 24

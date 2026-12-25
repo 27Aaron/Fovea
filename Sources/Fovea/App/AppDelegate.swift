@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.settings", default: "偏好设置…"), action: #selector(handleOpenSettings), keyEquivalent: ",")
+        appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.settings", default: "偏好设置"), action: #selector(handleOpenSettings), keyEquivalent: ",")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: FoveaL10n.tr("app.menu.quit", default: "退出 Fovea"), action: #selector(handleQuit), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(identifyItem)
 
         let alignItem = NSMenuItem(
-            title: FoveaL10n.tr("app.status.align", default: "屏幕对齐校准…"),
+            title: FoveaL10n.tr("app.status.align", default: "屏幕对齐校准"),
             action: #selector(handleStartScreenAlignment),
             keyEquivalent: ""
         )
@@ -304,7 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(refreshItem)
 
         let settingsItem = NSMenuItem(
-            title: FoveaL10n.tr("app.menu.settings", default: "偏好设置…"),
+            title: FoveaL10n.tr("app.menu.settings", default: "偏好设置"),
             action: #selector(handleOpenSettings),
             keyEquivalent: ","
         )
@@ -319,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleQuit),
             keyEquivalent: "q"
         )
+        quitItem.image = NSImage(systemSymbolName: "rectangle.portrait.and.arrow.right", accessibilityDescription: nil)
         quitItem.target = self
         menu.addItem(quitItem)
 

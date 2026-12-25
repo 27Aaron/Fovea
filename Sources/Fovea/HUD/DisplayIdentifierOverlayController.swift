@@ -12,9 +12,10 @@ private final class DisplayIdentifierPanel: NSPanel {
 final class DisplayIdentifierOverlayController {
     static let shared = DisplayIdentifierOverlayController()
 
-    static let holdDuration: TimeInterval = 2.6
+    static let holdDuration: TimeInterval = 3.2
     private static let fadeDuration: TimeInterval = 0.28
-    private static let cardSize = NSSize(width: 400, height: 132)
+    private static let minCardWidth: CGFloat = 380
+    private static let maxCardWidth: CGFloat = 540
 
     private var activePanels: [DisplayIdentifierPanel] = []
     private var dismissWorkItem: DispatchWorkItem?
@@ -56,8 +57,8 @@ final class DisplayIdentifierOverlayController {
                 panel.alphaValue = 0.0
                 panel.orderFrontRegardless()
                 NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.16
-                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    ctx.duration = 0.18
+                    ctx.timingFunction = FoveaMotion.silkyDeceleration
                     panel.animator().alphaValue = 1.0
                 }
             }
@@ -81,7 +82,15 @@ final class DisplayIdentifierOverlayController {
     }
 
     private func makePanel(for screen: NSScreen, descriptor: DisplayIdentifierDescriptor) -> DisplayIdentifierPanel {
-        let size = Self.cardSize
+        let cardView = DisplayIdentifierCardView(descriptor: descriptor)
+        cardView.layoutSubtreeIfNeeded()
+        let fitted = cardView.fittingSize
+        let size = NSSize(
+            width: min(Self.maxCardWidth, max(Self.minCardWidth, ceil(fitted.width))),
+            height: ceil(fitted.height)
+        )
+        cardView.frame = NSRect(origin: .zero, size: size)
+
         let panel = DisplayIdentifierPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -101,8 +110,6 @@ final class DisplayIdentifierOverlayController {
             .ignoresCycle,
             .fullScreenAuxiliary
         ]
-
-        let cardView = DisplayIdentifierCardView(descriptor: descriptor, frame: NSRect(origin: .zero, size: size))
         panel.contentView = cardView
 
         let frame = screen.frame
@@ -153,14 +160,70 @@ final class DisplayIdentifierOverlayController {
 }
 
 @MainActor
+private final class MiniBrightnessBarView: NSView {
+    private let fraction: CGFloat
+    private let fillLayer = CALayer()
+
+    init(percent: Int) {
+        self.fraction = CGFloat(min(100, max(0, percent))) / 100.0
+        super.init(frame: NSRect(x: 0, y: 0, width: 44, height: 5))
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = 2.5
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        fillLayer.cornerRadius = 2.5
+        fillLayer.cornerCurve = .continuous
+        layer?.addSublayer(fillLayer)
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 44),
+            heightAnchor.constraint(equalToConstant: 5)
+        ])
+        updateColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        foveaWithoutImplicitLayerActions {
+            let fillW = fraction <= 0.005 ? 0 : max(5, round(bounds.width * fraction))
+            fillLayer.frame = NSRect(x: 0, y: 0, width: min(bounds.width, fillW), height: bounds.height)
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.foveaIsDarkAppearance
+            foveaWithoutImplicitLayerActions {
+                self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.14 : 0.10).cgColor
+                self.fillLayer.backgroundColor = (isDark ? NSColor.white : NSColor.controlAccentColor)
+                    .withAlphaComponent(isDark ? 0.88 : 0.85).cgColor
+            }
+        }
+    }
+}
+
+@MainActor
 private final class DisplayIdentifierCardView: NSView {
     private let effectView = NSVisualEffectView()
     private let badgeTile = NSView()
+    private var badgeNumberLabel: NSTextField?
+    private var badgeIconView: NSImageView?
     private let descriptor: DisplayIdentifierDescriptor
 
-    init(descriptor: DisplayIdentifierDescriptor, frame frameRect: NSRect) {
+    init(descriptor: DisplayIdentifierDescriptor) {
         self.descriptor = descriptor
-        super.init(frame: frameRect)
+        super.init(frame: .zero)
         buildUI()
     }
 
@@ -177,48 +240,51 @@ private final class DisplayIdentifierCardView: NSView {
         effectView.state = .active
         effectView.wantsLayer = true
         effectView.clipsToBounds = true
-        effectView.layer?.cornerRadius = FoveaGestalt.panelRadius
+        effectView.layer?.cornerRadius = 20
         effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.borderWidth = FoveaGestalt.glassBorderWidth
+        effectView.layer?.borderWidth = 0.75
         effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
 
         badgeTile.wantsLayer = true
-        badgeTile.layer?.cornerRadius = 14
+        badgeTile.layer?.cornerRadius = 15
         badgeTile.layer?.cornerCurve = .continuous
+        badgeTile.layer?.borderWidth = 0.75
         badgeTile.translatesAutoresizingMaskIntoConstraints = false
 
         if let number = descriptor.indexNumber {
             let numLabel = NSTextField(labelWithString: "\(number)")
-            numLabel.font = .monospacedDigitSystemFont(ofSize: 32, weight: .bold)
-            numLabel.textColor = .labelColor
+            numLabel.font = .monospacedDigitSystemFont(ofSize: 28, weight: .bold)
             numLabel.alignment = .center
             numLabel.translatesAutoresizingMaskIntoConstraints = false
             badgeTile.addSubview(numLabel)
+            badgeNumberLabel = numLabel
             NSLayoutConstraint.activate([
                 numLabel.centerXAnchor.constraint(equalTo: badgeTile.centerXAnchor),
                 numLabel.centerYAnchor.constraint(equalTo: badgeTile.centerYAnchor)
             ])
         } else {
             let iconView = NSImageView()
-            let cfg = NSImage.SymbolConfiguration(pointSize: 26, weight: .semibold)
             let symbolName = descriptor.isBuiltin ? "laptopcomputer" : "display"
-            let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: descriptor.title)?
-                .withSymbolConfiguration(cfg)
-            img?.isTemplate = true
-            iconView.image = img
-            iconView.contentTintColor = .labelColor
+            iconView.image = foveaCenteredSymbolImage(symbolName, pointSize: 23, weight: .semibold, boxSize: 30, accessibilityDescription: descriptor.title)
+            iconView.imageScaling = .scaleNone
             iconView.translatesAutoresizingMaskIntoConstraints = false
             badgeTile.addSubview(iconView)
+            badgeIconView = iconView
             NSLayoutConstraint.activate([
                 iconView.centerXAnchor.constraint(equalTo: badgeTile.centerXAnchor),
                 iconView.centerYAnchor.constraint(equalTo: badgeTile.centerYAnchor)
             ])
         }
 
+        NSLayoutConstraint.activate([
+            badgeTile.widthAnchor.constraint(equalToConstant: 54),
+            badgeTile.heightAnchor.constraint(equalToConstant: 54)
+        ])
+
         let titleLabel = NSTextField(labelWithString: descriptor.title)
-        titleLabel.font = .systemFont(ofSize: 19, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
         titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.maximumNumberOfLines = 1
@@ -228,33 +294,53 @@ private final class DisplayIdentifierCardView: NSView {
         titleRow.orientation = .horizontal
         titleRow.alignment = .centerY
         titleRow.spacing = FoveaSpace.x2
-        if let spatialTag = descriptor.spatialTag, !spatialTag.isEmpty {
-            let tagBadge = FoveaBadgeView(text: spatialTag, style: .teal)
-            titleRow.addArrangedSubview(tagBadge)
+
+        let mainLabel = FoveaL10n.tr("panel.card.main_badge", default: "主屏")
+        if descriptor.isMain {
+            let text = descriptor.spatialTag.map { "\(mainLabel) · \($0)" } ?? mainLabel
+            titleRow.addArrangedSubview(FoveaBadgeView(text: text, style: .accent, isPill: true))
+        } else if let spatialTag = descriptor.spatialTag, !spatialTag.isEmpty {
+            titleRow.addArrangedSubview(FoveaBadgeView(text: spatialTag, style: .teal, isPill: true))
+        }
+        if descriptor.isPortrait {
+            titleRow.addArrangedSubview(
+                FoveaBadgeView(text: FoveaL10n.tr("hud.identifier.portrait", default: "竖屏"), style: .neutral, isPill: true)
+            )
         }
 
-        let subtitleLabel = NSTextField(labelWithString: descriptor.subtitle)
+        let specText = buildSpecLine()
+        let subtitleLabel = NSTextField(labelWithString: specText)
         subtitleLabel.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
         subtitleLabel.textColor = .secondaryLabelColor
         subtitleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.maximumNumberOfLines = 1
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let modeBadgeStyle: FoveaBadgeView.Style
-        switch descriptor.controlMode {
-        case .native: modeBadgeStyle = .accent
-        case .ddcHardware: modeBadgeStyle = .green
-        case .software: modeBadgeStyle = .neutral
-        }
-        let modeBadge = FoveaBadgeView(text: descriptor.controlMode.label, style: modeBadgeStyle)
+        let headerTextCol = NSStackView(views: [titleRow, subtitleLabel])
+        headerTextCol.orientation = .vertical
+        headerTextCol.alignment = .leading
+        headerTextCol.spacing = 4
+        headerTextCol.translatesAutoresizingMaskIntoConstraints = false
 
-        let textColumn = NSStackView(views: [titleRow, subtitleLabel, modeBadge])
-        textColumn.orientation = .vertical
-        textColumn.alignment = .leading
-        textColumn.spacing = 6
-        textColumn.translatesAutoresizingMaskIntoConstraints = false
+        let topRow = NSStackView(views: [badgeTile, headerTextCol])
+        topRow.orientation = .horizontal
+        topRow.alignment = .centerY
+        topRow.spacing = FoveaSpace.x4
+        topRow.translatesAutoresizingMaskIntoConstraints = false
 
-        effectView.addSubview(badgeTile)
-        effectView.addSubview(textColumn)
+        let divider = FoveaSeparatorView(thickness: 0.5, alpha: 0.12)
+        let bottomRow = buildTelemetryRow()
+
+        let rootStack = NSStackView(views: [topRow, divider, bottomRow])
+        rootStack.orientation = .vertical
+        rootStack.alignment = .leading
+        rootStack.spacing = 12
+        rootStack.translatesAutoresizingMaskIntoConstraints = false
+        topRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        divider.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        bottomRow.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+
+        effectView.addSubview(rootStack)
 
         NSLayoutConstraint.activate([
             effectView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -262,17 +348,105 @@ private final class DisplayIdentifierCardView: NSView {
             effectView.topAnchor.constraint(equalTo: topAnchor),
             effectView.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            badgeTile.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: FoveaSpace.x5),
-            badgeTile.centerYAnchor.constraint(equalTo: effectView.centerYAnchor),
-            badgeTile.widthAnchor.constraint(equalToConstant: 64),
-            badgeTile.heightAnchor.constraint(equalToConstant: 64),
-
-            textColumn.leadingAnchor.constraint(equalTo: badgeTile.trailingAnchor, constant: FoveaSpace.x4),
-            textColumn.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -FoveaSpace.x5),
-            textColumn.centerYAnchor.constraint(equalTo: effectView.centerYAnchor)
+            rootStack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor, constant: FoveaSpace.x5),
+            rootStack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor, constant: -FoveaSpace.x5),
+            rootStack.topAnchor.constraint(equalTo: effectView.topAnchor, constant: 18),
+            rootStack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor, constant: -18)
         ])
 
         updateAppearance()
+    }
+
+    private func buildSpecLine() -> String {
+        var line = descriptor.subtitle
+        // Role badge already conveys main display status on the title row.
+        if descriptor.isMain, line.hasPrefix("主屏 · ") {
+            line = String(line.dropFirst("主屏 · ".count))
+        }
+        if let native = descriptor.nativeResolutionLabel {
+            let nativePart = FoveaL10n.trFormat("hud.identifier.native_res", default: "原生 %@", native)
+            line += " · \(nativePart)"
+        }
+        return line
+    }
+
+    private func buildTelemetryRow() -> NSView {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = FoveaSpace.x3
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        if let pct = descriptor.brightnessPercent {
+            let sunIcon = NSImageView()
+            let symbol = pct <= 1 ? "sun.min" : "sun.max.fill"
+            sunIcon.image = foveaCenteredSymbolImage(symbol, pointSize: 12.5, weight: .semibold, boxSize: 15)
+            sunIcon.imageScaling = .scaleNone
+            sunIcon.contentTintColor = .systemOrange
+            sunIcon.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                sunIcon.widthAnchor.constraint(equalToConstant: 15),
+                sunIcon.heightAnchor.constraint(equalToConstant: 15)
+            ])
+
+            let bar = MiniBrightnessBarView(percent: pct)
+
+            let pctLabel = NSTextField(labelWithString: "\(pct)%")
+            pctLabel.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
+            pctLabel.textColor = .labelColor
+
+            let brightnessGroup = NSStackView(views: [sunIcon, bar, pctLabel])
+            brightnessGroup.orientation = .horizontal
+            brightnessGroup.alignment = .centerY
+            brightnessGroup.spacing = 6
+
+            if let curNits = descriptor.currentNits, let peakNits = descriptor.peakNits {
+                let nitsLabel = NSTextField(labelWithString: "· \(curNits) / \(peakNits) nit")
+                nitsLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+                nitsLabel.textColor = .secondaryLabelColor
+                brightnessGroup.addArrangedSubview(nitsLabel)
+            }
+            row.addArrangedSubview(brightnessGroup)
+        }
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        row.addArrangedSubview(spacer)
+
+        let chipsStack = NSStackView()
+        chipsStack.orientation = .horizontal
+        chipsStack.alignment = .centerY
+        chipsStack.spacing = 5
+
+        if let input = descriptor.inputSourceLabel, !input.isEmpty {
+            chipsStack.addArrangedSubview(FoveaBadgeView(text: input, style: .neutral, compact: true))
+        }
+        if let color = descriptor.colorModeLabel, !color.isEmpty {
+            chipsStack.addArrangedSubview(
+                FoveaBadgeView(text: color, style: descriptor.isHDREnabled ? .indigo : .neutral, compact: true)
+            )
+        }
+        if descriptor.isHDREnabled {
+            chipsStack.addArrangedSubview(FoveaBadgeView(text: "HDR", style: .orange, compact: true))
+        }
+
+        let modeText: String
+        let modeStyle: FoveaBadgeView.Style
+        switch descriptor.controlMode {
+        case .native:
+            modeText = FoveaL10n.tr("hud.identifier.mode_native", default: "原生")
+            modeStyle = .accent
+        case .ddcHardware:
+            modeText = "DDC"
+            modeStyle = .green
+        case .software:
+            modeText = FoveaL10n.tr("hud.identifier.mode_software", default: "软件")
+            modeStyle = .neutral
+        }
+        chipsStack.addArrangedSubview(FoveaBadgeView(text: modeText, style: modeStyle, compact: true))
+        row.addArrangedSubview(chipsStack)
+
+        return row
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -284,9 +458,27 @@ private final class DisplayIdentifierCardView: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
             foveaWithoutImplicitLayerActions {
-                self.effectView.layer?.borderColor = FoveaColor.glassBorder(isDark: isDark)
-                self.badgeTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
-                    .withAlphaComponent(isDark ? 0.12 : 0.07).cgColor
+                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.18 : 0.10).cgColor
+
+                if self.descriptor.isMain {
+                    self.badgeTile.layer?.backgroundColor = NSColor.controlAccentColor
+                        .withAlphaComponent(isDark ? 0.26 : 0.16).cgColor
+                    self.badgeTile.layer?.borderColor = NSColor.controlAccentColor
+                        .withAlphaComponent(isDark ? 0.50 : 0.36).cgColor
+                    let fg = isDark
+                        ? (NSColor.controlAccentColor.blended(withFraction: 0.45, of: .white) ?? .white)
+                        : NSColor.controlAccentColor
+                    self.badgeNumberLabel?.textColor = fg
+                    self.badgeIconView?.contentTintColor = fg
+                } else {
+                    self.badgeTile.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
+                        .withAlphaComponent(isDark ? 0.10 : 0.06).cgColor
+                    self.badgeTile.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                        .withAlphaComponent(isDark ? 0.16 : 0.10).cgColor
+                    self.badgeNumberLabel?.textColor = .labelColor
+                    self.badgeIconView?.contentTintColor = .labelColor
+                }
             }
         }
     }

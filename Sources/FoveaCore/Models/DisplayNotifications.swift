@@ -28,6 +28,16 @@ public struct OSDEvent: Equatable, Sendable {
         case volume
         case mute
         case inputSource
+        case status
+    }
+
+    public enum Accent: String, Equatable, Sendable {
+        case accent
+        case orange
+        case indigo
+        case teal
+        case green
+        case neutral
     }
 
     public let kind: Kind
@@ -37,6 +47,8 @@ public struct OSDEvent: Equatable, Sendable {
     public let value: Double
     public let isMuted: Bool
     public let subtitle: String?
+    public let symbolName: String?
+    public let accent: Accent?
 
     public init(
         kind: Kind,
@@ -44,7 +56,9 @@ public struct OSDEvent: Equatable, Sendable {
         displayName: String,
         value: Double,
         isMuted: Bool = false,
-        subtitle: String? = nil
+        subtitle: String? = nil,
+        symbolName: String? = nil,
+        accent: Accent? = nil
     ) {
         self.kind = kind
         self.displayID = displayID
@@ -52,6 +66,8 @@ public struct OSDEvent: Equatable, Sendable {
         self.value = min(1.0, max(0.0, value))
         self.isMuted = isMuted
         self.subtitle = subtitle
+        self.symbolName = symbolName
+        self.accent = accent
     }
 }
 

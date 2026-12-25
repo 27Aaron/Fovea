@@ -9,8 +9,6 @@ private let _coreDisplayCreateInfoDictionary = privateSymbol(
     as: (@convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?).self
 )
 
-/// Discovers each display's nominal SDR peak luminance (in nits) so combined and auto brightness
-/// can align built-in Apple panels and external DDC monitors on a shared physical luminance scale.
 public enum DisplayLuminanceService {
     private static let plausibleNits: ClosedRange<Double> = 40.0...10_000.0
 

@@ -155,7 +155,6 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != isExtraBrightnessEnabled { emitChange() } }
     }
 
-    /// Nominal SDR peak luminance in nits (used for luminance-matched combined/auto brightness).
     public var nominalMaxNits: Double? {
         didSet { if oldValue != nominalMaxNits { emitChange() } }
     }

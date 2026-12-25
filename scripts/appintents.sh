@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Extracts AppIntents metadata from SwiftPM build artifacts into Metadata.appintents
-# so macOS Shortcuts discovers Fovea intents without an Xcode project file.
+# Extracts AppIntents metadata from SwiftPM builds into Metadata.appintents for Shortcuts.
 
 if [[ $# -lt 3 ]]; then
     echo "Usage: $(basename "$0") <scratch-dir> <app-bundle-path> <arch>" >&2
@@ -44,14 +43,12 @@ SRC_LIST="${TMP_WORK}/sources.txt"
 CONST_LIST="${TMP_WORK}/constvals.txt"
 printf '%s\n' "${SHORTCUTS_SRC}" > "${SRC_LIST}"
 
-# Collect any compiler-emitted swiftconstvalues files under the build scratch path.
 find "${SCRATCH_DIR}" -type f -name '*FoveaShortcuts*.swiftconstvalues' 2>/dev/null > "${CONST_LIST}" || true
 if [[ ! -s "${CONST_LIST}" ]]; then
     find "${SCRATCH_DIR}" -type f -name '*.swiftconstvalues' 2>/dev/null > "${CONST_LIST}" || true
 fi
 
 if [[ ! -s "${CONST_LIST}" ]]; then
-    # Emit const values directly for FoveaShortcuts.swift when SwiftPM did not persist them.
     CONST_OUT="${TMP_WORK}/FoveaShortcuts.swiftconstvalues"
     BIN_DIR="$(find "${SCRATCH_DIR}" -type f -name 'FoveaCore.swiftmodule' -exec dirname {} \; 2>/dev/null | head -n 1 || true)"
     if [[ -n "${BIN_DIR}" && -n "${SDK_ROOT}" ]]; then

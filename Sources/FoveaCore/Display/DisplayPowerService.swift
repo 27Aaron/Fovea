@@ -615,7 +615,6 @@ public final class DisplayPowerService {
         returnInputByDisplayID[displayID]
     }
 
-    /// Reconciles automatic built-in disable on Apple Silicon when docked to external monitors.
     public func reconcileDockedBuiltin(displays: [DisplayInfo]) {
         #if arch(arm64)
         let isAppleSilicon = true
@@ -803,7 +802,7 @@ public final class DisplayPowerService {
         }
     }
 
-    /// Emergency recovery bypasses normal transition serialization and DDC holds so stuck I2C never blocks black-screen rescue.
+    /// Bypasses transition serialization and DDC holds so stuck I2C never blocks recovery.
     public func performHeadlessRecovery(
         currentSnapshots: [DisplayPowerSnapshot]? = nil,
         allowPermanentBuiltinFallback: Bool = false

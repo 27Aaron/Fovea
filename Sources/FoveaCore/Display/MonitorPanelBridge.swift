@@ -13,7 +13,6 @@ public struct DisplayReferencePreset: Identifiable, Equatable, Hashable, Sendabl
     }
 }
 
-/// Lazily loads MonitorPanel.framework and exposes per-display HDR and reference-preset controls.
 @MainActor
 public enum MonitorPanelBridge {
     private static let sharedManager: NSObject? = {

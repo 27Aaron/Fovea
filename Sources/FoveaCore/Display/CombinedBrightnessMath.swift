@@ -1,6 +1,5 @@
 import Foundation
 
-/// Absolute-luminance mapping for combined multi-display brightness and built-in ambient sync.
 public enum CombinedBrightnessMath {
     public static let builtinAdjustmentRange: ClosedRange<Double> = 0.1...1.5
     public static let defaultBuiltinAdjustment: Double = 1.0
@@ -75,7 +74,7 @@ public enum CombinedBrightnessMath {
         return min(100.0, max(0.0, nits / referenceMaxNits * 100.0))
     }
 
-    /// Maps target luminance onto a pure software-gamma display whose luminance scales roughly with factor^2.
+    /// Applies a gamma-2 (`sqrt`) curve for pure software-dimmed displays.
     public static func softwareTargetBrightness(
         combined: Double,
         maxBrightness: Double,

@@ -147,7 +147,7 @@ public enum BrightnessMath {
         }
     }
 
-    /// Steps hardware brightness (including EDR boost above 100%) and, when `allowSubZero` is true, gamma dimming below 0%.
+    /// Steps hardware brightness (up to `maxBrightness`) and, when `allowSubZero` is true, gamma dimming below 0%.
     public static func stepCombined(
         brightness: Int,
         softwareDimmingFactor: Double,
@@ -189,7 +189,6 @@ public enum BrightnessMath {
         )
     }
 
-    /// Smoothly blends software gamma below 15% DDC brightness so 0% hardware output feels genuinely dim.
     public static func lowEndBlendGammaFactor(forHardwarePercent percent: Double) -> Double {
         let threshold = 15.0
         guard percent < threshold else { return 1.0 }
@@ -607,7 +606,6 @@ public final class BrightnessService: @unchecked Sendable {
         applyBrightnessStep(Double(percent), for: display, persistSoftware: true)
     }
 
-    /// Glides brightness smoothly when enabled; falls back to an immediate write when disabled.
     @MainActor
     public func setBrightnessSmooth(
         _ percent: Double,
@@ -1108,7 +1106,6 @@ public final class BrightnessService: @unchecked Sendable {
         writeBuiltinBrightnessViaIODisplayConnect(clamped)
     }
 
-    /// Third-tier IOKit fallback for legacy Intel Mac built-in panels when DisplayServices and CGDisplayIOServicePort fail.
     private func readBuiltinBrightnessViaIODisplayConnect() -> Int? {
         var iterator: io_iterator_t = 0
         guard let matching = IOServiceMatching("IODisplayConnect"),

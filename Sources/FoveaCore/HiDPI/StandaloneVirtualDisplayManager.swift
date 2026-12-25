@@ -41,7 +41,7 @@ public struct VirtualDisplayConfig: Identifiable, Codable, Equatable, Sendable {
         self.autoCreate = autoCreate
     }
 
-    /// Deterministic product ID derived from the config UUID so macOS remembers arrangement across restarts.
+    /// Stable product ID derived from `id` so macOS preserves display arrangement across restarts.
     public var derivedProductID: UInt32 {
         let bytes = withUnsafeBytes(of: id.uuid) { Array($0) }
         let raw = (UInt32(bytes[0]) << 24)
@@ -79,7 +79,6 @@ public struct VirtualDisplayConfig: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-/// Atomic JSON storage for standalone virtual display configurations with lossy per-entry recovery.
 public enum VirtualDisplayStore {
     public static var defaultFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -96,7 +95,6 @@ public enum VirtualDisplayStore {
         if let decoded = try? JSONDecoder().decode([VirtualDisplayConfig].self, from: data) {
             return decoded
         }
-        // Lossy entry-by-entry decode preserves readable configs and keeps a `.bad` backup.
         backupCorruptFile(at: url, data: data)
         guard let rawArray = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else {
             return []
@@ -136,7 +134,6 @@ public enum VirtualDisplayStore {
     }
 }
 
-/// Manages user-created standalone virtual displays (dummy screens) independently of mirror HiDPI sessions.
 @MainActor
 public final class StandaloneVirtualDisplayManager {
     public static let shared = StandaloneVirtualDisplayManager()

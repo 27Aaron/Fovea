@@ -52,7 +52,6 @@ def main() -> int:
     strings_map = catalog.get("strings", {})
     errors: list[str] = []
 
-    # 1. Check translation completeness and printf format parity across all required locales.
     for key in sorted(strings_map.keys()):
         entry = strings_map[key]
         locs = entry.get("localizations", {})
@@ -77,7 +76,6 @@ def main() -> int:
                     f"format specifiers {specs} != {base_specs}"
                 )
 
-    # 2. Check that every FoveaL10n.tr / trFormat literal key used in Sources/ exists in the catalog.
     for rel_path, full_path in iter_swift_files(root):
         with open(full_path, "r", encoding="utf-8") as fh:
             text = fh.read()

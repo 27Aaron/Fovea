@@ -224,7 +224,6 @@ public enum DDCServiceMatcher {
     }
 }
 
-/// Computes fine-grained DDC channel diffs so plugging or unplugging one monitor never disrupts others.
 public enum DDCTopologyChange {
     public static func changedChannels(
         previous: [CGDirectDisplayID: DDCServiceMatcher.Identity],

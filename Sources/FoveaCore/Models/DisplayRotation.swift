@@ -1,6 +1,5 @@
 import Foundation
 
-/// Standard macOS display rotation angles in degrees.
 public enum DisplayRotation: Int, CaseIterable, Codable, Equatable, Hashable, Sendable {
     case standard = 0
     case degrees90 = 90

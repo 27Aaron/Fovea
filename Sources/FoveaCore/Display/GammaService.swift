@@ -209,7 +209,7 @@ public final class GammaService: @unchecked Sendable {
         lock.withLock { activeBoostFactors[displayID] ?? 1.0 }
     }
 
-    /// Scales an external HDR display's transfer table above 1.0 while preserving its ICC baseline LUT.
+    /// Scales the transfer table (`1.0...4.0`) above the captured ICC baseline LUT.
     public func setBoostFactor(_ factor: Double, for displayID: CGDirectDisplayID) {
         let clamped = min(4.0, max(1.0, factor))
         let isIdentity = abs(clamped - 1.0) < 0.001
@@ -332,7 +332,7 @@ public final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Re-captures fresh ICC baselines when macOS updates color profiles, then reapplies active dimming, boost, or blanking.
+    /// Re-captures changed ICC baselines, then reapplies active dimming, boost, or blanking.
     public func reapplyAllActive() {
         queue.async { [self] in
             let (factors, boosts, blanked) = self.lock.withLock {

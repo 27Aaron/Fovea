@@ -3,7 +3,7 @@ import CoreGraphics
 import Darwin
 import os.log
 
-/// Local Unix-domain socket IPC server (`0600` + `getpeereid` UID check) and in-process command dispatcher.
+/// Local Unix-domain socket IPC server (`0600`, same-UID peer check).
 public final class FoveaControlServer: @unchecked Sendable {
     public static let shared = FoveaControlServer()
 
@@ -712,7 +712,6 @@ public final class FoveaControlServer: @unchecked Sendable {
     }
 }
 
-/// Synchronous Unix-domain socket client used by `foveactl` and tests.
 public enum FoveaControlClient {
     public enum ClientError: LocalizedError {
         case pathTooLong

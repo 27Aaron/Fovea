@@ -83,12 +83,10 @@ final class AutomationAndRoutingTests: XCTestCase {
         XCTAssertTrue(settings.setInputHotkeyBinding(combo, for: .dp1))
         XCTAssertEqual(settings.inputHotkeyBinding(for: .dp1), combo)
 
-        // Assigning the same combo to a global action clears the input hotkey conflict.
         XCTAssertTrue(settings.setGlobalActionHotkeyBinding(combo, for: .toggleBuiltinDisplay))
         XCTAssertNil(settings.inputHotkeyBinding(for: .dp1))
         XCTAssertEqual(settings.globalActionHotkeyBinding(for: .toggleBuiltinDisplay), combo)
 
-        // Assigning the same combo to a preset clears the global action conflict.
         XCTAssertTrue(settings.setPresetHotkeyBinding(combo, for: presetID))
         XCTAssertNil(settings.globalActionHotkeyBinding(for: .toggleBuiltinDisplay))
         XCTAssertEqual(settings.presetHotkeyBinding(for: presetID), combo)

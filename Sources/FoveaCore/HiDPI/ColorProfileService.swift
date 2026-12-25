@@ -22,7 +22,6 @@ public struct ICCProfile: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Enumerates and assigns display-safe ColorSync ICC profiles.
 public final class ColorProfileService: @unchecked Sendable {
     public static let shared = ColorProfileService()
 
@@ -95,7 +94,7 @@ public final class ColorProfileService: @unchecked Sendable {
         )
     }
 
-    /// Parses host-endian 4CC device-class (bytes 12..15) and data-color-space (bytes 16..19) from an ICC header.
+    /// Parses little-endian 4CC device-class (bytes 12..15) and color-space (bytes 16..19) from an ICC header.
     public static func parseHeaderSignatures(from data: Data) -> (deviceClass: String, colorSpace: String) {
         guard data.count >= 20 else { return ("", "") }
 

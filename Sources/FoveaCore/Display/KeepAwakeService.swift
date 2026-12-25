@@ -47,7 +47,6 @@ public enum KeepAwakeDuration: String, CaseIterable, Codable, Equatable, Sendabl
     }
 }
 
-/// Holds a session-only IOKit power assertion to prevent display or system idle sleep.
 @MainActor
 public final class KeepAwakeService {
     public static let shared = KeepAwakeService()
@@ -65,7 +64,7 @@ public final class KeepAwakeService {
         expiryTimer?.invalidate()
     }
 
-    /// Managed enterprise profiles can set `fovea.disableKeepAwake` to hide and disable Keep Awake.
+    /// Controlled by managed preference `fovea.disableKeepAwake`.
     public static func isDisabledByPolicy(defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: "fovea.disableKeepAwake")
     }
@@ -115,7 +114,7 @@ public final class KeepAwakeService {
         }
     }
 
-    /// Hot-swaps the active assertion atomically when the user toggles keep-displays-on mode.
+    /// Creates the new assertion before releasing the old one so sleep prevention has no gap.
     public func syncAssertionType() {
         guard isActive else { return }
         let oldID = assertionID

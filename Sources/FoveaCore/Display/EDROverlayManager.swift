@@ -3,7 +3,6 @@ import CoreGraphics
 import Metal
 import QuartzCore
 
-/// Manages per-display fullscreen borderless EDR Metal overlays that multiply content into HDR headroom.
 @MainActor
 public final class EDROverlayManager {
     public static let shared = EDROverlayManager()

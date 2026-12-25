@@ -71,7 +71,6 @@ public enum AutoBrightnessMath {
     }
 }
 
-/// Follows built-in panel ambient brightness changes and syncs external displays smoothly.
 @MainActor
 public final class AutoBrightnessService {
     public static let shared = AutoBrightnessService()
@@ -209,7 +208,7 @@ public final class AutoBrightnessService {
         }
     }
 
-    /// Reads built-in panel brightness (`0.0...1.0`), trusting `0.0` when DisplayServices succeeds.
+    /// Returns built-in brightness in `0.0...1.0`; `0.0` is valid when DisplayServices succeeds.
     public nonisolated func readBuiltinBrightness() -> Double? {
         guard let builtinID = CGHelpers.activeDisplays().first(where: { CGHelpers.isBuiltin($0) }) else {
             return nil

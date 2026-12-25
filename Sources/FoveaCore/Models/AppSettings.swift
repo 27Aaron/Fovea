@@ -300,7 +300,7 @@ public final class AppSettings {
         }
     }
 
-    /// Optional explicit UI language override (`nil` = system locale; `"zh-Hans"`, `"en"`, `"zh-Hant"`).
+    /// Explicit locale override (`"zh-Hans"`, `"en"`, `"zh-Hant"`), or `nil` for system locale.
     public var preferredLanguage: String? {
         get {
             let raw = defaults.string(forKey: Keys.preferredLanguage)?.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -378,7 +378,6 @@ private func foveaHIDBrightnessCallback(
     }
 }
 
-/// Coordinates synchronous main-thread media key decisions with the tap thread without double-firing.
 public final class TapDecisionLatch: @unchecked Sendable {
     public enum StartAction: Equatable, Sendable {
         case answerSync
@@ -1141,7 +1140,6 @@ public final class MediaKeyService: @unchecked Sendable {
         }
     }
 
-    /// Invoked by global Carbon hotkeys and automation to adjust brightness using the active routing policy.
     @discardableResult
     public func triggerBrightnessStep(up: Bool, fine: Bool = false) -> Bool {
         let targets = resolveBrightnessTargets()
@@ -1149,7 +1147,6 @@ public final class MediaKeyService: @unchecked Sendable {
         return applyBrightnessStep(to: targets, up: up, fine: fine, showOSD: AppSettings.shared.showOSD)
     }
 
-    /// Invoked by global Carbon hotkeys and automation to adjust volume using the active routing policy.
     @discardableResult
     public func triggerVolumeStep(up: Bool, fine: Bool = false) -> Bool {
         var targets = resolveVolumeTargets()
@@ -1160,7 +1157,6 @@ public final class MediaKeyService: @unchecked Sendable {
         return applyVolumeKey(kind: up ? .up(fine: fine) : .down(fine: fine), to: targets, showOSD: AppSettings.shared.showOSD)
     }
 
-    /// Invoked by global Carbon hotkeys and automation to toggle mute using the active routing policy.
     @discardableResult
     public func triggerMuteToggle() -> Bool {
         var targets = resolveVolumeTargets()

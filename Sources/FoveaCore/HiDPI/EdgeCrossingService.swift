@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 
-/// Computes pointer warp destinations when pushing against dead segments of unaligned display seams.
 public enum EdgeCrossingMath {
     public static func target(
         from point: CGPoint,
@@ -53,7 +52,6 @@ public enum EdgeCrossingMath {
     }
 }
 
-/// Tracks a recent edge warp so moving back across the seam within `reach` restores the pre-jump coordinate.
 public struct EdgeReturnTracker: Equatable, Sendable {
     public static let reach: CGFloat = 150.0
 
@@ -103,7 +101,6 @@ public struct EdgeReturnTracker: Equatable, Sendable {
     }
 }
 
-/// Bridges dead segments between mismatched display edges using standard NSEvent mouse monitors (no AX grant needed).
 @MainActor
 public final class EdgeCrossingService {
     public static let shared = EdgeCrossingService()

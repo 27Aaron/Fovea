@@ -107,7 +107,7 @@ public enum FoveaBuildInfo {
         pattern: #"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b"#
     )
 
-    /// Deterministically replaces raw display/system UUIDs with `uuid-1`, `uuid-2`, ... for privacy-safe bug reports.
+    /// Deterministically replaces UUIDs with `uuid-1`, `uuid-2`, ...
     public static func anonymizeUUIDs(_ text: String) -> String {
         guard let regex = uuidRegex, !text.isEmpty else { return text }
         let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)

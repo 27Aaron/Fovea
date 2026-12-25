@@ -75,7 +75,6 @@ final class ReliabilityEnhancementTests: XCTestCase {
         XCTAssertTrue(result)
         XCTAssertFalse(timedOut)
 
-        // When main has NOT claimed the key yet, timeout transitions cleanly to timedOut.
         let latch2 = TapDecisionLatch()
         var timedOut2 = false
         let res2 = latch2.wait(timeout: 0.01, decidingGraceTimeout: 0.1, lateAnswer: true) {
@@ -234,7 +233,6 @@ final class ReliabilityEnhancementTests: XCTestCase {
         XCTAssertEqual(stops.map(\.mode.width), [1440, 1920, 2560])
         let defIdx = ResolutionScalingMath.defaultStopIndex(in: stops, nativeWidth: 3840)
         XCTAssertEqual(defIdx, 1)
-        // Magnetic snap pulls near-default ratios onto default index 1.
         XCTAssertEqual(
             ResolutionScalingMath.snappedIndex(forSliderRatio: 0.42, stopCount: 3, defaultIndex: 1),
             1

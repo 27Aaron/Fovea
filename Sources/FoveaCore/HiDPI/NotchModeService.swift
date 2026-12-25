@@ -1,6 +1,5 @@
 import Foundation
 
-/// Pure geometry helpers for detecting notched built-in panels and finding their 16:10 twin modes.
 public enum NotchModeMath {
     public static func nativeAspect(
         from modes: [DisplayMode],
@@ -36,7 +35,6 @@ public enum NotchModeMath {
         )
     }
 
-    /// Selects the twin mode in the opposite aspect family preserving HiDPI, width, refresh rate, and VRR.
     public static func targetMode(
         hidingNotch: Bool,
         currentMode: DisplayMode,

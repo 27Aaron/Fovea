@@ -758,7 +758,6 @@ final class DisplayCardView: NSView {
             self.onSliderDragStateChanged?(self, dragging)
             self.scalingSlider.needsDisplay = true
         }
-        // Only preview while dragging (`isContinuous == true`); commit the mode switch once on mouse-up (`!isContinuous`).
         scalingSlider.onValueChanged = { [weak self] sliderVal, isContinuous in
             guard let self else { return }
             self.previewScalingSlider(sliderValue: sliderVal)

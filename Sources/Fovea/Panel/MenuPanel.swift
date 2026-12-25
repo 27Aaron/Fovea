@@ -124,7 +124,7 @@ final class MenuPanel: NSPanel {
             invalidateShadow()
             return
         }
-        // Reset backing store alpha and shadow after display wake to prevent transparent ghost panels.
+        // Reset backing store alpha/shadow after wake so hidden panels do not reappear transparent.
         alphaValue = 1.0
         hasShadow = true
         invalidateShadow()
@@ -202,7 +202,7 @@ final class MenuPanel: NSPanel {
         } else {
             var startFrame = targetFrame
             startFrame.origin.y += 5
-            // Disable WindowServer per-frame alpha shadow recomputation during resize/slide on 120Hz+ displays.
+            // Avoid WindowServer per-frame alpha shadow recomputation during slide animation.
             hasShadow = false
             setFrame(startFrame, display: true)
             contentViewController?.view.layoutSubtreeIfNeeded()

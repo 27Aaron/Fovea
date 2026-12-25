@@ -1,7 +1,6 @@
 import Foundation
 import CoreGraphics
 
-/// Pure decision policy for KVM input-switch auto-disconnect and return-input tracking.
 public enum KVMReturnInputPolicy {
     public static func returnInputForDisconnect(
         disconnectEnabled: Bool,
@@ -21,7 +20,6 @@ public enum KVMReturnInputPolicy {
     }
 }
 
-/// Pure state machine governing automatic built-in display disable while docked to externals.
 public struct DockedBuiltinPolicy: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         case none

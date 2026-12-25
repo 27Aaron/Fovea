@@ -1,6 +1,5 @@
 import Foundation
 
-/// Pure scaling-stop model for the magnetic resolution scaling slider.
 public enum ResolutionScalingMath {
     public struct ScalingStop: Equatable, Sendable {
         public let mode: DisplayMode
@@ -12,7 +11,6 @@ public enum ResolutionScalingMath {
         }
     }
 
-    /// Builds ordered stops from larger text (smaller logical width) on the left to more space (larger logical width) on the right.
     public static func buildStops(
         from modes: [DisplayMode],
         nativeWidth: Int,
@@ -28,7 +26,6 @@ public enum ResolutionScalingMath {
         let hidpi = distinct.filter(\.isHiDPI)
         let pool = hidpi.count >= 3 ? hidpi : distinct
 
-        // Deduplicate by logical width, keeping HiDPI over LoDPI and highest refresh rate.
         var byWidth: [Int: DisplayMode] = [:]
         for mode in pool {
             if let existing = byWidth[mode.width] {
@@ -51,7 +48,6 @@ public enum ResolutionScalingMath {
         }
     }
 
-    /// Returns the index closest to the magnetic default (2x Retina logical width when available, else native width).
     public static func defaultStopIndex(in stops: [ScalingStop], nativeWidth: Int) -> Int? {
         guard !stops.isEmpty else { return nil }
         let targetWidth = nativeWidth >= 2560 ? (nativeWidth / 2) : nativeWidth
@@ -61,7 +57,6 @@ public enum ResolutionScalingMath {
         }?.offset
     }
 
-    /// Maps a slider ratio (`0...1`) to a stop index, applying magnetic attraction near the default stop.
     public static func snappedIndex(
         forSliderRatio ratio: Double,
         stopCount: Int,

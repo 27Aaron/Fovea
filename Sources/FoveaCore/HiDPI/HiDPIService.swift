@@ -156,7 +156,6 @@ public final class HiDPIService {
         return !overridePlistMatches(vendor: vendor, product: product, scaledModes: target)
     }
 
-    /// Restores unrotated panel scan dimensions for 90°/270° rotated displays before generating `scale-resolutions`.
     public nonisolated static func panelNativeResolution(
         nativeWidth: Int,
         nativeHeight: Int,
@@ -373,7 +372,6 @@ public final class HiDPIService {
         return ok
     }
 
-    /// Supports both multi-display and single-display/clamshell setups (using a temporary virtual display shield).
     @discardableResult
     public func softReconnect(displayID: CGDirectDisplayID) async -> Bool {
         guard !isSoftReconnectInFlight else {
@@ -396,8 +394,7 @@ public final class HiDPIService {
         DisplayPowerService.shared.setTopologyBusy(true)
         defer { DisplayPowerService.shared.setTopologyBusy(false) }
 
-        // If this is the sole active display (e.g. clamshell MacBook), create a temporary virtual shield
-        // so disabling the physical panel does not immediately trigger system clamshell sleep.
+        // Keep a temporary virtual display alive so disabling the sole active display does not trigger clamshell sleep.
         var tempShield: CGVirtualDisplay?
         let active = CGHelpers.activeDisplays()
         if active.count <= 1 {

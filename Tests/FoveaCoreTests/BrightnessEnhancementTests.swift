@@ -237,7 +237,6 @@ final class BrightnessEnhancementTests: XCTestCase {
 
     func testDisplayLuminanceFixedPointParsing() {
         XCTAssertEqual(DisplayLuminanceService.parseMaximumNits(rawValue: 400.0) ?? 0, 400.0, accuracy: 0.01)
-        // 350 nits encoded as 16.16 fixed point (350 * 65536 = 22_937_600).
         XCTAssertEqual(DisplayLuminanceService.parseMaximumNits(rawValue: 350.0 * 65_536.0) ?? 0, 350.0, accuracy: 0.01)
         XCTAssertNil(DisplayLuminanceService.parseMaximumNits(rawValue: 10.0))
         XCTAssertNil(DisplayLuminanceService.parseMaximumNits(rawValue: nil))
@@ -264,7 +263,6 @@ final class BrightnessEnhancementTests: XCTestCase {
         let refNits = CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: true)
         XCTAssertEqual(refNits ?? 0, 300.0, accuracy: 0.01)
 
-        // At 50% combined (150 nits target), a 600-nit built-in needs linear 0.25.
         let builtinTarget = CombinedBrightnessMath.groupTarget(
             combined: 50.0,
             for: states[0],
@@ -275,7 +273,6 @@ final class BrightnessEnhancementTests: XCTestCase {
         )
         XCTAssertEqual(builtinTarget, .builtinLinear(0.25))
 
-        // Proportional fallback ignores nits and sends 50% directly.
         let propTarget = CombinedBrightnessMath.groupTarget(
             combined: 50.0,
             for: states[0],
@@ -286,7 +283,6 @@ final class BrightnessEnhancementTests: XCTestCase {
         )
         XCTAssertEqual(propTarget, .brightness(50.0))
 
-        // Software-gamma external uses square-root curve to match physical luminance.
         let swExternal = CombinedBrightnessMath.DisplayState(
             isBuiltin: false,
             brightness: 50,
@@ -304,7 +300,6 @@ final class BrightnessEnhancementTests: XCTestCase {
         )
         XCTAssertEqual(swTarget, .brightness(50.0))
 
-        // External matching built-in at linear 0.25 (150 nits on 600-nit panel) -> 50% on 300-nit external.
         let matchedExt = CombinedBrightnessMath.externalBrightnessMatchingBuiltin(
             builtinLinear: 0.25,
             builtinMaxNits: 600,
@@ -333,7 +328,6 @@ final class BrightnessEnhancementTests: XCTestCase {
     }
 
     func testAutoBrightnessMathRelativeAbsoluteAndBoostHeadroom() {
-        // Relative mode preserves offset and respects boost ceiling (> 100%).
         let boostedRelative = AutoBrightnessMath.targetPercent(
             builtinFraction: 0.80,
             externalMaxBrightness: 160.0,
@@ -344,7 +338,6 @@ final class BrightnessEnhancementTests: XCTestCase {
         )
         XCTAssertEqual(boostedRelative, 120.0, accuracy: 0.01)
 
-        // Absolute mode with nits matching scales built-in linear luminance onto external peak nits.
         let nitsCtx = AutoBrightnessMath.NitsContext(
             builtinLinear: 0.25,
             builtinMaxNits: 600.0,
@@ -362,7 +355,6 @@ final class BrightnessEnhancementTests: XCTestCase {
         )
         XCTAssertEqual(absoluteNits, 60.0, accuracy: 0.01)
 
-        // Absolute proportional fallback with sensitivity.
         let absoluteProp = AutoBrightnessMath.targetPercent(
             builtinFraction: 0.40,
             externalMaxBrightness: 100.0,

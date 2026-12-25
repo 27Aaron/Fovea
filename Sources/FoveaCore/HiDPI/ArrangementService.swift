@@ -29,7 +29,6 @@ public enum ArrangementMath {
         }
     }
 
-    /// Translates all display origins by `-target.origin` so the target sits at `(0, 0)` without overlapping peers.
     public static func originsForMainDisplay(
         targetID: CGDirectDisplayID,
         displays: [DisplayOriginEntry]
@@ -50,7 +49,6 @@ public enum ArrangementMath {
     }
 }
 
-/// Manages global display coordinate origins and main-display switching.
 @MainActor
 public final class ArrangementService {
     public static let shared = ArrangementService()

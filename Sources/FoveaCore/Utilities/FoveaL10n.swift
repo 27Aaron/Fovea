@@ -32,7 +32,6 @@ public enum FoveaLanguage: String, CaseIterable, Codable, Equatable, Sendable {
     }
 }
 
-/// Lightweight localization loader supporting `.lproj/Localizable.strings` compiled from `Localizable.xcstrings`.
 public enum FoveaL10n {
     private static let preferredLanguageKey = "fovea.preferredLanguage"
 

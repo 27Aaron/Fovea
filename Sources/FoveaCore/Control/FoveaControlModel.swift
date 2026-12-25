@@ -20,7 +20,7 @@ public enum FoveaControlSocketPath {
 }
 
 public enum FoveaControlSanitizer {
-    /// Removes ANSI CSI/OSC escape sequences and unsafe C0/DEL control bytes for safe terminal rendering.
+    /// Strips ANSI CSI/OSC sequences and C0/DEL control bytes (preserves tab and LF).
     public static func stripTerminalEscapes(_ text: String) -> String {
         var result = ""
         result.reserveCapacity(text.count)
@@ -32,7 +32,7 @@ public enum FoveaControlSanitizer {
                 i += 1
                 if i < scalars.count {
                     let next = scalars[i].value
-                    if next == 0x5B { // CSI: ESC [ ... final byte 0x40..0x7E
+                    if next == 0x5B { // CSI (ESC [)
                         i += 1
                         while i < scalars.count {
                             let v = scalars[i].value
@@ -40,7 +40,7 @@ public enum FoveaControlSanitizer {
                             if v >= 0x40 && v <= 0x7E { break }
                         }
                         continue
-                    } else if next == 0x5D { // OSC: ESC ] ... BEL or ST (ESC \)
+                    } else if next == 0x5D { // OSC (ESC ])
                         i += 1
                         while i < scalars.count {
                             let v = scalars[i].value

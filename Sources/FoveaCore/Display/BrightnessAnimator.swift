@@ -1,6 +1,5 @@
 import Foundation
 
-/// Drives smooth ease-out brightness transitions for a single display on the main run loop.
 @MainActor
 public final class BrightnessAnimator {
     private var timer: Timer?
@@ -33,7 +32,6 @@ public final class BrightnessAnimator {
         generation
     }
 
-    /// Target of an active transition, or `nil` when idle.
     public var pendingTarget: Double? {
         timer == nil ? nil : reportedTargetValue
     }
@@ -48,7 +46,6 @@ public final class BrightnessAnimator {
         return 1.0 - pow(1.0 - clamped, 2.0)
     }
 
-    /// Runs `handler(value, isLast)` per frame on the main actor.
     public func animate(
         from: Double,
         to: Double,
@@ -73,7 +70,7 @@ public final class BrightnessAnimator {
         stepHandler = handler
         let interval = max(0.004, duration / Double(clampedSteps))
 
-        // Common run-loop mode keeps transitions smooth during menu tracking and scrolling.
+        // .common keeps ticks running during menu tracking and scrolling.
         let scheduled = Timer(timeInterval: interval, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self else {

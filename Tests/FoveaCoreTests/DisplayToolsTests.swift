@@ -21,10 +21,8 @@ final class DisplayToolsTests: XCTestCase {
             ArrangementMath.DisplayOriginEntry(displayID: 3, isMain: false, originX: -1920, originY: 100)
         ]
 
-        // Already-main display returns nil (no-op).
         XCTAssertNil(ArrangementMath.originsForMainDisplay(targetID: 1, displays: entries))
 
-        // Promoting display 2 shifts every origin by (-1512, +200).
         let targets = ArrangementMath.originsForMainDisplay(targetID: 2, displays: entries)
         XCTAssertEqual(targets, [
             ArrangementMath.TargetOrigin(displayID: 1, x: -1512, y: 200),
@@ -77,7 +75,7 @@ final class DisplayToolsTests: XCTestCase {
     }
 
     func testICCProfileHeaderParsingAndDisplaySafetyFilter() {
-        // Host-endian reversed 4CC bytes for "mntr" ("rtnm") and "RGB " (" BGR").
+        // "mntr" and "RGB " in little-endian 4CC order.
         var header = [UInt8](repeating: 0, count: 24)
         header[12] = 0x72; header[13] = 0x74; header[14] = 0x6E; header[15] = 0x6D
         header[16] = 0x20; header[17] = 0x42; header[18] = 0x47; header[19] = 0x52
@@ -137,7 +135,6 @@ final class DisplayToolsTests: XCTestCase {
         let smallRight = CGRect(x: 2560, y: 400, width: 1512, height: 982)
         let displays = [tallLeft, smallRight]
 
-        // Pushing right at y=100 (above smallRight's top at y=400) jumps to (2560, 400).
         let target = EdgeCrossingMath.target(
             from: CGPoint(x: 2559.5, y: 100),
             delta: CGVector(dx: 5, dy: 0),
@@ -145,7 +142,6 @@ final class DisplayToolsTests: XCTestCase {
         )
         XCTAssertEqual(target, CGPoint(x: 2560, y: 400))
 
-        // Pushing right inside the aligned overlap (y=600) lets macOS handle crossing natively.
         XCTAssertNil(
             EdgeCrossingMath.target(
                 from: CGPoint(x: 2559.5, y: 600),
@@ -154,7 +150,6 @@ final class DisplayToolsTests: XCTestCase {
             )
         )
 
-        // Immediately moving back left across the seam returns to original y=100.
         let tracker = EdgeReturnTracker(
             origin: CGPoint(x: 2559.5, y: 100),
             fromRect: tallLeft,
@@ -164,7 +159,6 @@ final class DisplayToolsTests: XCTestCase {
             tracker.step(at: CGPoint(x: 2560, y: 400), delta: CGVector(dx: -4, dy: 0)),
             .back(CGPoint(x: 2559.5, y: 100))
         )
-        // Moving past 150pt expires the return memory.
         XCTAssertEqual(
             tracker.step(at: CGPoint(x: 2750, y: 400), delta: CGVector(dx: -4, dy: 0)),
             .expire
@@ -209,13 +203,11 @@ final class DisplayToolsTests: XCTestCase {
             docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 1),
             .disableBuiltin
         )
-        // User manually re-enables built-in while docked -> stands down until undock.
         docked.noteManualBuiltinEnable(externalCount: 1)
         XCTAssertEqual(
             docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 1),
             .none
         )
-        // Undocking clears stand-down so re-docking auto-disables again.
         XCTAssertEqual(
             docked.evaluate(autoDisableEnabled: true, isAppleSilicon: true, hasActiveBuiltin: true, activeExternalCount: 0),
             .none
@@ -256,7 +248,6 @@ final class DisplayToolsTests: XCTestCase {
         let loaded = VirtualDisplayStore.load(from: fileURL)
         XCTAssertEqual(loaded, [config])
 
-        // Inject a malformed entry alongside a valid one to verify lossy recovery + `.bad` backup.
         let validData = try JSONEncoder().encode(config)
         let validJSON = String(data: validData, encoding: .utf8)!
         let corruptJSON = "[\(validJSON), {\"bad\": 123}]"
@@ -272,7 +263,6 @@ final class DisplayToolsTests: XCTestCase {
         let entryB = DisplayPresetEntry(displayUUID: "uuid-b", displayName: "Office 4K", brightness: 85, hdrEnabled: true)
         let preset = DisplayPreset(name: "Work", entries: [entryA, entryB], nightShiftEnabled: false)
 
-        // Updating while Office 4K is unplugged keeps entryB intact while updating entryA.
         let updatedEntryA = DisplayPresetEntry(displayUUID: "uuid-a", displayName: "Built-in", brightness: 50)
         let merged = preset.updatedEntries(with: [updatedEntryA])
         XCTAssertEqual(merged.count, 2)
@@ -290,7 +280,6 @@ final class DisplayToolsTests: XCTestCase {
         XCTAssertEqual(loaded[0].name, "Work")
         XCTAssertEqual(loaded[0].entries.count, 2)
 
-        // Corrupt second element triggers lossy recovery and `.bad` backup.
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let validJSON = String(data: try encoder.encode(preset), encoding: .utf8)!

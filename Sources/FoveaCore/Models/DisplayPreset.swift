@@ -101,7 +101,7 @@ public struct DisplayPreset: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
     }
 
-    /// Updates entries for currently connected displays while retaining entries for unplugged monitors.
+    /// Merges `currentEntries` by display UUID while retaining entries for unplugged displays.
     public func updatedEntries(with currentEntries: [DisplayPresetEntry]) -> [DisplayPresetEntry] {
         var byUUID: [String: DisplayPresetEntry] = [:]
         var order: [String] = []
@@ -119,7 +119,6 @@ public struct DisplayPreset: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-/// Atomic JSON storage for display presets with lossy per-entry recovery and `.bad` backups.
 public enum DisplayPresetStore {
     public static var defaultFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

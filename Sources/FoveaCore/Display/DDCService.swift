@@ -352,7 +352,7 @@ public final class DDCService: @unchecked Sendable {
         #if arch(arm64)
         var bytes: [UInt8] = []
         var badReplies = 0
-        // High-loss monitors can drop ~90% of chunk replies; use a total bad-reply budget without a short streak fuse.
+        // High-loss monitors can drop ~90% of replies; cap total bad replies across the transfer.
         let maxBadReplies = 400
 
         while bytes.count < 4096 {
@@ -696,8 +696,8 @@ public final class DDCService: @unchecked Sendable {
         var ordered: [IOAVService] = []
         var identities: [DDCServiceMatcher.Identity?] = []
 
-        // Single DFS walk of kIOServicePlane pairs each DCPAVServiceProxy with sibling DisplayAttributes
-        // under the same Apple Silicon dispextN/dcpextN subtree (which live in sibling branches, not parent chains).
+        // Single DFS walk pairs each DCPAVServiceProxy with its sibling DisplayAttributes
+        // under the same Apple Silicon dispextN/dcpextN subtree.
         var rootIterator: io_iterator_t = 0
         if IORegistryCreateIterator(
             kIOMainPortDefault,

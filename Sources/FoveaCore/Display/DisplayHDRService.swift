@@ -12,7 +12,6 @@ public enum BrightnessRoutePolicy {
         case software
     }
 
-    /// Resolves which backend owns brightness for a display, prioritizing native panels and HDR routing.
     public static func resolve(
         isBuiltin: Bool,
         isAppleNativeDisplay: Bool,
@@ -39,15 +38,12 @@ public enum BrightnessRoutePolicy {
     }
 }
 
-/// Manages per-display HDR toggle state and coordinates HDR brightness routing with DisplayColorModeService.
 @MainActor
 public final class DisplayHDRService {
     public static let shared = DisplayHDRService()
 
-    /// Optional pre-disable hook (used by EDR boost to collapse before leaving HDR).
     public var onBeforeDisableHDR: (@MainActor (DisplayInfo) async -> Void)?
 
-    /// Optional callback invoked after HDR routing sync completes.
     public var onHDRStateDidSync: (@MainActor (DisplayInfo, Bool) -> Void)?
 
     private var hdrSupportCache: [CGDirectDisplayID: Bool] = [:]

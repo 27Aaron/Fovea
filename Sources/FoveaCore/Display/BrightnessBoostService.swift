@@ -2,7 +2,6 @@ import AppKit
 import CoreGraphics
 import os.log
 
-/// Coordinates Extra Brightness (EDR boost above 100%) for built-in XDR panels and external HDR displays.
 @MainActor
 public final class BrightnessBoostService {
     public static let shared = BrightnessBoostService()

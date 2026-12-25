@@ -10,7 +10,7 @@ public enum VolumeMath {
     public static let fineStepPercent: Int = 2
     public static let defaultRestoreVolume: Int = 25
 
-    /// Uses the low byte per MCCS / ddcutil conventions (fixing firmware high-byte pollution like `0xFF32 -> 50`), falling back to `100` if 0.
+    /// Uses the low byte per MCCS (ignoring firmware high-byte pollution such as `0xFF32 -> 50`), defaulting to `100` when zero.
     public static func normalizedMax(from rawMax: UInt16) -> UInt16 {
         let lowByte = rawMax & 0xFF
         return lowByte >= 1 ? lowByte : 100
@@ -148,7 +148,6 @@ public enum VolumeMath {
         }
     }
 
-    /// Strips duplicate macOS display numbering suffixes such as ` (1)` or ` (2)`.
     public static func normalizedBaseModelName(_ rawName: String) -> String {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let regex = try? NSRegularExpression(pattern: #"\s*\(\d+\)\s*$"#) else {

@@ -426,7 +426,7 @@ public final class ResolutionService: @unchecked Sendable {
         #endif
     }
 
-    /// Rotates a physical Apple Silicon display outside any CGDisplayConfig transaction.
+    /// Must run outside any CGDisplayConfig transaction.
     @MainActor
     @discardableResult
     public func setRotation(_ rotation: DisplayRotation, for display: DisplayInfo) async -> Bool {
@@ -478,7 +478,7 @@ public final class ResolutionService: @unchecked Sendable {
         return saved == currentPhysicalUUIDs
     }
 
-    /// Runs three wake-recovery passes (2.5s / 6.5s / 14.5s), strictly serializing color mode restore after mode restore.
+    /// Runs three staggered wake-recovery passes, restoring color modes after display modes on each pass.
     @MainActor
     public func scheduleMultiPassWakeRestore(
         using displaysProvider: @escaping @MainActor () -> [DisplayInfo]
@@ -786,7 +786,6 @@ public final class ResolutionService: @unchecked Sendable {
         return hz
     }
 
-    /// Reads the panel minimum VRR frequency from IORegistry `TimingElements` (`MinimumVariableRefreshRate` Q16.16).
     private static func readMinVariableRefreshRate(for displayID: CGDirectDisplayID) -> Double? {
         #if arch(arm64)
         let targetLocation = CGHelpers.ioDisplayLocation(for: displayID)

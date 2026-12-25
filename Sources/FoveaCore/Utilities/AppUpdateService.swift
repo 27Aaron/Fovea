@@ -125,7 +125,7 @@ public enum UpdateChecker {
     public static let backgroundCheckInterval: TimeInterval = 24 * 60 * 60
     private static let lastBackgroundCheckKey = "fovea.updater.lastBackgroundCheckAt"
 
-    /// Performs a silent, throttled (once per 24h) release check in the background without modal alerts.
+    /// Silently checks for updates at most once per `backgroundCheckInterval`.
     @MainActor
     public static func checkInBackgroundIfDue(
         defaults: UserDefaults = .standard,

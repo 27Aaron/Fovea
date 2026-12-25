@@ -1,7 +1,6 @@
 import Foundation
 import CoreGraphics
 
-/// Coordinates the combined multi-display brightness slider using either nits matching or percentage scaling.
 @MainActor
 public final class CombinedBrightnessService {
     public static let shared = CombinedBrightnessService()

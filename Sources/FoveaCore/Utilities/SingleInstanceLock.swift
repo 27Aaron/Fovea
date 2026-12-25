@@ -1,7 +1,6 @@
 import Foundation
 import Darwin
 
-/// Process-lifetime advisory `flock` guard preventing duplicate app instances.
 public final class SingleInstanceLock: @unchecked Sendable {
     public static let shared = SingleInstanceLock()
 
@@ -26,7 +25,7 @@ public final class SingleInstanceLock: @unchecked Sendable {
             .path
     }
 
-    /// Returns `true` if this process acquired exclusive ownership, `false` if another live instance holds it.
+    /// Returns `false` when another live instance holds the lock; fails open (`true`) if the lock file cannot be opened.
     @discardableResult
     public func acquire() -> Bool {
         lock.lock()

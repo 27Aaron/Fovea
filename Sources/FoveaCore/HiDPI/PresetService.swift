@@ -12,7 +12,6 @@ public struct PresetApplyResult: Equatable, Sendable {
     }
 }
 
-/// Captures, persists, and restores multi-display presets across resolution, brightness, HDR, color, rotation, arrangement, and Night Shift.
 @MainActor
 public final class PresetService {
     public static let shared = PresetService()
@@ -129,7 +128,6 @@ public final class PresetService {
             }
             appliedCount += 1
 
-            // 1. Rotation
             if preset.capture.contains(.rotation),
                let targetRotation = entry.rotation,
                targetRotation != display.rotation,
@@ -140,7 +138,6 @@ public final class PresetService {
                 }
             }
 
-            // 2. Resolution
             if preset.capture.contains(.resolution),
                let targetW = entry.width,
                let targetH = entry.height {
@@ -162,7 +159,7 @@ public final class PresetService {
                 }
             }
 
-            // 3. Color profile / reference preset (before brightness since reference presets can lock brightness).
+            // Apply color/reference preset before brightness because reference presets can lock brightness.
             if preset.capture.contains(.colorProfile) {
                 if let refIndex = entry.referencePresetIndex {
                     _ = MonitorPanelBridge.setActiveReferencePreset(index: refIndex, for: display.displayID)
@@ -176,7 +173,6 @@ public final class PresetService {
                 }
             }
 
-            // 4. HDR toggle
             if preset.capture.contains(.hdr),
                let targetHDR = entry.hdrEnabled,
                DisplayHDRService.shared.isEligibleForHDRToggle(display),
@@ -187,7 +183,6 @@ public final class PresetService {
                 }
             }
 
-            // 5. Brightness & software dimming
             if preset.capture.contains(.brightness), let targetBrightness = entry.brightness {
                 if let dimFactor = entry.softwareDimmingFactor,
                    dimFactor < 0.995,
@@ -207,7 +202,6 @@ public final class PresetService {
                 }
             }
 
-            // Collect arrangement origins for one atomic transaction.
             if preset.capture.contains(.arrangement),
                let ox = entry.originX,
                let oy = entry.originY {
@@ -215,7 +209,6 @@ public final class PresetService {
             }
         }
 
-        // 6. Arrangement (apply only when at least 2 active displays matched).
         if originTargets.count >= 2 {
             let ok = await ArrangementService.shared.applyOrigins(originTargets)
             if !ok {
@@ -223,7 +216,6 @@ public final class PresetService {
             }
         }
 
-        // 7. System Night Shift
         if preset.capture.contains(.nightShift),
            let nightShift = preset.nightShiftEnabled,
            CoreBrightnessService.shared.nightShiftAvailable {

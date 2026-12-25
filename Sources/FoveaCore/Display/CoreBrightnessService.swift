@@ -23,7 +23,6 @@ private struct SendableClientBox: @unchecked Sendable {
     let value: NSObject?
 }
 
-/// Manages system Dark Mode, Night Shift, and True Tone via runtime-loaded private frameworks.
 @MainActor
 public final class CoreBrightnessService {
     public static let shared = CoreBrightnessService()
@@ -178,7 +177,7 @@ public final class CoreBrightnessService {
         postStateChanged()
     }
 
-    /// Pulses True Tone after wake to clear stale white-point tint on returning external monitors.
+    /// Toggles True Tone off and back on after wake to clear stale white-point tint on external displays.
     @discardableResult
     public func reassertTrueTone() -> Bool {
         guard let client = trueToneClient,

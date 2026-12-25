@@ -770,7 +770,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         brightnessTargetPopUp = brightTargetPopUp
         let brightTargetRow = makeCompactControlRow(
             title: FoveaL10n.tr("settings.shortcuts.brightness_target", default: "亮度键作用目标"),
-            control: brightTargetPopUp
+            control: brightTargetPopUp,
+            leadingIndent: FoveaSpace.x3
         )
         let brightTargetConditional = makeConditionalSectionRow(brightTargetRow, visible: settings.interceptBrightnessKeys)
         brightnessTargetRowView = brightTargetConditional
@@ -783,7 +784,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         volumeTargetPopUp = volTargetPopUp
         let volTargetRow = makeCompactControlRow(
             title: FoveaL10n.tr("settings.shortcuts.volume_target", default: "音量键作用目标"),
-            control: volTargetPopUp
+            control: volTargetPopUp,
+            leadingIndent: FoveaSpace.x3
         )
         let volTargetConditional = makeConditionalSectionRow(volTargetRow, visible: settings.interceptVolumeKeys)
         volumeTargetRowView = volTargetConditional
@@ -794,8 +796,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             : FoveaL10n.tr("settings.shortcuts.footer_external", default: "按住 ⌥+⇧ 精细微调")
 
         let keysTipLabel = NSTextField(wrappingLabelWithString: shortcutsTip)
-        keysTipLabel.font = FoveaTypography.caption
-        keysTipLabel.textColor = FoveaColor.subtleSubtitle
+        keysTipLabel.font = FoveaTypography.microCaption
+        keysTipLabel.textColor = .tertiaryLabelColor
         keysTipLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         shortcutsFooterLabel = keysTipLabel
 
@@ -1352,15 +1354,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 trailingView.centerYAnchor.constraint(equalTo: headerWrap.centerYAnchor)
             ])
         } else if let trailingCaption {
-            let capLabel = NSTextField(labelWithString: trailingCaption)
-            capLabel.font = FoveaTypography.microCaption
-            capLabel.textColor = .tertiaryLabelColor
-            capLabel.translatesAutoresizingMaskIntoConstraints = false
-            headerWrap.addSubview(capLabel)
+            let capBadge = FoveaBadgeView(text: trailingCaption, style: .neutral, compact: true)
+            capBadge.translatesAutoresizingMaskIntoConstraints = false
+            headerWrap.addSubview(capBadge)
             headerConstraints.append(contentsOf: [
-                headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: capLabel.leadingAnchor, constant: -FoveaSpace.x2),
-                capLabel.trailingAnchor.constraint(equalTo: headerWrap.trailingAnchor, constant: -FoveaSpace.x1),
-                capLabel.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor)
+                headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: capBadge.leadingAnchor, constant: -FoveaSpace.x2),
+                capBadge.trailingAnchor.constraint(equalTo: headerWrap.trailingAnchor, constant: -FoveaSpace.x1),
+                capBadge.topAnchor.constraint(greaterThanOrEqualTo: headerWrap.topAnchor),
+                capBadge.bottomAnchor.constraint(lessThanOrEqualTo: headerWrap.bottomAnchor),
+                capBadge.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor)
             ])
         } else {
             headerConstraints.append(headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerWrap.trailingAnchor))
@@ -1421,8 +1423,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 footerView.leadingAnchor.constraint(equalTo: footerWrap.leadingAnchor, constant: FoveaSpace.x1),
                 footerView.trailingAnchor.constraint(equalTo: footerWrap.trailingAnchor, constant: -FoveaSpace.x1),
                 footerView.topAnchor.constraint(equalTo: footerWrap.topAnchor),
-                footerView.bottomAnchor.constraint(equalTo: footerWrap.bottomAnchor)
+                footerView.bottomAnchor.constraint(equalTo: footerWrap.bottomAnchor, constant: -FoveaSpace.x1)
             ])
+            wrapper.setCustomSpacing(FoveaSpace.x1, after: card)
             wrapper.addArrangedSubview(footerWrap)
             footerWrap.widthAnchor.constraint(equalTo: wrapper.widthAnchor).isActive = true
         }

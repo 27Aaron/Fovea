@@ -276,6 +276,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     among: DisplayManager.shared.displays
                 )
             },
+            onToggleHDR: { [weak self] display, enabled in
+                self?.handleToggleHDR(display: display, enabled: enabled)
+            },
             onDisableDisplay: { [weak self] display in
                 self?.handleDisableDisplay(display)
             },
@@ -728,6 +731,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     case .disableDDC(let disabled):
                         BrightnessService.shared.setDDCDisabled(disabled, for: display)
                         VolumeService.shared.refreshVolume(for: display)
+                    case .forceSoftwareBrightness(let forced):
+                        BrightnessService.shared.setBrightnessSoftwareForced(forced, for: display)
                     }
                 },
                 buildDiagnosticsReport: { [weak self] in
@@ -787,6 +792,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DisplayManager.shared.diagnosticsSummary()
         ]
         return lines.joined(separator: "\n")
+    }
+
+    private func handleToggleHDR(display: DisplayInfo, enabled: Bool) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await DisplayHDRService.shared.setHDREnabled(enabled, for: display)
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            card?.syncUI(from: display)
+            if !ok {
+                card?.showTransientMessage("切换 HDR 状态失败，请确认显示器与线缆支持 HDR", isError: true)
+            }
+        }
     }
 
     private func handleDisableDisplay(_ display: DisplayInfo) {

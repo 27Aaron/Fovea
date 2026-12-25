@@ -96,4 +96,86 @@ final class BrightnessEnhancementTests: XCTestCase {
         settings.smoothBrightnessChanges = true
         XCTAssertTrue(settings.smoothBrightnessChanges)
     }
+
+    func testBrightnessRoutePolicyPrioritizesNativeAndHDRRouting() {
+        XCTAssertEqual(
+            BrightnessRoutePolicy.resolve(
+                isBuiltin: true,
+                isAppleNativeDisplay: false,
+                isVirtual: false,
+                ddcDisabledByUser: true,
+                brightnessSoftwareForced: true,
+                isHDRActive: true,
+                canUseNativeBrightness: false,
+                ddcAvailable: false
+            ),
+            .native
+        )
+
+        XCTAssertEqual(
+            BrightnessRoutePolicy.resolve(
+                isBuiltin: false,
+                isAppleNativeDisplay: false,
+                isVirtual: false,
+                ddcDisabledByUser: false,
+                brightnessSoftwareForced: false,
+                isHDRActive: true,
+                canUseNativeBrightness: true,
+                ddcAvailable: true
+            ),
+            .hdrNative
+        )
+
+        XCTAssertEqual(
+            BrightnessRoutePolicy.resolve(
+                isBuiltin: false,
+                isAppleNativeDisplay: false,
+                isVirtual: false,
+                ddcDisabledByUser: false,
+                brightnessSoftwareForced: false,
+                isHDRActive: true,
+                canUseNativeBrightness: false,
+                ddcAvailable: true
+            ),
+            .hdrSoftware
+        )
+
+        XCTAssertEqual(
+            BrightnessRoutePolicy.resolve(
+                isBuiltin: false,
+                isAppleNativeDisplay: false,
+                isVirtual: false,
+                ddcDisabledByUser: false,
+                brightnessSoftwareForced: true,
+                isHDRActive: false,
+                canUseNativeBrightness: false,
+                ddcAvailable: true
+            ),
+            .software
+        )
+
+        XCTAssertEqual(
+            BrightnessRoutePolicy.resolve(
+                isBuiltin: false,
+                isAppleNativeDisplay: false,
+                isVirtual: false,
+                ddcDisabledByUser: false,
+                brightnessSoftwareForced: false,
+                isHDRActive: false,
+                canUseNativeBrightness: false,
+                ddcAvailable: nil
+            ),
+            .ddc
+        )
+    }
+
+    func testBrightnessSoftwareForcedSettingPersistsPerUUID() {
+        let settings = makeIsolatedSettings()
+        XCTAssertFalse(settings.isBrightnessSoftwareForced(for: "uuid-a"))
+        settings.setBrightnessSoftwareForced(true, for: "uuid-a")
+        XCTAssertTrue(settings.isBrightnessSoftwareForced(for: "uuid-a"))
+        XCTAssertFalse(settings.isBrightnessSoftwareForced(for: "uuid-b"))
+        settings.setBrightnessSoftwareForced(false, for: "uuid-a")
+        XCTAssertFalse(settings.isBrightnessSoftwareForced(for: "uuid-a"))
+    }
 }

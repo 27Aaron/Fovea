@@ -6,6 +6,7 @@ enum DisplayAdvancedSettingChange {
     case forceVolume(Bool)
     case disableVolume(Bool)
     case disableDDC(Bool)
+    case forceSoftwareBrightness(Bool)
 }
 
 @MainActor
@@ -1280,6 +1281,14 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 kind: .disableVolume
             )
 
+            let forceSoftwareBrightnessRow = makeDisplayToggleRow(
+                title: "仅亮度强制软件调光（保留 DDC 音量与信号源）",
+                subtitle: "适用于忽略 DDC 亮度指令但仍需使用硬件音量和信号源切换的显示器",
+                isOn: settings.isBrightnessSoftwareForced(for: display.displayUUID),
+                display: display,
+                kind: .forceSoftwareBrightness
+            )
+
             let disableDDCRow = makeDisplayToggleRow(
                 title: "禁用硬件 DDC（强制软件调光）",
                 subtitle: "若显示器 DDC/CI 固件不稳定或闪烁，可回退至纯伽马调光",
@@ -1291,6 +1300,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             inner.addArrangedSubview(forceVolRow)
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(disableVolRow)
+            inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+            inner.addArrangedSubview(forceSoftwareBrightnessRow)
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(disableDDCRow)
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -1318,6 +1329,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         case forceVolume = 1
         case disableVolume = 2
         case disableDDC = 3
+        case forceSoftwareBrightness = 4
     }
 
     private func makeDisplayToggleRow(
@@ -2035,6 +2047,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             change = .disableVolume(isOn)
         case .disableDDC:
             change = .disableDDC(isOn)
+        case .forceSoftwareBrightness:
+            change = .forceSoftwareBrightness(isOn)
         }
 
         isUpdatingDisplayAdvancedSetting = true
@@ -2050,6 +2064,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 if disabled { settings.setVolumeForced(false, for: uuid) }
             case .disableDDC(let disabled):
                 settings.setDDCDisabled(disabled, for: uuid)
+            case .forceSoftwareBrightness(let forced):
+                settings.setBrightnessSoftwareForced(forced, for: uuid)
             }
         }
         isUpdatingDisplayAdvancedSetting = false

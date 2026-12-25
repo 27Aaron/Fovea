@@ -112,6 +112,18 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != ddcDisabledByUser { emitChange() } }
     }
 
+    public var brightnessSoftwareForcedByUser: Bool {
+        didSet { if oldValue != brightnessSoftwareForcedByUser { emitChange() } }
+    }
+
+    public var hdrSupported: Bool {
+        didSet { if oldValue != hdrSupported { emitChange() } }
+    }
+
+    public var isHDREnabled: Bool {
+        didSet { if oldValue != isHDREnabled { emitChange() } }
+    }
+
     public var currentInputSource: DDCInputSource? {
         didSet { if oldValue != currentInputSource { emitChange() } }
     }
@@ -176,6 +188,9 @@ public final class DisplayInfo: Identifiable {
         volumeDisabled: Bool = false,
         ddcSupported: Bool = false,
         ddcDisabledByUser: Bool = false,
+        brightnessSoftwareForcedByUser: Bool = false,
+        hdrSupported: Bool = false,
+        isHDREnabled: Bool = false,
         currentInputSource: DDCInputSource? = nil,
         supportedInputSources: [DDCInputSource] = DDCInputSource.standardSources,
         isHiDPIOverrideEnabled: Bool = false,
@@ -212,6 +227,9 @@ public final class DisplayInfo: Identifiable {
         self.volumeDisabled = volumeDisabled
         self.ddcSupported = ddcSupported
         self.ddcDisabledByUser = ddcDisabledByUser
+        self.brightnessSoftwareForcedByUser = brightnessSoftwareForcedByUser
+        self.hdrSupported = hdrSupported
+        self.isHDREnabled = isHDREnabled
         self.currentInputSource = currentInputSource
         self.supportedInputSources = supportedInputSources
         self.isHiDPIOverrideEnabled = isHiDPIOverrideEnabled

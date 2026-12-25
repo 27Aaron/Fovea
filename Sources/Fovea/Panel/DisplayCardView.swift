@@ -17,6 +17,7 @@ struct DisplayCardActions {
     var onToggleColorModeProtection: (DisplayInfo, Bool) -> Void
     var onResetColorModeToAuto: (DisplayInfo) -> Void
     var onToggleGPUDithering: (DisplayInfo, Bool) -> Void
+    var onToggleHDR: (DisplayInfo, Bool) -> Void
     var onDisableDisplay: (DisplayInfo) -> Void
     var onOpenDisplaySettings: (DisplayInfo) -> Void
 }
@@ -101,6 +102,9 @@ final class DisplayCardView: NSView {
     private let virtualHiDPIButton = FoveaActionPillButton(title: "虚拟镜像", symbolName: nil, style: .inline)
 
     private let dividerAfterHiDPI = NSView()
+    private let hdrRowView = NSView()
+    private let hdrSwitch = NSSwitch()
+    private let dividerAfterHDR = NSView()
     private lazy var colorModeSection = ColorModeSectionView(settings: settings)
 
     private let statusBannerContainer = NSView()
@@ -727,6 +731,31 @@ final class DisplayCardView: NSView {
         ])
 
         configureInsetDivider(dividerAfterHiDPI)
+
+        let hdrIcon = makeSettingRowIcon("sun.max.circle", pointSize: 12)
+        let hdrLabel = makeSettingRowTitle("HDR")
+        hdrSwitch.controlSize = .small
+        hdrSwitch.target = self
+        hdrSwitch.action = #selector(handleHDRSwitchToggled(_:))
+        hdrSwitch.translatesAutoresizingMaskIntoConstraints = false
+        hdrSwitch.setAccessibilityLabel("高动态范围 HDR")
+
+        hdrRowView.translatesAutoresizingMaskIntoConstraints = false
+        hdrRowView.isHidden = true
+        hdrRowView.addSubview(hdrIcon)
+        hdrRowView.addSubview(hdrLabel)
+        hdrRowView.addSubview(hdrSwitch)
+        NSLayoutConstraint.activate([
+            hdrRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            hdrIcon.leadingAnchor.constraint(equalTo: hdrRowView.leadingAnchor, constant: FoveaSpace.x2),
+            hdrIcon.centerYAnchor.constraint(equalTo: hdrRowView.centerYAnchor),
+            hdrLabel.leadingAnchor.constraint(equalTo: hdrIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            hdrLabel.centerYAnchor.constraint(equalTo: hdrRowView.centerYAnchor),
+            hdrSwitch.trailingAnchor.constraint(equalTo: hdrRowView.trailingAnchor, constant: -FoveaSpace.x2),
+            hdrSwitch.centerYAnchor.constraint(equalTo: hdrRowView.centerYAnchor)
+        ])
+
+        configureInsetDivider(dividerAfterHDR)
         configureColorModeSection()
 
         for item in [
@@ -736,6 +765,8 @@ final class DisplayCardView: NSView {
             dividerAfterResolution,
             hidpiRowView,
             dividerAfterHiDPI,
+            hdrRowView,
+            dividerAfterHDR,
             colorModeSection
         ] {
             settingsGroupStack.addArrangedSubview(item)
@@ -945,17 +976,24 @@ final class DisplayCardView: NSView {
             syncHiDPIActionButtons(from: info)
         }
 
+        let showHDRRow = info.hdrSupported && !info.isBuiltin && !info.isVirtual
+        hdrRowView.isHidden = !showHDRRow
+        if showHDRRow {
+            hdrSwitch.state = info.isHDREnabled ? .on : .off
+        }
+
         let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
         colorModeSection.isHidden = !hasColorSection
         if hasColorSection {
             colorModeSection.update(from: info)
         }
 
-        dividerAfterInput.isHidden = !(shouldShowInputs && (hasModes || showHiDPIStrip || hasColorSection))
-        dividerAfterResolution.isHidden = !(hasModes && (showHiDPIStrip || hasColorSection))
-        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && hasColorSection)
+        dividerAfterInput.isHidden = !(shouldShowInputs && (hasModes || showHiDPIStrip || showHDRRow || hasColorSection))
+        dividerAfterResolution.isHidden = !(hasModes && (showHiDPIStrip || showHDRRow || hasColorSection))
+        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && (showHDRRow || hasColorSection))
+        dividerAfterHDR.isHidden = !(showHDRRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showHiDPIStrip || hasColorSection
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showHiDPIStrip || showHDRRow || hasColorSection
         settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
@@ -1008,6 +1046,7 @@ final class DisplayCardView: NSView {
         if !resolutionRowView.isHidden { mask |= 1 << 4 }
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
         if !hidpiRowView.isHidden { mask |= 1 << 6 }
+        if !hdrRowView.isHidden { mask |= 1 << 10 }
         if !colorModeSection.isHidden { mask |= 1 << 7 }
         if colorModeSection.isExpanded { mask |= 1 << 8 }
         if !statusBannerContainer.isHidden { mask |= 1 << 9 }
@@ -1055,11 +1094,19 @@ final class DisplayCardView: NSView {
             }
             switch mode {
             case .native:
-                brightnessModeBadge.set(text: "原生", style: .neutral)
+                if display.isHDREnabled && !display.isBuiltin {
+                    brightnessModeBadge.set(text: "HDR", style: .indigo)
+                } else {
+                    brightnessModeBadge.set(text: "原生", style: .neutral)
+                }
             case .ddc:
                 brightnessModeBadge.set(text: "DDC", style: .neutral)
             case .software:
-                brightnessModeBadge.set(text: "软件", style: .orange)
+                if display.isHDREnabled && !display.isBuiltin {
+                    brightnessModeBadge.set(text: "HDR软", style: .orange)
+                } else {
+                    brightnessModeBadge.set(text: "软件", style: .orange)
+                }
             }
         }
     }
@@ -1317,6 +1364,11 @@ final class DisplayCardView: NSView {
 
         updateBrightnessVisuals(sliderValue: sliderValue, mode: display.brightnessControlMode)
         actions.onBrightnessChanged(display, hardwareBrightness, gammaFactor, isContinuous, smooth)
+    }
+
+    @objc private func handleHDRSwitchToggled(_ sender: NSSwitch) {
+        guard !isUpdatingControls else { return }
+        actions.onToggleHDR(display, sender.state == .on)
     }
 
     private func handleDisableDisplay() {

@@ -181,6 +181,12 @@ public final class BrightnessService: @unchecked Sendable {
     private var observedNativeDisplayIDs: Set<CGDirectDisplayID> = []
 
     @MainActor
+    private var hdrDimmedDisplays: Set<CGDirectDisplayID> = []
+
+    @MainActor
+    private var hdrNativeDisplays: Set<CGDirectDisplayID> = []
+
+    @MainActor
     private var animators: [CGDirectDisplayID: BrightnessAnimator] = [:]
 
     @MainActor
@@ -209,12 +215,116 @@ public final class BrightnessService: @unchecked Sendable {
     }
 
     @MainActor
+    public func isUsingSoftwareRoute(for display: DisplayInfo) -> Bool {
+        resolvedRoute(for: display) == .software || resolvedRoute(for: display) == .hdrSoftware
+    }
+
+    @MainActor
+    public func resolvedRoute(for display: DisplayInfo) -> BrightnessRoutePolicy.ResolvedRoute {
+        let displayID = display.displayID
+        let cachedDDC = ddcLock.withLock { ddcAvailable[displayID] }
+        let hdrActive = hdrNativeDisplays.contains(displayID) || hdrDimmedDisplays.contains(displayID)
+        let canNative = hdrNativeDisplays.contains(displayID)
+        return BrightnessRoutePolicy.resolve(
+            isBuiltin: display.isBuiltin,
+            isAppleNativeDisplay: display.isAppleNativeDisplay,
+            isVirtual: display.isVirtual,
+            ddcDisabledByUser: display.ddcDisabledByUser,
+            brightnessSoftwareForced: display.brightnessSoftwareForcedByUser,
+            isHDRActive: hdrActive,
+            canUseNativeBrightness: canNative,
+            ddcAvailable: cachedDDC
+        )
+    }
+
+    @MainActor
+    public func setHDRBrightnessRouting(_ hdrActive: Bool, for display: DisplayInfo) {
+        let displayID = display.displayID
+        guard !display.isBuiltin, !display.isAppleNativeDisplay, !display.isVirtual else { return }
+
+        if hdrActive {
+            let canNative = (_dsCanChangeBrightness?(displayID) == true)
+            if canNative {
+                let wasDimmed = hdrDimmedDisplays.remove(displayID) != nil
+                let newlyNative = hdrNativeDisplays.insert(displayID).inserted
+                if wasDimmed || display.softwareDimmingFactor < 0.999 {
+                    GammaService.shared.setDimmingFactor(1.0, for: display, persist: false)
+                }
+                display.brightnessControlMode = .native
+                if newlyNative {
+                    if let register = _dsRegisterBrightnessChange,
+                       observedNativeDisplayIDs.insert(displayID).inserted {
+                        _ = register(displayID, displayID, _foveaNativeBrightnessChanged)
+                    }
+                    refreshBrightness(for: display)
+                }
+            } else {
+                let wasNative = hdrNativeDisplays.remove(displayID) != nil
+                let newlyDimmed = hdrDimmedDisplays.insert(displayID).inserted
+                if wasNative, observedNativeDisplayIDs.remove(displayID) != nil {
+                    _ = _dsUnregisterBrightnessChange?(displayID, displayID)
+                }
+                display.brightnessControlMode = .software
+                if newlyDimmed {
+                    let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(display.brightness))
+                    GammaService.shared.setDimmingFactor(factor, for: display, persist: false)
+                }
+            }
+        } else {
+            let wasDimmed = hdrDimmedDisplays.remove(displayID) != nil
+            let wasNative = hdrNativeDisplays.remove(displayID) != nil
+            guard wasDimmed || wasNative else { return }
+            if wasNative, observedNativeDisplayIDs.remove(displayID) != nil {
+                _ = _dsUnregisterBrightnessChange?(displayID, displayID)
+            }
+            if wasDimmed && !display.ddcDisabledByUser && !display.brightnessSoftwareForcedByUser {
+                GammaService.shared.setDimmingFactor(1.0, for: display, persist: true)
+            }
+            let nextRoute = resolvedRoute(for: display)
+            display.brightnessControlMode = (nextRoute == .software) ? .software : .ddc
+            refreshBrightness(for: display)
+        }
+    }
+
+    @MainActor
+    public func setBrightnessSoftwareForced(_ forced: Bool, for display: DisplayInfo) {
+        let id = display.displayID
+        AppSettings.shared.setBrightnessSoftwareForced(forced, for: display.displayUUID)
+        display.brightnessSoftwareForcedByUser = forced
+        cancelAnimation(for: id)
+
+        guard !display.isBuiltin, !display.isAppleNativeDisplay, !display.isVirtual else { return }
+        if hdrNativeDisplays.contains(id) || hdrDimmedDisplays.contains(id) {
+            return
+        }
+
+        if forced {
+            display.brightnessControlMode = .software
+            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(display.brightness))
+            GammaService.shared.setDimmingFactor(factor, for: display, persist: true)
+        } else if !display.ddcDisabledByUser {
+            DDCService.shared.clearDeafWrites(for: id)
+            ddcLock.withLock {
+                ddcAvailable.removeValue(forKey: id)
+                ddcFailStreak.removeValue(forKey: id)
+            }
+            GammaService.shared.setDimmingFactor(1.0, for: display, persist: true)
+            display.brightnessControlMode = .ddc
+            refreshBrightness(for: display)
+        }
+    }
+
+    @MainActor
     public func startObservingNativeBrightness(for displays: [DisplayInfo]) {
         guard let register = _dsRegisterBrightnessChange,
               let unregister = _dsUnregisterBrightnessChange else {
             return
         }
-        let wanted = Set(displays.filter { $0.isBuiltin || $0.isAppleNativeDisplay }.map(\.displayID))
+        let wanted = Set(
+            displays
+                .filter { $0.isBuiltin || $0.isAppleNativeDisplay || hdrNativeDisplays.contains($0.displayID) }
+                .map(\.displayID)
+        )
         for removed in observedNativeDisplayIDs.subtracting(wanted) {
             _ = unregister(removed, removed)
         }
@@ -248,8 +358,9 @@ public final class BrightnessService: @unchecked Sendable {
     @MainActor
     public func refreshBrightness(for display: DisplayInfo) {
         let displayID = display.displayID
+        let route = resolvedRoute(for: display)
 
-        if display.isBuiltin || display.isAppleNativeDisplay {
+        if route == .native || route == .hdrNative {
             display.brightnessControlMode = .native
             let token = ddcLock.withLock { operationGeneration.nextRequest(for: displayID) }
             ioQueue.async { [weak self] in
@@ -269,7 +380,12 @@ public final class BrightnessService: @unchecked Sendable {
             return
         }
 
-        if display.isVirtual || display.ddcDisabledByUser {
+        if route == .hdrSoftware {
+            display.brightnessControlMode = .software
+            return
+        }
+
+        if display.isVirtual || display.ddcDisabledByUser || display.brightnessSoftwareForcedByUser {
             display.brightnessControlMode = .software
             let savedFactor = AppSettings.shared.softwareDimmingFactor(for: display.displayUUID)
             display.softwareDimmingFactor = savedFactor
@@ -301,13 +417,14 @@ public final class BrightnessService: @unchecked Sendable {
                 let isLatest = self.ddcLock.withLock {
                     self.operationGeneration.isLatestRequest(readToken, for: displayID)
                 }
+                let currentRoute = self.resolvedRoute(for: display)
                 display.performBatchUpdate { d in
                     d.ddcSupported = true
-                    if !d.ddcDisabledByUser {
+                    if currentRoute == .ddc {
                         d.brightnessControlMode = .ddc
-                    }
-                    if isLatest {
-                        d.brightness = percent
+                        if isLatest {
+                            d.brightness = percent
+                        }
                     }
                 }
             }
@@ -409,7 +526,10 @@ public final class BrightnessService: @unchecked Sendable {
             )
         }
 
-        if display.isBuiltin || display.isAppleNativeDisplay {
+        let route = resolvedRoute(for: display)
+
+        switch route {
+        case .native, .hdrNative:
             display.brightnessControlMode = .native
             _ = ddcLock.withLock { operationGeneration.nextRequest(for: displayID) }
             if clamped > 0 && display.softwareDimmingFactor < 0.999 {
@@ -420,30 +540,28 @@ public final class BrightnessService: @unchecked Sendable {
                 self?.writeNativeBrightnessSync(normalized, for: displayID)
             }
             return
-        }
 
-        if display.isVirtual || display.ddcDisabledByUser {
+        case .hdrSoftware:
+            display.brightnessControlMode = .software
+            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
+            GammaService.shared.setDimmingFactor(factor, for: display, persist: false)
+            return
+
+        case .software:
             display.brightnessControlMode = .software
             let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
             GammaService.shared.setDimmingFactor(factor, for: display, persist: persistSoftware)
             return
-        }
 
-        let status = ddcLock.withLock { ddcAvailable[displayID] }
-        if status == false {
-            display.brightnessControlMode = .software
-            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
-            GammaService.shared.setDimmingFactor(factor, for: display, persist: persistSoftware)
-            return
-        }
-
-        if clamped > 0 && display.softwareDimmingFactor < 0.999 {
-            GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
-        }
-        display.brightnessControlMode = .ddc
-        if skipDuplicateDDC != clamped {
-            skipDuplicateDDC = clamped
-            writeDDCBrightnessCoalesced(percent: clamped, for: display)
+        case .ddc:
+            if clamped > 0 && display.softwareDimmingFactor < 0.999 {
+                GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
+            }
+            display.brightnessControlMode = .ddc
+            if skipDuplicateDDC != clamped {
+                skipDuplicateDDC = clamped
+                writeDDCBrightnessCoalesced(percent: clamped, for: display)
+            }
         }
     }
 
@@ -554,6 +672,8 @@ public final class BrightnessService: @unchecked Sendable {
     public func invalidateState(for displayID: CGDirectDisplayID) {
         invalidateTopology(for: [displayID])
         animators.removeValue(forKey: displayID)
+        hdrDimmedDisplays.remove(displayID)
+        hdrNativeDisplays.remove(displayID)
         if observedNativeDisplayIDs.remove(displayID) != nil {
             _ = _dsUnregisterBrightnessChange?(displayID, displayID)
         }

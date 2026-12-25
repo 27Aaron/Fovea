@@ -204,6 +204,7 @@ public final class DisplayManager {
             let name = CGHelpers.displayName(for: displayID)
             let (nativeW, nativeH) = Self.detectNativeResolution(for: displayID)
             let ddcDisabled = settings.isDDCDisabled(for: uuid)
+            let brightnessSoftwareForced = settings.isBrightnessSoftwareForced(for: uuid)
             DDCService.shared.setDDCDisabled(ddcDisabled, forUUID: uuid)
             let volumeForced = settings.isVolumeForced(for: uuid)
             let volumeDisabled = settings.isVolumeDisabled(for: uuid)
@@ -219,11 +220,12 @@ public final class DisplayManager {
                     if nativeW > 0 { d.nativeWidth = nativeW }
                     if nativeH > 0 { d.nativeHeight = nativeH }
                     d.ddcDisabledByUser = ddcDisabled
+                    d.brightnessSoftwareForcedByUser = brightnessSoftwareForced
                     d.volumeForced = volumeForced
                     d.volumeDisabled = volumeDisabled
                     if d.isBuiltin || d.isAppleNativeDisplay {
                         d.brightnessControlMode = .native
-                    } else if d.isVirtual || ddcDisabled {
+                    } else if d.isVirtual || ddcDisabled || brightnessSoftwareForced {
                         d.brightnessControlMode = .software
                     }
                 }
@@ -231,7 +233,7 @@ public final class DisplayManager {
                 let initialMode: DisplayInfo.BrightnessControlMode
                 if isBuiltin || isAppleNative {
                     initialMode = .native
-                } else if isVirtual || ddcDisabled {
+                } else if isVirtual || ddcDisabled || brightnessSoftwareForced {
                     initialMode = .software
                 } else {
                     initialMode = .ddc
@@ -288,6 +290,7 @@ public final class DisplayManager {
                     volumeDisabled: volumeDisabled,
                     ddcSupported: false,
                     ddcDisabledByUser: ddcDisabled,
+                    brightnessSoftwareForcedByUser: brightnessSoftwareForced,
                     currentInputSource: savedInput,
                     supportedInputSources: resolvedInputs.isEmpty ? DDCInputSource.standardSources : resolvedInputs
                 )
@@ -346,6 +349,7 @@ public final class DisplayManager {
 
     public func refreshDisplayControls(for display: DisplayInfo) {
         onPopulateHiDPIState?(display)
+        DisplayHDRService.shared.refreshHDRState(for: display)
         if display.brightnessControlMode == .software || display.softwareDimmingFactor < 0.999 {
             GammaService.shared.restoreSavedDimming(for: display)
         }
@@ -403,6 +407,7 @@ public final class DisplayManager {
 
     private func invalidatePerDisplayServices(for displayID: CGDirectDisplayID) {
         DDCService.shared.clearCache(for: displayID)
+        DisplayHDRService.shared.invalidate(for: displayID)
         BrightnessService.shared.invalidateState(for: displayID)
         BrightnessScreenOffController.shared.invalidate(for: displayID)
         VolumeService.shared.invalidate(for: displayID)

@@ -7,6 +7,7 @@ public enum PrivateFramework {
     public static let skyLight = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
     public static let ioKit = "/System/Library/Frameworks/IOKit.framework/IOKit"
     public static let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+    public static let monitorPanel = "/System/Library/PrivateFrameworks/MonitorPanel.framework/MonitorPanel"
 }
 
 private final class PrivateFrameworkHandleCache: @unchecked Sendable {

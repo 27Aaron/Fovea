@@ -21,6 +21,7 @@ public final class AppSettings {
         static let inputHotkeyTarget = "fovea.inputHotkeys.target.v1"
 
         static let ddcDisabledUUIDs = "fovea.perDisplay.ddcDisabledUUIDs"
+        static let brightnessSoftwareForcedUUIDs = "fovea.perDisplay.brightnessSoftwareForcedUUIDs"
         static let volumeForcedUUIDs = "fovea.perDisplay.volumeForcedUUIDs"
         static let volumeDisabledUUIDs = "fovea.perDisplay.volumeDisabledUUIDs"
         static let volumeCapableUUIDs = "fovea.perDisplay.volumeCapableUUIDs"
@@ -188,6 +189,14 @@ public final class AppSettings {
 
     public func setDDCDisabled(_ disabled: Bool, for uuid: String) {
         updateStringSet(forKey: Keys.ddcDisabledUUIDs, uuid: uuid, included: disabled)
+    }
+
+    public func isBrightnessSoftwareForced(for uuid: String) -> Bool {
+        stringSet(forKey: Keys.brightnessSoftwareForcedUUIDs).contains(uuid)
+    }
+
+    public func setBrightnessSoftwareForced(_ forced: Bool, for uuid: String) {
+        updateStringSet(forKey: Keys.brightnessSoftwareForcedUUIDs, uuid: uuid, included: forced)
     }
 
     public func isVolumeForced(for uuid: String) -> Bool {

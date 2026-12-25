@@ -128,6 +128,9 @@ final class MenuPanelViewController: NSViewController {
         root.onAppearanceChanged = { [weak self] in
             self?.updateGlassBorder()
         }
+        root.onPointerExited = { [weak self] in
+            self?.handlePointerExitedPanel()
+        }
         view = root
 
         buildGlassContainer(in: root)
@@ -1455,14 +1458,22 @@ final class MenuPanelViewController: NSViewController {
                     plan.complete()
                 }
                 self.isAccordionAnimating = false
+                self.resetInteractiveStates()
                 self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
                 if let newlyExpandedCard {
                     self.scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: true)
                 }
-                self.reconcileAllHoverStates()
                 self.updateBottomOverflowFade()
             }
         })
+    }
+
+    private func handlePointerExitedPanel() {
+        cancelHoverDwellTimer()
+        resetInteractiveStates()
+        for card in cardsByUUID.values {
+            card.setHovered(false, animated: true)
+        }
     }
 
     private func reconcileAllHoverStates() {
@@ -1471,6 +1482,10 @@ final class MenuPanelViewController: NSViewController {
         settingsButton.reconcileHoverWithPointer()
         moreButton.reconcileHoverWithPointer()
         combinedBrightnessModeButton.reconcileHoverWithPointer()
+        darkModeToolButton.reconcileHoverWithPointer()
+        nightShiftToolButton.reconcileHoverWithPointer()
+        trueToneToolButton.reconcileHoverWithPointer()
+        keepAwakeToolButton.reconcileHoverWithPointer()
         for card in cardsByUUID.values {
             card.reconcileHoverStates()
         }
@@ -1691,6 +1706,28 @@ final class MenuPanelViewController: NSViewController {
 @MainActor
 private final class PanelAppearanceAwareRootView: NSView {
     var onAppearanceChanged: (() -> Void)?
+    var onPointerExited: (() -> Void)?
+    private var trackingAreaRef: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onPointerExited?()
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

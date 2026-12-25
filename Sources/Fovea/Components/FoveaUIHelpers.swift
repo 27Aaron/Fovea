@@ -145,14 +145,20 @@ extension NSView {
     }
 
     func foveaContainsEventLocation(_ event: NSEvent) -> Bool {
-        guard window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+        guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty else { return false }
+        let mouseScreen = NSEvent.mouseLocation
+        let topWindow = NSWindow.windowNumber(at: mouseScreen, belowWindowWithWindowNumber: 0)
+        guard topWindow == window.windowNumber else { return false }
         let localPoint = convert(event.locationInWindow, from: nil)
         return visibleRect.contains(localPoint)
     }
 
     var foveaIsPointerInsideVisibleRect: Bool {
-        guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor else { return false }
-        let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+        guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty else { return false }
+        let mouseScreen = NSEvent.mouseLocation
+        let topWindow = NSWindow.windowNumber(at: mouseScreen, belowWindowWithWindowNumber: 0)
+        guard topWindow == window.windowNumber else { return false }
+        let windowPoint = window.convertPoint(fromScreen: mouseScreen)
         let localPoint = convert(windowPoint, from: nil)
         return visibleRect.contains(localPoint)
     }
@@ -896,11 +902,9 @@ final class FoveaIconButton: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = isEnabled && foveaIsPointerInsideVisibleRect
-        if isHovered != shouldHover || (!shouldHover && isPressed) {
-            isHovered = shouldHover
-            if !shouldHover {
-                isPressed = false
-            }
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
             updateAppearance()
         }
     }
@@ -1202,11 +1206,9 @@ final class FoveaActionPillButton: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = isEnabled && foveaIsPointerInsideVisibleRect
-        if isHovered != shouldHover || (!shouldHover && isPressed) {
-            isHovered = shouldHover
-            if !shouldHover {
-                isPressed = false
-            }
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
             updateAppearance()
         }
     }
@@ -1620,11 +1622,9 @@ final class FoveaPopUpButton: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = isEnabled && foveaIsPointerInsideVisibleRect
-        if isHovered != shouldHover || (!shouldHover && isPressed) {
-            isHovered = shouldHover
-            if !shouldHover {
-                isPressed = false
-            }
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
             updateAppearance()
         }
     }

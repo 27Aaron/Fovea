@@ -663,7 +663,6 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         protectedDot.imageScaling = .scaleNone
         protectedDot.contentTintColor = NSColor.controlAccentColor.withAlphaComponent(0.86)
         protectedDot.isHidden = true
-        protectedDot.toolTip = "自动设定保护已生效"
         protectedDot.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             protectedDot.widthAnchor.constraint(equalToConstant: 12),
@@ -772,11 +771,9 @@ private final class ColorModeDisclosureHeaderView: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = foveaIsPointerInsideVisibleRect
-        if isHovered != shouldHover || (!shouldHover && isPressed) {
-            isHovered = shouldHover
-            if !shouldHover {
-                isPressed = false
-            }
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
             updateBackground()
         }
     }
@@ -796,7 +793,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         if let existing = trackingAreaRef { removeTrackingArea(existing) }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -811,6 +808,14 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         guard foveaContainsEventLocation(event) else { return }
         isHovered = true
         updateBackground()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let inside = foveaContainsEventLocation(event)
+        if inside != isHovered {
+            isHovered = inside
+            updateBackground()
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -1095,11 +1100,9 @@ private final class ColorModeOptionRowView: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = isSelectableMode && !isSelectedMode && foveaIsPointerInsideVisibleRect
-        if isHovered != shouldHover || (!shouldHover && isPressed) {
-            isHovered = shouldHover
-            if !shouldHover {
-                isPressed = false
-            }
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
             updateAppearance()
         }
     }
@@ -1282,11 +1285,9 @@ private final class ColorModeMiniResetButton: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = foveaIsPointerInsideVisibleRect
-        if isHovered != shouldHover || (!shouldHover && isPressed) {
-            isHovered = shouldHover
-            if !shouldHover {
-                isPressed = false
-            }
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
             updateAppearance()
         }
     }

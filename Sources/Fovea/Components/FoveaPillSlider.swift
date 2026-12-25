@@ -128,21 +128,21 @@ final class FoveaPillSlider: NSControl {
 
     func reconcileHoverWithPointer() {
         let shouldHover = isEnabled && foveaIsPointerInsideVisibleRect
+        if !shouldHover {
+            resetInteractionState()
+            return
+        }
         let shouldIconHover: Bool
-        if shouldHover, onLeadingIconClick != nil, let window {
+        if onLeadingIconClick != nil, let window {
             let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
             let local = convert(windowPoint, from: nil)
             shouldIconHover = bounds.contains(local) && local.x <= Self.leadingIconHitWidth
         } else {
             shouldIconHover = false
         }
-
-        if isHovered != shouldHover || isLeadingIconHovered != shouldIconHover || (!shouldIconHover && isLeadingIconPressed) {
-            isHovered = shouldHover
-            isLeadingIconHovered = shouldIconHover
-            if !shouldIconHover {
-                isLeadingIconPressed = false
-            }
+        if !shouldIconHover && (isLeadingIconHovered || isLeadingIconPressed) {
+            isLeadingIconHovered = false
+            isLeadingIconPressed = false
             needsDisplay = true
         }
     }

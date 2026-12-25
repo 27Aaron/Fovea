@@ -76,8 +76,9 @@ final class MenuPanel: NSPanel {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self,
-                      self.isEffectivelyVisible,
+                guard let self else { return }
+                (self.contentViewController as? MenuPanelViewController)?.resetInteractiveStates()
+                guard self.isEffectivelyVisible,
                       !self.isWithinMisclickGuard,
                       !self.isDismissSuppressed,
                       self.attachedSheet == nil else {
@@ -93,8 +94,9 @@ final class MenuPanel: NSPanel {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self,
-                      self.isEffectivelyVisible,
+                guard let self else { return }
+                (self.contentViewController as? MenuPanelViewController)?.resetInteractiveStates()
+                guard self.isEffectivelyVisible,
                       !self.isWithinMisclickGuard,
                       !self.isDismissSuppressed,
                       self.attachedSheet == nil else {

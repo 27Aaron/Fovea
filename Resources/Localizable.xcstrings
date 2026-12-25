@@ -661,6 +661,72 @@
         }
       }
     },
+    "panel.brightness.display_nits_auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %d nit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：%d nit"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：%d nit"
+          }
+        }
+      }
+    },
+    "panel.brightness.display_nits_manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %d nit (manual)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：%d nit（手动）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：%d nit（手動）"
+          }
+        }
+      }
+    },
+    "panel.brightness.display_nits_unset": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: not reported"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：未上报"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@：未上報"
+          }
+        }
+      }
+    },
     "panel.brightness.nits": {
       "localizations": {
         "en": {
@@ -789,6 +855,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "目前依比例同步多螢幕，點擊開啟依真實亮度（尼特）配對"
+          }
+        }
+      }
+    },
+    "panel.card.brightness_tooltip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag or click to adjust brightness (left/right arrows for fine steps)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动或点击调节亮度（支持左右方向键微调）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖曳或點擊調整亮度（支援左右方向鍵微調）"
           }
         }
       }
@@ -1031,6 +1119,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "主顯示器"
+          }
+        }
+      }
+    },
+    "panel.card.nits_tooltip_avg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Est. ~%d nit (%d nit peak · %d nit full-screen avg)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前约 %d nit（峰值 %d nit · 全屏 %d nit）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前約 %d nit（峰值 %d nit · 全螢幕 %d nit）"
+          }
+        }
+      }
+    },
+    "panel.card.nits_tooltip_manual": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Est. ~%d nit / %d nit (manual)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前约 %d nit / %d nit（手动校准）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前約 %d nit / %d nit（手動校準）"
+          }
+        }
+      }
+    },
+    "panel.card.nits_tooltip_peak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Est. ~%d nit / %d nit peak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前约 %d nit / 峰值 %d nit"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前約 %d nit / 峰值 %d nit"
           }
         }
       }

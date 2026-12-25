@@ -1194,9 +1194,16 @@ final class DisplayCardView: NSView {
             if mode.isHiDPI && !info.isVirtualHiDPIMirrorActive {
                 parts.append("HiDPI")
             }
+            if let effective = settings.effectiveMaxNits(for: info) {
+                parts.append("\(Int(effective.nits.rounded())) nit")
+            }
             subtitleLabel.stringValue = parts.joined(separator: "\u{2009}·\u{2009}")
         } else if info.nativeWidth > 0 && info.nativeHeight > 0 {
-            subtitleLabel.stringValue = "\(info.nativeWidth)×\(info.nativeHeight)"
+            if let effective = settings.effectiveMaxNits(for: info) {
+                subtitleLabel.stringValue = "\(info.nativeWidth)×\(info.nativeHeight)\u{2009}·\u{2009}\(Int(effective.nits.rounded())) nit"
+            } else {
+                subtitleLabel.stringValue = "\(info.nativeWidth)×\(info.nativeHeight)"
+            }
         } else {
             subtitleLabel.stringValue = info.isBuiltin ? "内置显示器" : "外接显示器"
         }
@@ -1467,6 +1474,43 @@ final class DisplayCardView: NSView {
                     brightnessModeBadge.set(text: "软件", style: .orange)
                 }
             }
+        }
+
+        if let effective = settings.effectiveMaxNits(for: display) {
+            let maxNits = Int(effective.nits.rounded())
+            let estNits = Int(DisplayLuminanceService.estimatedCurrentNits(
+                brightnessPercent: max(0.0, sliderValue),
+                softwareDimmingFactor: sliderValue < -0.5 ? display.softwareDimmingFactor : 1.0,
+                effectiveMaxNits: effective.nits
+            ).rounded())
+            if effective.isManual {
+                brightnessSlider.toolTip = FoveaL10n.trFormat(
+                    "panel.card.nits_tooltip_manual",
+                    default: "当前约 %d nit / %d nit（手动校准）",
+                    estNits,
+                    maxNits
+                )
+            } else if let avg = display.nominalMaxFrameAverageNits {
+                brightnessSlider.toolTip = FoveaL10n.trFormat(
+                    "panel.card.nits_tooltip_avg",
+                    default: "当前约 %d nit（峰值 %d nit · 全屏 %d nit）",
+                    estNits,
+                    maxNits,
+                    Int(avg.rounded())
+                )
+            } else {
+                brightnessSlider.toolTip = FoveaL10n.trFormat(
+                    "panel.card.nits_tooltip_peak",
+                    default: "当前约 %d nit / 峰值 %d nit",
+                    estNits,
+                    maxNits
+                )
+            }
+        } else {
+            brightnessSlider.toolTip = FoveaL10n.tr(
+                "panel.card.brightness_tooltip",
+                default: "拖动或点击调节亮度（支持左右方向键微调）"
+            )
         }
     }
 

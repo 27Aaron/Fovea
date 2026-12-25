@@ -391,9 +391,20 @@ final class MenuPanelViewController: NSViewController {
             active: luminanceActive,
             accent: .systemIndigo
         )
-        combinedBrightnessModeButton.toolTip = luminanceActive
+        let baseModeTooltip = luminanceActive
             ? FoveaL10n.tr("panel.brightness.nits_tooltip", default: "当前按真实亮度（尼特）匹配多屏，点击切换为按比例同步")
             : FoveaL10n.tr("panel.brightness.sync_tooltip", default: "当前按比例同步多屏，点击开启按真实亮度（尼特）匹配")
+        let nitsLines: [String] = physical.map { display in
+            if let effective = settings.effectiveMaxNits(for: display) {
+                let nitsVal = Int(effective.nits.rounded())
+                if effective.isManual {
+                    return FoveaL10n.trFormat("panel.brightness.display_nits_manual", default: "%@：%d nit（手动）", display.name, nitsVal)
+                }
+                return FoveaL10n.trFormat("panel.brightness.display_nits_auto", default: "%@：%d nit", display.name, nitsVal)
+            }
+            return FoveaL10n.trFormat("panel.brightness.display_nits_unset", default: "%@：未上报", display.name)
+        }
+        combinedBrightnessModeButton.toolTip = ([baseModeTooltip] + nitsLines).joined(separator: "\n")
         combinedBrightnessSlider.toolTip = luminanceActive
             ? FoveaL10n.tr("panel.brightness.slider_nits_tooltip", default: "按真实亮度（尼特）同步调节所有显示器亮度")
             : FoveaL10n.tr("panel.brightness.slider_sync_tooltip", default: "按比例同步调节所有显示器亮度")

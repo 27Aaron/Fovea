@@ -18,6 +18,8 @@ public final class AppSettings {
         static let autoBrightnessEnabled = "fovea.autoBrightnessEnabled"
         static let autoBrightnessRelativeMode = "fovea.autoBrightnessRelativeMode"
         static let autoBrightnessSensitivity = "fovea.autoBrightnessSensitivity"
+        static let keepAwakeDisplaysOn = "fovea.keepAwakeDisplaysOn"
+        static let showSystemToolsBar = "fovea.showSystemToolsBar"
         static let holdBrightnessDownToBlank = "fovea.holdBrightnessDownToBlank"
         static let launchAtLogin = "fovea.launchAtLogin"
         static let showOSD = "fovea.showOSD"
@@ -152,6 +154,24 @@ public final class AppSettings {
             let clamped = newValue.isFinite ? min(1.5, max(0.5, newValue)) : 1.0
             guard abs(clamped - autoBrightnessSensitivity) > 0.001 else { return }
             defaults.set(clamped, forKey: Keys.autoBrightnessSensitivity)
+            postChanged()
+        }
+    }
+
+    public var keepAwakeDisplaysOn: Bool {
+        get { defaults.object(forKey: Keys.keepAwakeDisplaysOn) as? Bool ?? true }
+        set {
+            guard newValue != keepAwakeDisplaysOn else { return }
+            defaults.set(newValue, forKey: Keys.keepAwakeDisplaysOn)
+            postChanged()
+        }
+    }
+
+    public var showSystemToolsBar: Bool {
+        get { defaults.object(forKey: Keys.showSystemToolsBar) as? Bool ?? true }
+        set {
+            guard newValue != showSystemToolsBar else { return }
+            defaults.set(newValue, forKey: Keys.showSystemToolsBar)
             postChanged()
         }
     }

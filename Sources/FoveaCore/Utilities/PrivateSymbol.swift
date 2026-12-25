@@ -8,6 +8,7 @@ public enum PrivateFramework {
     public static let ioKit = "/System/Library/Frameworks/IOKit.framework/IOKit"
     public static let coreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
     public static let monitorPanel = "/System/Library/PrivateFrameworks/MonitorPanel.framework/MonitorPanel"
+    public static let coreBrightness = "/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness"
 }
 
 private final class PrivateFrameworkHandleCache: @unchecked Sendable {

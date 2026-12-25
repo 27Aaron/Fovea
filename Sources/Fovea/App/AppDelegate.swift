@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openMenuPanel(panel: MenuPanel, vc: MenuPanelViewController, button: NSStatusBarButton) {
         let displays = DisplayManager.shared.displays
+        CoreBrightnessService.shared.refresh()
         for display in displays {
             DisplayColorModeService.shared.refreshColorModes(for: display)
             DitherService.shared.refreshDithering(for: display, among: displays)
@@ -465,7 +466,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        notificationTokens = [displaysToken, displayStateToken, settingsToken]
+        let toolsToken = NotificationCenter.default.addObserver(
+            forName: .foveaSystemToolsStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.panelViewController?.syncSystemToolsUI()
+            }
+        }
+
+        notificationTokens = [displaysToken, displayStateToken, toolsToken, settingsToken]
     }
 
     private func scheduleAlignmentProfileAutoRestoreIfNeeded() {

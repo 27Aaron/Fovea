@@ -10,6 +10,7 @@ public extension Notification.Name {
     static let foveaBuiltinBrightnessDidChange = Notification.Name("com.fovea.app.builtinBrightnessDidChange")
     static let foveaExternalBrightnessManualAdjust = Notification.Name("com.fovea.app.externalBrightnessManualAdjust")
     static let foveaBuiltinBrightnessManualAdjust = Notification.Name("com.fovea.app.builtinBrightnessManualAdjust")
+    static let foveaSystemToolsStateDidChange = Notification.Name("com.fovea.app.systemToolsStateDidChange")
 }
 
 public enum DisplayNotificationKey {

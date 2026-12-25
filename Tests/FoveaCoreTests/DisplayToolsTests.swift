@@ -115,4 +115,20 @@ final class DisplayToolsTests: XCTestCase {
         XCTAssertFalse(unsafePrinter.isDisplayProfile)
         XCTAssertFalse(unsafeScanner.isDisplayProfile)
     }
+
+    func testKeepAwakeDurationAndManagedPolicyFlag() {
+        XCTAssertNil(KeepAwakeDuration.untilTurnedOff.seconds)
+        XCTAssertEqual(KeepAwakeDuration.minutes15.seconds, 900)
+        XCTAssertEqual(KeepAwakeDuration.minutes30.seconds, 1800)
+        XCTAssertEqual(KeepAwakeDuration.hour1.seconds, 3600)
+        XCTAssertEqual(KeepAwakeDuration.hours8.seconds, 28_800)
+        XCTAssertEqual(KeepAwakeDuration.allCases.count, 7)
+
+        let suiteName = "com.fovea.tests.keepawake.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        XCTAssertFalse(KeepAwakeService.isDisabledByPolicy(defaults: defaults))
+        defaults.set(true, forKey: "fovea.disableKeepAwake")
+        XCTAssertTrue(KeepAwakeService.isDisabledByPolicy(defaults: defaults))
+    }
 }

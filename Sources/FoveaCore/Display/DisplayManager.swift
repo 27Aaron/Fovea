@@ -167,6 +167,7 @@ public final class DisplayManager {
         GlobalHotkeyService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()
         BrightnessBoostService.shared.prepareForTermination()
+        KeepAwakeService.shared.prepareForTermination()
         onWillTerminate?()
         BrightnessScreenOffController.shared.restoreAllSoftBlanked()
         _ = DisplayPowerService.shared.restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: true)
@@ -453,6 +454,7 @@ public final class DisplayManager {
 
             self.refreshDisplays()
             BrightnessBoostService.shared.reapplyAll(for: self.displays)
+            _ = CoreBrightnessService.shared.reassertTrueTone()
             DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "wake")
             self.onDisplaysDidWake?(self.displays)
 

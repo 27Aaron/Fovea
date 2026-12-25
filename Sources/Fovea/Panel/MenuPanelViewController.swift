@@ -69,6 +69,11 @@ final class MenuPanelViewController: NSViewController {
     private let combinedBrightnessCard = FoveaCardContainerView()
     private let combinedBrightnessSlider = FoveaPillSlider()
     private let combinedBrightnessBadge = FoveaBadgeView(text: "同步", style: .neutral, isPill: true, fixedHeight: 24)
+    private let systemToolsCard = FoveaCardContainerView()
+    private let darkModeToolButton = FoveaActionPillButton(title: "深色", symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
+    private let nightShiftToolButton = FoveaActionPillButton(title: "夜览", symbolName: "sun.horizon.fill", height: FoveaGestalt.actionButtonHeight)
+    private let trueToneToolButton = FoveaActionPillButton(title: "原彩", symbolName: "circle.lefthalf.filled", height: FoveaGestalt.actionButtonHeight)
+    private let keepAwakeToolButton = FoveaActionPillButton(title: "防休眠", symbolName: "cup.and.saucer.fill", height: FoveaGestalt.actionButtonHeight)
     private let disabledDisplaysCard = FoveaCardContainerView()
     private let disabledDisplaysStack = NSStackView()
     private var lastDisabledDisplays: [SoftDisabledDisplaySummary] = []
@@ -202,6 +207,10 @@ final class MenuPanelViewController: NSViewController {
         settingsButton.resetInteractionState()
         quitButton.resetInteractionState()
         combinedBrightnessSlider.resetInteractionState()
+        darkModeToolButton.resetInteractionState()
+        nightShiftToolButton.resetInteractionState()
+        trueToneToolButton.resetInteractionState()
+        keepAwakeToolButton.resetInteractionState()
         for card in cardsByUUID.values {
             card.resetInteractionStates()
         }
@@ -253,6 +262,10 @@ final class MenuPanelViewController: NSViewController {
         if disabledDisplaysCard.superview === cardsStack {
             cardsStack.removeArrangedSubview(disabledDisplaysCard)
             disabledDisplaysCard.removeFromSuperview()
+        }
+        if systemToolsCard.superview === cardsStack {
+            cardsStack.removeArrangedSubview(systemToolsCard)
+            systemToolsCard.removeFromSuperview()
         }
 
         let shouldShowCombined = settings.showCombinedBrightnessSlider && visibleDisplays.count >= 2
@@ -321,6 +334,12 @@ final class MenuPanelViewController: NSViewController {
         if !disabledDisplays.isEmpty {
             cardsStack.addArrangedSubview(disabledDisplaysCard)
             disabledDisplaysCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
+        }
+
+        if shouldShowSystemToolsCard() {
+            syncSystemToolsUI()
+            cardsStack.addArrangedSubview(systemToolsCard)
+            systemToolsCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
         }
 
         orderedUUIDs = incomingUUIDs
@@ -507,6 +526,7 @@ final class MenuPanelViewController: NSViewController {
         cardsStack.translatesAutoresizingMaskIntoConstraints = false
 
         buildCombinedBrightnessCard()
+        buildSystemToolsCard()
 
         disabledDisplaysCard.translatesAutoresizingMaskIntoConstraints = false
         disabledDisplaysStack.orientation = .vertical
@@ -619,6 +639,173 @@ final class MenuPanelViewController: NSViewController {
             row.topAnchor.constraint(equalTo: combinedBrightnessCard.topAnchor, constant: FoveaGestalt.siblingGap + 2),
             row.bottomAnchor.constraint(equalTo: combinedBrightnessCard.bottomAnchor, constant: -(FoveaGestalt.siblingGap + 2))
         ])
+    }
+
+    private func buildSystemToolsCard() {
+        systemToolsCard.translatesAutoresizingMaskIntoConstraints = false
+
+        darkModeToolButton.onClick = { [weak self] in
+            let next = !CoreBrightnessService.shared.darkModeEnabled
+            CoreBrightnessService.shared.setDarkMode(next)
+            self?.syncSystemToolsUI()
+        }
+        nightShiftToolButton.onClick = { [weak self] in
+            let next = !CoreBrightnessService.shared.nightShiftEnabled
+            CoreBrightnessService.shared.setNightShift(next)
+            self?.syncSystemToolsUI()
+        }
+        trueToneToolButton.onClick = { [weak self] in
+            let next = !CoreBrightnessService.shared.trueToneEnabled
+            CoreBrightnessService.shared.setTrueTone(next)
+            self?.syncSystemToolsUI()
+        }
+        keepAwakeToolButton.onClick = { [weak self] in
+            self?.handleKeepAwakeToolClicked()
+        }
+
+        let row = NSStackView(views: [
+            darkModeToolButton,
+            nightShiftToolButton,
+            trueToneToolButton,
+            keepAwakeToolButton
+        ])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.distribution = .fillEqually
+        row.spacing = FoveaGestalt.siblingGap
+        row.detachesHiddenViews = true
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        systemToolsCard.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: systemToolsCard.leadingAnchor, constant: FoveaGestalt.cardPadding),
+            row.trailingAnchor.constraint(equalTo: systemToolsCard.trailingAnchor, constant: -FoveaGestalt.cardPadding),
+            row.topAnchor.constraint(equalTo: systemToolsCard.topAnchor, constant: FoveaGestalt.siblingGap + 2),
+            row.bottomAnchor.constraint(equalTo: systemToolsCard.bottomAnchor, constant: -(FoveaGestalt.siblingGap + 2))
+        ])
+    }
+
+    private func shouldShowSystemToolsCard() -> Bool {
+        guard settings.showSystemToolsBar else { return false }
+        let cb = CoreBrightnessService.shared
+        let hasAny = cb.darkModeAvailable
+            || cb.nightShiftAvailable
+            || cb.trueToneAvailable
+            || !KeepAwakeService.shared.isDisabledByPolicy
+        return hasAny
+    }
+
+    func syncSystemToolsUI() {
+        let cb = CoreBrightnessService.shared
+        let awake = KeepAwakeService.shared
+
+        darkModeToolButton.isHidden = !cb.darkModeAvailable
+        darkModeToolButton.configure(
+            title: "深色",
+            symbolName: cb.darkModeEnabled ? "moon.fill" : "moon",
+            active: cb.darkModeEnabled,
+            accent: .systemIndigo
+        )
+        darkModeToolButton.toolTip = cb.darkModeEnabled ? "关闭系统深色模式" : "开启系统深色模式"
+
+        nightShiftToolButton.isHidden = !cb.nightShiftAvailable
+        nightShiftToolButton.configure(
+            title: "夜览",
+            symbolName: cb.nightShiftEnabled ? "sun.horizon.fill" : "sun.horizon",
+            active: cb.nightShiftEnabled,
+            accent: .systemOrange
+        )
+        nightShiftToolButton.toolTip = cb.nightShiftEnabled ? "关闭系统夜览" : "开启系统夜览"
+
+        trueToneToolButton.isHidden = !cb.trueToneAvailable
+        trueToneToolButton.configure(
+            title: "原彩",
+            symbolName: "circle.lefthalf.filled",
+            active: cb.trueToneEnabled,
+            accent: .systemBlue
+        )
+        trueToneToolButton.toolTip = cb.trueToneEnabled ? "关闭原彩显示" : "开启原彩显示"
+
+        keepAwakeToolButton.isHidden = awake.isDisabledByPolicy
+        let awakeTitle = awake.isActive ? awake.duration.shortTag : "防休眠"
+        keepAwakeToolButton.configure(
+            title: awakeTitle,
+            symbolName: awake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+            active: awake.isActive,
+            accent: .systemTeal
+        )
+        if awake.isActive, let until = awake.expiresAt {
+            let fmt = DateFormatter()
+            fmt.timeStyle = .short
+            keepAwakeToolButton.toolTip = "防休眠运行中（至 \(fmt.string(from: until))），点击管理或停止"
+        } else if awake.isActive {
+            keepAwakeToolButton.toolTip = "防休眠持续运行中，点击管理或停止"
+        } else {
+            keepAwakeToolButton.toolTip = "点击选择防休眠时长"
+        }
+    }
+
+    private func handleKeepAwakeToolClicked() {
+        let awake = KeepAwakeService.shared
+        let menu = NSMenu()
+
+        if awake.isActive {
+            let stopItem = NSMenuItem(title: "停止防休眠", action: #selector(handleStopKeepAwakeMenu), keyEquivalent: "")
+            stopItem.target = self
+            menu.addItem(stopItem)
+            menu.addItem(.separator())
+        }
+
+        for duration in KeepAwakeDuration.allCases {
+            let item = NSMenuItem(
+                title: duration.label,
+                action: #selector(handleStartKeepAwakeMenu(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = duration.rawValue
+            if awake.isActive && awake.duration == duration {
+                item.state = .on
+            }
+            menu.addItem(item)
+        }
+
+        menu.addItem(.separator())
+        let displaysOnItem = NSMenuItem(
+            title: "同时保持屏幕常亮",
+            action: #selector(handleToggleKeepAwakeDisplaysOnMenu),
+            keyEquivalent: ""
+        )
+        displaysOnItem.target = self
+        displaysOnItem.state = settings.keepAwakeDisplaysOn ? .on : .off
+        menu.addItem(displaysOnItem)
+
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            keepAwakeToolButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: keepAwakeToolButton)
+    }
+
+    @objc private func handleStopKeepAwakeMenu() {
+        KeepAwakeService.shared.setActive(false)
+        syncSystemToolsUI()
+    }
+
+    @objc private func handleStartKeepAwakeMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let duration = KeepAwakeDuration(rawValue: raw) else {
+            return
+        }
+        KeepAwakeService.shared.start(duration: duration)
+        syncSystemToolsUI()
+    }
+
+    @objc private func handleToggleKeepAwakeDisplaysOnMenu() {
+        settings.keepAwakeDisplaysOn.toggle()
+        KeepAwakeService.shared.syncAssertionType()
+        syncSystemToolsUI()
     }
 
     private func buildEmptyState() {

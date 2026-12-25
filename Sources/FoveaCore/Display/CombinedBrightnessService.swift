@@ -8,12 +8,16 @@ public final class CombinedBrightnessService {
     private init() {}
 
     public func isLuminanceMatchingActive(for displays: [DisplayInfo]) -> Bool {
+        referenceMaxNits(for: displays) != nil
+    }
+
+    public func referenceMaxNits(for displays: [DisplayInfo]) -> Double? {
         let physical = displays.filter { !$0.isVirtual }
         guard AppSettings.shared.matchBrightnessByLuminance, physical.count >= 2 else {
-            return false
+            return nil
         }
         let states = makeStates(for: physical)
-        return CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: true) != nil
+        return CombinedBrightnessMath.referenceMaxNits(for: states, matchByLuminance: true)
     }
 
     public func groupControlValue(for displays: [DisplayInfo]) -> Double {

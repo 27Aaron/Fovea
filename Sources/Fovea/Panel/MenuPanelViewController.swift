@@ -382,7 +382,20 @@ final class MenuPanelViewController: NSViewController {
         let controlVal = CombinedBrightnessService.shared.groupControlValue(for: physical)
         combinedBrightnessSlider.setExternalValue(controlVal)
         combinedBrightnessSlider.symbolName = controlVal <= 1 ? "sun.min" : "sun.max.fill"
-        let luminanceActive = CombinedBrightnessService.shared.isLuminanceMatchingActive(for: physical)
+        let refNits = CombinedBrightnessService.shared.referenceMaxNits(for: physical)
+        let luminanceActive = (refNits != nil)
+        combinedBrightnessSlider.valueFormatter = { val in
+            let pct = Int(val.rounded())
+            if let refNits {
+                let est = Int(DisplayLuminanceService.estimatedCurrentNits(
+                    brightnessPercent: val,
+                    softwareDimmingFactor: 1.0,
+                    effectiveMaxNits: refNits
+                ).rounded())
+                return "\(pct)% · \(est) nit"
+            }
+            return "\(pct)%"
+        }
         combinedBrightnessModeButton.configure(
             title: luminanceActive
                 ? FoveaL10n.tr("panel.brightness.nits", default: "尼特")

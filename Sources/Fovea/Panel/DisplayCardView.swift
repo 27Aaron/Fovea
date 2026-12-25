@@ -1430,35 +1430,35 @@ final class DisplayCardView: NSView {
     }
 
     private func updateBrightnessVisuals(sliderValue: Double, mode: DisplayInfo.BrightnessControlMode) {
+        let effectiveNits = settings.effectiveMaxNits(for: display)
+        let formatBrightness: (Double) -> String = { val in
+            if val < -0.5 {
+                return "夜间 \(Int(val.rounded()))%"
+            }
+            let pct = Int(val.rounded())
+            if let maxNits = effectiveNits?.nits {
+                let est = Int(DisplayLuminanceService.estimatedCurrentNits(
+                    brightnessPercent: val,
+                    softwareDimmingFactor: 1.0,
+                    effectiveMaxNits: maxNits
+                ).rounded())
+                return "\(pct)% · \(est) nit"
+            }
+            return "\(pct)%"
+        }
+        brightnessSlider.valueFormatter = formatBrightness
+
         if sliderValue < -0.5 {
             brightnessSlider.symbolName = "moon.stars.fill"
             brightnessSlider.customFillTint = .systemIndigo
-            brightnessSlider.valueFormatter = { val in
-                if val < -0.5 {
-                    return "夜间 \(Int(val.rounded()))%"
-                }
-                return "\(Int(val.rounded()))%"
-            }
             brightnessModeBadge.set(text: "夜间", style: .indigo)
         } else if sliderValue > 100.5 {
             brightnessSlider.symbolName = "sun.max.fill"
             brightnessSlider.customFillTint = .systemOrange
-            brightnessSlider.valueFormatter = { val in
-                if val < -0.5 {
-                    return "夜间 \(Int(val.rounded()))%"
-                }
-                return "\(Int(val.rounded()))%"
-            }
             brightnessModeBadge.set(text: "超亮", style: .orange)
         } else {
             brightnessSlider.symbolName = sliderValue <= 1 ? "sun.min" : "sun.max.fill"
             brightnessSlider.customFillTint = nil
-            brightnessSlider.valueFormatter = { val in
-                if val < -0.5 {
-                    return "夜间 \(Int(val.rounded()))%"
-                }
-                return "\(Int(val.rounded()))%"
-            }
             switch mode {
             case .native:
                 if display.isHDREnabled && !display.isBuiltin {
@@ -1477,7 +1477,7 @@ final class DisplayCardView: NSView {
             }
         }
 
-        if let effective = settings.effectiveMaxNits(for: display) {
+        if let effective = effectiveNits {
             let maxNits = Int(effective.nits.rounded())
             let estNits = Int(DisplayLuminanceService.estimatedCurrentNits(
                 brightnessPercent: max(0.0, sliderValue),

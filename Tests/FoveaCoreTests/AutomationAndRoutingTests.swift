@@ -107,4 +107,46 @@ final class AutomationAndRoutingTests: XCTestCase {
         XCTAssertFalse(GlobalActionHotkey.muteToggle.supportsAutoRepeat)
         XCTAssertFalse(GlobalActionHotkey.toggleBuiltinDisplay.supportsAutoRepeat)
     }
+
+    func testControlTerminalSanitizerStripsANSIAndControlBytes() {
+        let dirty = "Dell \u{1B}[31mU2723QE\u{1B}[0m \u{1B}]0;pwn\u{07}OK\u{08}\u{7F}"
+        XCTAssertEqual(FoveaControlSanitizer.stripTerminalEscapes(dirty), "Dell U2723QE OK")
+    }
+
+    func testControlDisplaySelectorMatching() {
+        let items = [
+            FoveaControlDisplaySelector.Item(displayID: 1, uuid: "UUID-BUILTIN", name: "Built-in Retina", isBuiltin: true, isMain: true),
+            FoveaControlDisplaySelector.Item(displayID: 2, uuid: "UUID-DELL", name: "Dell U2723QE", isBuiltin: false, isMain: false),
+            FoveaControlDisplaySelector.Item(displayID: 3, uuid: "UUID-LG", name: "LG UltraFine", isBuiltin: false, isMain: false)
+        ]
+
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: "all", items: items).count, 3)
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: "external", items: items).map(\.displayID), [2, 3])
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: "builtin", items: items).map(\.displayID), [1])
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: "UUID-DELL", items: items).map(\.displayID), [2])
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: "ultrafine", items: items).map(\.displayID), [3])
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: "2", items: items).map(\.displayID), [2])
+        XCTAssertEqual(FoveaControlDisplaySelector.resolve(query: nil, items: items, cursorDisplayID: 3).map(\.displayID), [3])
+    }
+
+    func testUnixSocketControlServerRoundTripAndPermissions() throws {
+        let sockPath = "/tmp/fovea-test-\(UUID().uuidString.prefix(8)).sock"
+        let server = FoveaControlServer(socketPath: sockPath)
+        server.customHandler = { req in
+            FoveaControlResponse(ok: true, message: "echo:\(req.command):\(req.intValue ?? -1)")
+        }
+        XCTAssertTrue(server.start())
+        defer { server.stop() }
+
+        let attrs = try FileManager.default.attributesOfItem(atPath: sockPath)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        XCTAssertEqual(perms, 0o600)
+
+        let resp = try FoveaControlClient.send(
+            FoveaControlRequest(command: "brightness.set", display: "all", intValue: 75),
+            socketPath: sockPath
+        )
+        XCTAssertTrue(resp.ok)
+        XCTAssertEqual(resp.message, "echo:brightness.set:75")
+    }
 }

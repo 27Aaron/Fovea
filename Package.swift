@@ -14,6 +14,10 @@ let package = Package(
         .executable(
             name: "Fovea",
             targets: ["Fovea"]
+        ),
+        .executable(
+            name: "foveactl",
+            targets: ["foveactl"]
         )
     ],
     targets: [
@@ -51,6 +55,11 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit")
             ]
+        ),
+        .executableTarget(
+            name: "foveactl",
+            dependencies: ["FoveaCore"],
+            path: "Sources/foveactl"
         ),
         .testTarget(
             name: "FoveaCoreTests",

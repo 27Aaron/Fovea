@@ -74,20 +74,27 @@ BUILD_BASE="${SCRATCH_PATH:-${ROOT_DIR}/.build/dist}"
 cd "${ROOT_DIR}"
 
 if [[ "${UNIVERSAL}" -eq 1 ]]; then
-    echo "==> Building ${APP_NAME} (${CONFIG}, universal arm64 + x86_64)..."
+    echo "==> Building ${APP_NAME} and foveactl (${CONFIG}, universal arm64 + x86_64)..."
     swift build -c "${CONFIG}" --arch arm64 --scratch-path "${BUILD_BASE}-arm64" --product "${APP_NAME}"
     swift build -c "${CONFIG}" --arch x86_64 --scratch-path "${BUILD_BASE}-x86_64" --product "${APP_NAME}"
+    swift build -c "${CONFIG}" --arch arm64 --scratch-path "${BUILD_BASE}-arm64" --product "foveactl"
+    swift build -c "${CONFIG}" --arch x86_64 --scratch-path "${BUILD_BASE}-x86_64" --product "foveactl"
 
-    ARM64_BIN="$(swift build -c "${CONFIG}" --arch arm64 --scratch-path "${BUILD_BASE}-arm64" --show-bin-path)/${APP_NAME}"
-    X86_BIN="$(swift build -c "${CONFIG}" --arch x86_64 --scratch-path "${BUILD_BASE}-x86_64" --show-bin-path)/${APP_NAME}"
+    ARM64_DIR="$(swift build -c "${CONFIG}" --arch arm64 --scratch-path "${BUILD_BASE}-arm64" --show-bin-path)"
+    X86_DIR="$(swift build -c "${CONFIG}" --arch x86_64 --scratch-path "${BUILD_BASE}-x86_64" --show-bin-path)"
 
     mkdir -p "${DIST_DIR}"
     BUILT_BIN="${DIST_DIR}/${APP_NAME}.universal.tmp"
-    lipo -create "${ARM64_BIN}" "${X86_BIN}" -output "${BUILT_BIN}"
+    BUILT_CLI="${DIST_DIR}/foveactl.universal.tmp"
+    lipo -create "${ARM64_DIR}/${APP_NAME}" "${X86_DIR}/${APP_NAME}" -output "${BUILT_BIN}"
+    lipo -create "${ARM64_DIR}/foveactl" "${X86_DIR}/foveactl" -output "${BUILT_CLI}"
 else
-    echo "==> Building ${APP_NAME} (${CONFIG}, native $(uname -m))..."
+    echo "==> Building ${APP_NAME} and foveactl (${CONFIG}, native $(uname -m))..."
     swift build -c "${CONFIG}" --scratch-path "${BUILD_BASE}" --product "${APP_NAME}"
-    BUILT_BIN="$(swift build -c "${CONFIG}" --scratch-path "${BUILD_BASE}" --show-bin-path)/${APP_NAME}"
+    swift build -c "${CONFIG}" --scratch-path "${BUILD_BASE}" --product "foveactl"
+    BIN_DIR="$(swift build -c "${CONFIG}" --scratch-path "${BUILD_BASE}" --show-bin-path)"
+    BUILT_BIN="${BIN_DIR}/${APP_NAME}"
+    BUILT_CLI="${BIN_DIR}/foveactl"
 fi
 
 echo "==> Assembling ${APP_BUNDLE}..."
@@ -96,8 +103,10 @@ mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Resources"
 
 cp "${BUILT_BIN}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 chmod +x "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
+cp "${BUILT_CLI}" "${APP_BUNDLE}/Contents/MacOS/foveactl"
+chmod +x "${APP_BUNDLE}/Contents/MacOS/foveactl"
 if [[ "${UNIVERSAL}" -eq 1 ]]; then
-    rm -f "${BUILT_BIN}"
+    rm -f "${BUILT_BIN}" "${BUILT_CLI}"
 fi
 
 cp "${INFO_PLIST}" "${APP_BUNDLE}/Contents/Info.plist"

@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AutoBrightnessService.shared.syncWithSettings()
         EdgeCrossingService.shared.syncWithSettings()
         StandaloneVirtualDisplayManager.shared.autoCreateAtLaunch()
+        FoveaControlServer.shared.start()
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
         scheduleAlignmentProfileAutoRestoreIfNeeded()
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AutoBrightnessService.shared.stop()
         EdgeCrossingService.shared.stop()
         GlobalHotkeyService.shared.stop()
+        FoveaControlServer.shared.stop()
         DisplayManager.shared.prepareForTermination()
 
         for token in notificationTokens {

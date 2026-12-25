@@ -53,7 +53,7 @@ final class DisplayCardView: NSView {
         dimension: FoveaGestalt.iconButtonSize
     )
     private let expandChevronButton = FoveaIconButton(
-        symbolName: "chevron.down",
+        symbolName: "chevron.right",
         accessibilityLabel: FoveaL10n.tr("panel.card.expand", default: "展开详情"),
         tooltip: nil,
         pointSize: 10.5,
@@ -357,7 +357,7 @@ final class DisplayCardView: NSView {
         let apply: (Bool) -> Void = { [weak self] animated in
             guard let self, self.drawerAnimationToken == token else { return }
             self.isExpanded = targetExpanded
-            self.updateExpandChevronVisuals()
+            self.updateExpandChevronVisuals(animated: animated)
             self.isAnimatingDrawer = animated
             self.isHovered = false
             self.cardContainer.transitionState(
@@ -2085,9 +2085,8 @@ final class DisplayCardView: NSView {
         return label.isEmpty ? FoveaL10n.tr("panel.card.default", default: "默认") : label
     }
 
-    private func updateExpandChevronVisuals() {
-        let symbol = isExpanded ? "chevron.up" : "chevron.down"
-        expandChevronButton.setSymbol(symbol, pointSize: 10.5, weight: .semibold)
+    private func updateExpandChevronVisuals(animated: Bool = false) {
+        expandChevronButton.setIconRotation(expanded: isExpanded, animated: animated)
         expandChevronButton.setAccessibilityLabel(isExpanded
             ? FoveaL10n.tr("panel.card.collapse", default: "收起详情")
             : FoveaL10n.tr("panel.card.expand", default: "展开详情"))

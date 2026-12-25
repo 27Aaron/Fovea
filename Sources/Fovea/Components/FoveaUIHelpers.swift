@@ -1329,7 +1329,7 @@ final class FoveaIconButton: NSControl {
         isIconRotatedDown = expanded
         // Non-flipped coordinates: -90 deg rotates clockwise.
         let targetDegrees: CGFloat = expanded ? -90 : 0
-        if animated {
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = duration
                 ctx.timingFunction = timingFunction

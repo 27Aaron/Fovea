@@ -18,6 +18,7 @@ struct DisplayCardActions {
     var onResetColorModeToAuto: (DisplayInfo) -> Void
     var onToggleGPUDithering: (DisplayInfo, Bool) -> Void
     var onToggleHDR: (DisplayInfo, Bool) -> Void
+    var onToggleExtraBrightness: (DisplayInfo, Bool) -> Void
     var onDisableDisplay: (DisplayInfo) -> Void
     var onOpenDisplaySettings: (DisplayInfo) -> Void
 }
@@ -105,6 +106,9 @@ final class DisplayCardView: NSView {
     private let hdrRowView = NSView()
     private let hdrSwitch = NSSwitch()
     private let dividerAfterHDR = NSView()
+    private let extraBrightnessRowView = NSView()
+    private let extraBrightnessSwitch = NSSwitch()
+    private let dividerAfterExtraBrightness = NSView()
     private lazy var colorModeSection = ColorModeSectionView(settings: settings)
 
     private let statusBannerContainer = NSView()
@@ -756,6 +760,32 @@ final class DisplayCardView: NSView {
         ])
 
         configureInsetDivider(dividerAfterHDR)
+
+        let boostIcon = makeSettingRowIcon("sun.max.fill", pointSize: 12)
+        let boostLabel = makeSettingRowTitle("超亮模式 (EDR)")
+        extraBrightnessSwitch.controlSize = .small
+        extraBrightnessSwitch.target = self
+        extraBrightnessSwitch.action = #selector(handleExtraBrightnessToggled(_:))
+        extraBrightnessSwitch.translatesAutoresizingMaskIntoConstraints = false
+        extraBrightnessSwitch.setAccessibilityLabel("超亮模式 EDR")
+
+        extraBrightnessRowView.translatesAutoresizingMaskIntoConstraints = false
+        extraBrightnessRowView.isHidden = true
+        extraBrightnessRowView.toolTip = "突破 100% 亮度上限，释放 XDR/HDR 屏幕的额外动态范围余量"
+        extraBrightnessRowView.addSubview(boostIcon)
+        extraBrightnessRowView.addSubview(boostLabel)
+        extraBrightnessRowView.addSubview(extraBrightnessSwitch)
+        NSLayoutConstraint.activate([
+            extraBrightnessRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            boostIcon.leadingAnchor.constraint(equalTo: extraBrightnessRowView.leadingAnchor, constant: FoveaSpace.x2),
+            boostIcon.centerYAnchor.constraint(equalTo: extraBrightnessRowView.centerYAnchor),
+            boostLabel.leadingAnchor.constraint(equalTo: boostIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            boostLabel.centerYAnchor.constraint(equalTo: extraBrightnessRowView.centerYAnchor),
+            extraBrightnessSwitch.trailingAnchor.constraint(equalTo: extraBrightnessRowView.trailingAnchor, constant: -FoveaSpace.x2),
+            extraBrightnessSwitch.centerYAnchor.constraint(equalTo: extraBrightnessRowView.centerYAnchor)
+        ])
+
+        configureInsetDivider(dividerAfterExtraBrightness)
         configureColorModeSection()
 
         for item in [
@@ -767,6 +797,8 @@ final class DisplayCardView: NSView {
             dividerAfterHiDPI,
             hdrRowView,
             dividerAfterHDR,
+            extraBrightnessRowView,
+            dividerAfterExtraBrightness,
             colorModeSection
         ] {
             settingsGroupStack.addArrangedSubview(item)
@@ -982,18 +1014,25 @@ final class DisplayCardView: NSView {
             hdrSwitch.state = info.isHDREnabled ? .on : .off
         }
 
+        let showBoostRow = info.extraBrightnessEligible && !info.isVirtual
+        extraBrightnessRowView.isHidden = !showBoostRow
+        if showBoostRow {
+            extraBrightnessSwitch.state = info.isExtraBrightnessEnabled ? .on : .off
+        }
+
         let hasColorSection = (info.colorModeSnapshot != nil || info.gpuDitheringEnabled != nil)
         colorModeSection.isHidden = !hasColorSection
         if hasColorSection {
             colorModeSection.update(from: info)
         }
 
-        dividerAfterInput.isHidden = !(shouldShowInputs && (hasModes || showHiDPIStrip || showHDRRow || hasColorSection))
-        dividerAfterResolution.isHidden = !(hasModes && (showHiDPIStrip || showHDRRow || hasColorSection))
-        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && (showHDRRow || hasColorSection))
-        dividerAfterHDR.isHidden = !(showHDRRow && hasColorSection)
+        dividerAfterInput.isHidden = !(shouldShowInputs && (hasModes || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection))
+        dividerAfterResolution.isHidden = !(hasModes && (showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection))
+        dividerAfterHiDPI.isHidden = !(showHiDPIStrip && (showHDRRow || showBoostRow || hasColorSection))
+        dividerAfterHDR.isHidden = !(showHDRRow && (showBoostRow || hasColorSection))
+        dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showHiDPIStrip || showHDRRow || hasColorSection
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
         settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
@@ -1047,6 +1086,7 @@ final class DisplayCardView: NSView {
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
         if !hidpiRowView.isHidden { mask |= 1 << 6 }
         if !hdrRowView.isHidden { mask |= 1 << 10 }
+        if !extraBrightnessRowView.isHidden { mask |= 1 << 11 }
         if !colorModeSection.isHidden { mask |= 1 << 7 }
         if colorModeSection.isExpanded { mask |= 1 << 8 }
         if !statusBannerContainer.isHidden { mask |= 1 << 9 }
@@ -1059,7 +1099,10 @@ final class DisplayCardView: NSView {
         if brightnessSlider.minimumValue != targetMin {
             brightnessSlider.minimumValue = targetMin
         }
-        brightnessSlider.maximumValue = 100.0
+        let targetMax = Double(max(100, info.maxBrightness))
+        if brightnessSlider.maximumValue != targetMax {
+            brightnessSlider.maximumValue = targetMax
+        }
 
         let sliderValue: Double
         if subZeroAllowed && info.brightness == 0 && info.softwareDimmingFactor < 0.995 {
@@ -1083,6 +1126,16 @@ final class DisplayCardView: NSView {
                 return "\(Int(val.rounded()))%"
             }
             brightnessModeBadge.set(text: "夜间", style: .indigo)
+        } else if sliderValue > 100.5 {
+            brightnessSlider.symbolName = "sun.max.fill"
+            brightnessSlider.customFillTint = .systemOrange
+            brightnessSlider.valueFormatter = { val in
+                if val < -0.5 {
+                    return "夜间 \(Int(val.rounded()))%"
+                }
+                return "\(Int(val.rounded()))%"
+            }
+            brightnessModeBadge.set(text: "超亮", style: .orange)
         } else {
             brightnessSlider.symbolName = sliderValue <= 1 ? "sun.min" : "sun.max.fill"
             brightnessSlider.customFillTint = nil
@@ -1358,7 +1411,7 @@ final class DisplayCardView: NSView {
             let normalized = max(0.0, min(1.0, (sliderValue + 50.0) / 50.0))
             gammaFactor = 0.1 + normalized * 0.9
         } else {
-            hardwareBrightness = Int(max(0, min(100, sliderValue)).rounded())
+            hardwareBrightness = Int(max(0, min(Double(display.maxBrightness), sliderValue)).rounded())
             gammaFactor = 1.0
         }
 
@@ -1369,6 +1422,11 @@ final class DisplayCardView: NSView {
     @objc private func handleHDRSwitchToggled(_ sender: NSSwitch) {
         guard !isUpdatingControls else { return }
         actions.onToggleHDR(display, sender.state == .on)
+    }
+
+    @objc private func handleExtraBrightnessToggled(_ sender: NSSwitch) {
+        guard !isUpdatingControls else { return }
+        actions.onToggleExtraBrightness(display, sender.state == .on)
     }
 
     private func handleDisableDisplay() {

@@ -80,10 +80,19 @@ public enum BrightnessMath {
         return Int((ratio * 100.0).rounded())
     }
 
-    public static func nextStep(from current: Int, up: Bool, fine: Bool) -> Int {
-        let clamped = min(100, max(0, current))
+    public static func nextStep(from current: Int, up: Bool, fine: Bool, maxBrightness: Int = 100) -> Int {
+        let ceiling = max(100, min(200, maxBrightness))
+        let clamped = min(ceiling, max(0, current))
         if fine {
-            return min(100, max(0, clamped + (up ? fineStepPercent : -fineStepPercent)))
+            return min(ceiling, max(0, clamped + (up ? fineStepPercent : -fineStepPercent)))
+        }
+        if clamped > 100 || (up && clamped == 100 && ceiling > 100) {
+            let boostStops = stride(from: 100, through: ceiling, by: 6).map { $0 } + [ceiling]
+            if up {
+                return boostStops.first(where: { $0 > clamped }) ?? ceiling
+            } else {
+                return boostStops.last(where: { $0 < clamped }) ?? 100
+            }
         }
         if up {
             return standardStops.first(where: { $0 > clamped }) ?? 100
@@ -104,15 +113,17 @@ public enum BrightnessMath {
         }
     }
 
-    /// Steps hardware brightness and, when `allowSubZero` is true, gamma dimming (`0.1...1.0`) below 0%.
+    /// Steps hardware brightness (including EDR boost above 100%) and, when `allowSubZero` is true, gamma dimming below 0%.
     public static func stepCombined(
         brightness: Int,
         softwareDimmingFactor: Double,
         up: Bool,
         fine: Bool,
-        allowSubZero: Bool
+        allowSubZero: Bool,
+        maxBrightness: Int = 100
     ) -> StepResult {
-        let clampedBrightness = min(100, max(0, brightness))
+        let ceiling = max(100, min(200, maxBrightness))
+        let clampedBrightness = min(ceiling, max(0, brightness))
         let clampedFactor = GammaService.clampFactor(softwareDimmingFactor)
         let dimStep = fine ? subZeroFineStep : subZeroStandardStep
 
@@ -136,7 +147,7 @@ public enum BrightnessMath {
             }
         }
 
-        let nextBrightness = nextStep(from: clampedBrightness, up: up, fine: fine)
+        let nextBrightness = nextStep(from: clampedBrightness, up: up, fine: fine, maxBrightness: ceiling)
         return StepResult(
             brightness: nextBrightness,
             softwareDimmingFactor: 1.0,
@@ -350,8 +361,15 @@ public final class BrightnessService: @unchecked Sendable {
     internal func handleNativeBrightnessCallback(displayID: CGDirectDisplayID, percent: Int) {
         guard let display = displayLookup?(displayID) else { return }
         let clamped = min(100, max(0, percent))
+        // Keep boosted level intact when hardware stays pinned at 100% under EDR boost.
+        if display.brightness > 100 && clamped == 100 {
+            return
+        }
         if display.brightness != clamped {
             display.brightness = clamped
+            if display.maxBrightness > 100 {
+                BrightnessBoostService.shared.syncOverlay(for: display)
+            }
         }
     }
 
@@ -455,7 +473,8 @@ public final class BrightnessService: @unchecked Sendable {
         for display: DisplayInfo,
         duration: TimeInterval = 0.22
     ) {
-        let clampedTarget = min(100.0, max(0.0, percent))
+        let maxLevel = Double(display.maxBrightness)
+        let clampedTarget = min(maxLevel, max(0.0, percent))
         let displayID = display.displayID
         let start = liveAnimationValue[displayID] ?? Double(display.brightness)
 
@@ -515,14 +534,17 @@ public final class BrightnessService: @unchecked Sendable {
         persistSoftware: Bool,
         skipDuplicateDDC: inout Int?
     ) {
-        let clampedDouble = min(100.0, max(0.0, rawPercent))
+        let maxLevel = Double(display.maxBrightness)
+        let clampedDouble = min(maxLevel, max(0.0, rawPercent))
         let clamped = Int(clampedDouble.rounded())
+        let hardwareDouble = min(100.0, clampedDouble)
+        let hardwareInt = Int(hardwareDouble.rounded())
         let displayID = display.displayID
         display.brightness = clamped
         if clamped > 0 {
             BrightnessScreenOffController.shared.handleExternalBrightnessChange(
                 for: displayID,
-                brightness: clamped
+                brightness: min(100, clamped)
             )
         }
 
@@ -535,22 +557,38 @@ public final class BrightnessService: @unchecked Sendable {
             if clamped > 0 && display.softwareDimmingFactor < 0.999 {
                 GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
             }
-            let normalized = Float(clampedDouble / 100.0)
+            let normalized = Float(hardwareDouble / 100.0)
             ioQueue.async { [weak self] in
                 self?.writeNativeBrightnessSync(normalized, for: displayID)
+            }
+            if display.maxBrightness > 100 {
+                BrightnessBoostService.shared.syncOverlay(for: display)
             }
             return
 
         case .hdrSoftware:
             display.brightnessControlMode = .software
-            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
-            GammaService.shared.setDimmingFactor(factor, for: display, persist: false)
+            if clampedDouble > 100.0 {
+                if display.softwareDimmingFactor < 0.999 {
+                    GammaService.shared.setDimmingFactor(1.0, for: display, persist: false)
+                }
+                BrightnessBoostService.shared.syncOverlay(for: display)
+            } else {
+                if display.maxBrightness > 100 {
+                    BrightnessBoostService.shared.syncOverlay(for: display)
+                }
+                let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: hardwareDouble)
+                GammaService.shared.setDimmingFactor(factor, for: display, persist: false)
+            }
             return
 
         case .software:
             display.brightnessControlMode = .software
-            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
+            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: hardwareDouble)
             GammaService.shared.setDimmingFactor(factor, for: display, persist: persistSoftware)
+            if display.maxBrightness > 100 {
+                BrightnessBoostService.shared.syncOverlay(for: display)
+            }
             return
 
         case .ddc:
@@ -558,9 +596,12 @@ public final class BrightnessService: @unchecked Sendable {
                 GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
             }
             display.brightnessControlMode = .ddc
-            if skipDuplicateDDC != clamped {
-                skipDuplicateDDC = clamped
-                writeDDCBrightnessCoalesced(percent: clamped, for: display)
+            if skipDuplicateDDC != hardwareInt {
+                skipDuplicateDDC = hardwareInt
+                writeDDCBrightnessCoalesced(percent: hardwareInt, for: display)
+            }
+            if display.maxBrightness > 100 {
+                BrightnessBoostService.shared.syncOverlay(for: display)
             }
         }
     }
@@ -586,7 +627,8 @@ public final class BrightnessService: @unchecked Sendable {
             softwareDimmingFactor: display.softwareDimmingFactor,
             up: up,
             fine: fine,
-            allowSubZero: allowSubZero
+            allowSubZero: allowSubZero,
+            maxBrightness: display.maxBrightness
         )
 
         if stepped.isSubZeroActive {
@@ -610,13 +652,23 @@ public final class BrightnessService: @unchecked Sendable {
             setSoftwareDimming(1.0, for: display)
         }
         setBrightnessSmooth(Double(stepped.brightness), for: display, duration: 0.18)
+        let isBoosted = stepped.brightness > 100
+        let normalizedValue = Double(stepped.brightness) / Double(max(100, display.maxBrightness))
+        let subtitle: String?
+        if isBoosted {
+            subtitle = "超亮 \(stepped.brightness)%"
+        } else if display.brightnessControlMode == .software {
+            subtitle = "软件调光"
+        } else {
+            subtitle = nil
+        }
         return OSDEvent(
             kind: .brightness,
             displayID: display.displayID,
             displayName: display.name,
-            value: Double(stepped.brightness) / 100.0,
+            value: normalizedValue,
             isMuted: false,
-            subtitle: display.brightnessControlMode == .software ? "软件调光" : nil
+            subtitle: subtitle
         )
     }
 

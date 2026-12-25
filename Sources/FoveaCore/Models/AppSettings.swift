@@ -22,6 +22,8 @@ public final class AppSettings {
 
         static let ddcDisabledUUIDs = "fovea.perDisplay.ddcDisabledUUIDs"
         static let brightnessSoftwareForcedUUIDs = "fovea.perDisplay.brightnessSoftwareForcedUUIDs"
+        static let extraBrightnessEnabledUUIDs = "fovea.perDisplay.extraBrightnessEnabledUUIDs"
+        static let boostSwitchedHDRUUIDs = "fovea.perDisplay.boostSwitchedHDRUUIDs"
         static let volumeForcedUUIDs = "fovea.perDisplay.volumeForcedUUIDs"
         static let volumeDisabledUUIDs = "fovea.perDisplay.volumeDisabledUUIDs"
         static let volumeCapableUUIDs = "fovea.perDisplay.volumeCapableUUIDs"
@@ -197,6 +199,22 @@ public final class AppSettings {
 
     public func setBrightnessSoftwareForced(_ forced: Bool, for uuid: String) {
         updateStringSet(forKey: Keys.brightnessSoftwareForcedUUIDs, uuid: uuid, included: forced)
+    }
+
+    public func isExtraBrightnessEnabled(for uuid: String) -> Bool {
+        stringSet(forKey: Keys.extraBrightnessEnabledUUIDs).contains(uuid)
+    }
+
+    public func setExtraBrightnessEnabled(_ enabled: Bool, for uuid: String) {
+        updateStringSet(forKey: Keys.extraBrightnessEnabledUUIDs, uuid: uuid, included: enabled)
+    }
+
+    public func didBoostEnableHDR(for uuid: String) -> Bool {
+        stringSet(forKey: Keys.boostSwitchedHDRUUIDs).contains(uuid)
+    }
+
+    public func setDidBoostEnableHDR(_ switched: Bool, for uuid: String) {
+        updateStringSet(forKey: Keys.boostSwitchedHDRUUIDs, uuid: uuid, included: switched)
     }
 
     public func isVolumeForced(for uuid: String) -> Bool {

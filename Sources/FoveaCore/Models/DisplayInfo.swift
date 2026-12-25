@@ -47,12 +47,27 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != availableModes { emitChange() } }
     }
 
+    private var _maxBrightness: Int
+    /// Clamped to `100...200`; exceeds `100` only while Extra Brightness (EDR boost) is active.
+    public var maxBrightness: Int {
+        get { _maxBrightness }
+        set {
+            let clamped = min(200, max(100, newValue))
+            guard clamped != _maxBrightness else { return }
+            _maxBrightness = clamped
+            if _brightness > clamped {
+                _brightness = clamped
+            }
+            emitChange()
+        }
+    }
+
     private var _brightness: Int
-    /// Clamped to `0...100`.
+    /// Clamped to `0...maxBrightness`.
     public var brightness: Int {
         get { _brightness }
         set {
-            let clamped = min(100, max(0, newValue))
+            let clamped = min(_maxBrightness, max(0, newValue))
             guard clamped != _brightness else { return }
             _brightness = clamped
             emitChange()
@@ -124,6 +139,14 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != isHDREnabled { emitChange() } }
     }
 
+    public var extraBrightnessEligible: Bool {
+        didSet { if oldValue != extraBrightnessEligible { emitChange() } }
+    }
+
+    public var isExtraBrightnessEnabled: Bool {
+        didSet { if oldValue != isExtraBrightnessEnabled { emitChange() } }
+    }
+
     public var currentInputSource: DDCInputSource? {
         didSet { if oldValue != currentInputSource { emitChange() } }
     }
@@ -179,6 +202,7 @@ public final class DisplayInfo: Identifiable {
         currentMode: DisplayMode? = nil,
         availableModes: [DisplayMode] = [],
         brightness: Int = 50,
+        maxBrightness: Int = 100,
         softwareDimmingFactor: Double = 1.0,
         brightnessControlMode: BrightnessControlMode = .software,
         volume: Int = 50,
@@ -191,6 +215,8 @@ public final class DisplayInfo: Identifiable {
         brightnessSoftwareForcedByUser: Bool = false,
         hdrSupported: Bool = false,
         isHDREnabled: Bool = false,
+        extraBrightnessEligible: Bool = false,
+        isExtraBrightnessEnabled: Bool = false,
         currentInputSource: DDCInputSource? = nil,
         supportedInputSources: [DDCInputSource] = DDCInputSource.standardSources,
         isHiDPIOverrideEnabled: Bool = false,
@@ -215,7 +241,9 @@ public final class DisplayInfo: Identifiable {
         self.nativeHeight = nativeHeight
         self.currentMode = currentMode
         self.availableModes = availableModes
-        self._brightness = min(100, max(0, brightness))
+        let clampedMax = min(200, max(100, maxBrightness))
+        self._maxBrightness = clampedMax
+        self._brightness = min(clampedMax, max(0, brightness))
         self._softwareDimmingFactor = softwareDimmingFactor.isFinite
             ? min(1.0, max(0.1, softwareDimmingFactor))
             : 1.0
@@ -230,6 +258,8 @@ public final class DisplayInfo: Identifiable {
         self.brightnessSoftwareForcedByUser = brightnessSoftwareForcedByUser
         self.hdrSupported = hdrSupported
         self.isHDREnabled = isHDREnabled
+        self.extraBrightnessEligible = extraBrightnessEligible
+        self.isExtraBrightnessEnabled = isExtraBrightnessEnabled
         self.currentInputSource = currentInputSource
         self.supportedInputSources = supportedInputSources
         self.isHiDPIOverrideEnabled = isHiDPIOverrideEnabled

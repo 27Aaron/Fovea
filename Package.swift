@@ -39,6 +39,8 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
+                .linkedFramework("Metal"),
+                .linkedFramework("QuartzCore"),
                 .linkedFramework("ServiceManagement")
             ]
         ),

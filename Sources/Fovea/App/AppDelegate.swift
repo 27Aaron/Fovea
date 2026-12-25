@@ -279,6 +279,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onToggleHDR: { [weak self] display, enabled in
                 self?.handleToggleHDR(display: display, enabled: enabled)
             },
+            onToggleExtraBrightness: { [weak self] display, enabled in
+                self?.handleToggleExtraBrightness(display: display, enabled: enabled)
+            },
             onDisableDisplay: { [weak self] display in
                 self?.handleDisableDisplay(display)
             },
@@ -802,6 +805,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             card?.syncUI(from: display)
             if !ok {
                 card?.showTransientMessage("切换 HDR 状态失败，请确认显示器与线缆支持 HDR", isError: true)
+            }
+        }
+    }
+
+    private func handleToggleExtraBrightness(display: DisplayInfo, enabled: Bool) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await BrightnessBoostService.shared.setEnabled(enabled, for: display)
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            card?.syncUI(from: display)
+            if !ok {
+                card?.showTransientMessage("当前显示器暂无可用 EDR 超亮余量", isError: true)
             }
         }
     }

@@ -419,6 +419,15 @@ final class FoveaPillSlider: NSControl {
             NSBezierPath(roundedRect: tickRect, xRadius: 0.75, yRadius: 0.75).fill()
         }
 
+        if minimumValue < 100 && maximumValue > 100 {
+            let sdrTopFrac = (100 - minimumValue) / (maximumValue - minimumValue)
+            let sdrTopX = rect.minX + radius + CGFloat(sdrTopFrac) * (rect.width - rect.height)
+            let tickRect = NSRect(x: sdrTopX - 0.75, y: rect.minY + 5, width: 1.5, height: rect.height - 10)
+            let tickColor = (isDark ? NSColor.white : NSColor.black).withAlphaComponent(0.26)
+            tickColor.setFill()
+            NSBezierPath(roundedRect: tickRect, xRadius: 0.75, yRadius: 0.75).fill()
+        }
+
         // Keep fill at least one pill-diameter wide so the leading icon stays inside it.
         let fillWidth = max(rect.height, rect.height + CGFloat(fraction) * (rect.width - rect.height))
         let fillRect = NSRect(x: rect.minX, y: rect.minY, width: min(rect.width, fillWidth), height: rect.height)

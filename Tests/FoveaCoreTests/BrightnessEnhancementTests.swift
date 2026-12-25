@@ -178,4 +178,60 @@ final class BrightnessEnhancementTests: XCTestCase {
         settings.setBrightnessSoftwareForced(false, for: "uuid-a")
         XCTAssertFalse(settings.isBrightnessSoftwareForced(for: "uuid-a"))
     }
+
+    func testBrightnessBoostMathMappingAndClamping() {
+        XCTAssertEqual(BrightnessBoostMath.sliderMax(potentialHeadroom: 1.0), 100)
+        XCTAssertEqual(BrightnessBoostMath.sliderMax(potentialHeadroom: 1.05), 100)
+        XCTAssertEqual(BrightnessBoostMath.sliderMax(potentialHeadroom: 1.6), 160)
+        XCTAssertEqual(BrightnessBoostMath.sliderMax(potentialHeadroom: 3.5), 200)
+
+        XCTAssertEqual(
+            BrightnessBoostMath.overlayFactor(brightness: 100, sliderMax: 160, currentEDR: 1.6, potentialHeadroom: 1.6),
+            1.0,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            BrightnessBoostMath.overlayFactor(brightness: 130, sliderMax: 160, currentEDR: 1.0, potentialHeadroom: 1.6),
+            BrightnessBoostMath.pendingHDRBrightnessFactor,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            BrightnessBoostMath.overlayFactor(brightness: 160, sliderMax: 160, currentEDR: 1.6, potentialHeadroom: 1.6),
+            1.6,
+            accuracy: 0.0001
+        )
+
+        XCTAssertEqual(BrightnessBoostMath.externalBoostFactor(brightness: 100, sliderMax: 160), 1.0, accuracy: 0.0001)
+        let maxExt = BrightnessBoostMath.externalBoostFactor(brightness: 160, sliderMax: 160)
+        XCTAssertEqual(maxExt, pow(4.0, 1.0 / 2.2), accuracy: 0.0001)
+    }
+
+    func testGammaTableBoostScalingPreservesHeadroomAboveOne() {
+        let identity = GammaTable.identity(size: 5)
+        let boosted = identity.scaledForBoost(by: 1.5)
+        XCTAssertEqual(boosted.red[0], 0.0, accuracy: 0.0001)
+        XCTAssertEqual(boosted.red[4], 1.5, accuracy: 0.0001)
+        XCTAssertEqual(boosted.green[2], 0.75, accuracy: 0.0001)
+    }
+
+    func testBrightnessMathStepsIntoBoostRegion() {
+        XCTAssertEqual(BrightnessMath.nextStep(from: 100, up: true, fine: false, maxBrightness: 160), 106)
+        XCTAssertEqual(BrightnessMath.nextStep(from: 158, up: true, fine: false, maxBrightness: 160), 160)
+        XCTAssertEqual(BrightnessMath.nextStep(from: 106, up: false, fine: false, maxBrightness: 160), 100)
+        XCTAssertEqual(BrightnessMath.nextStep(from: 100, up: false, fine: false, maxBrightness: 160), 94)
+
+        let info = DisplayInfo(
+            displayID: 99,
+            displayUUID: "boost-uuid",
+            name: "XDR",
+            vendorID: 0x0610,
+            productID: 0xA050,
+            isBuiltin: true,
+            brightness: 140,
+            maxBrightness: 160
+        )
+        XCTAssertEqual(info.brightness, 140)
+        info.maxBrightness = 100
+        XCTAssertEqual(info.brightness, 100)
+    }
 }

@@ -46,6 +46,19 @@ public struct GammaTable: Equatable, Sendable {
         )
     }
 
+    public func scaledForBoost(by factor: Double) -> GammaTable {
+        let clamped = min(4.0, max(1.0, factor))
+        if abs(clamped - 1.0) < 0.0005 {
+            return self
+        }
+        let gain = Float(clamped)
+        return GammaTable(
+            red: red.map { max(0.0, $0 * gain) },
+            green: green.map { max(0.0, $0 * gain) },
+            blue: blue.map { max(0.0, $0 * gain) }
+        )
+    }
+
     public static func identity(size: Int = GammaService.defaultTableSize) -> GammaTable {
         let count = max(2, size)
         let denom = Float(count - 1)
@@ -131,6 +144,7 @@ public final class GammaService: @unchecked Sendable {
     private let hardware: GammaHardware
     private let lock = NSLock()
     private var activeFactors: [CGDirectDisplayID: Double] = [:]
+    private var activeBoostFactors: [CGDirectDisplayID: Double] = [:]
     private var blankedDisplays: Set<CGDirectDisplayID> = []
     private var displayGenerations: [CGDirectDisplayID: UInt64] = [:]
     private var baselineTables: [CGDirectDisplayID: GammaTable] = [:]
@@ -191,24 +205,63 @@ public final class GammaService: @unchecked Sendable {
         lock.withLock { activeFactors[displayID] ?? 1.0 }
     }
 
+    public func currentBoostFactor(for displayID: CGDirectDisplayID) -> Double {
+        lock.withLock { activeBoostFactors[displayID] ?? 1.0 }
+    }
+
+    /// Scales an external HDR display's transfer table above 1.0 while preserving its ICC baseline LUT.
+    public func setBoostFactor(_ factor: Double, for displayID: CGDirectDisplayID) {
+        let clamped = min(4.0, max(1.0, factor))
+        let isIdentity = abs(clamped - 1.0) < 0.001
+
+        let (generation, dimFactor, isBlanked): (UInt64, Double, Bool) = lock.withLock {
+            if isIdentity {
+                activeBoostFactors.removeValue(forKey: displayID)
+            } else {
+                activeBoostFactors[displayID] = clamped
+            }
+            return (
+                displayGenerations[displayID] ?? 0,
+                activeFactors[displayID] ?? 1.0,
+                blankedDisplays.contains(displayID)
+            )
+        }
+
+        queue.async { [self] in
+            guard self.isCurrentGeneration(generation, for: displayID) else { return }
+            guard !isBlanked else { return }
+            if isIdentity && abs(dimFactor - 1.0) < 0.001 {
+                self.restoreDisplayOnQueue(displayID)
+            } else if !isIdentity {
+                self.applyBoostOnQueue(factor: clamped, for: displayID)
+            } else {
+                self.applyDimmingOnQueue(factor: dimFactor, for: displayID)
+            }
+        }
+    }
+
     public func applyDimming(factor: Double, for displayID: CGDirectDisplayID) {
         let clamped = Self.clampFactor(factor)
         let shouldRestore = abs(clamped - 1.0) < 0.001
 
-        let generation: UInt64 = lock.withLock {
+        let (generation, activeBoost): (UInt64, Double) = lock.withLock {
             blankedDisplays.remove(displayID)
             if shouldRestore {
                 activeFactors.removeValue(forKey: displayID)
             } else {
                 activeFactors[displayID] = clamped
             }
-            return displayGenerations[displayID] ?? 0
+            return (displayGenerations[displayID] ?? 0, activeBoostFactors[displayID] ?? 1.0)
         }
 
         queue.async { [self] in
             guard self.isCurrentGeneration(generation, for: displayID) else { return }
             if shouldRestore {
-                self.restoreDisplayOnQueue(displayID)
+                if activeBoost > 1.001 {
+                    self.applyBoostOnQueue(factor: activeBoost, for: displayID)
+                } else {
+                    self.restoreDisplayOnQueue(displayID)
+                }
             } else {
                 self.applyDimmingOnQueue(factor: clamped, for: displayID)
             }
@@ -253,6 +306,7 @@ public final class GammaService: @unchecked Sendable {
     public func resetDisplay(_ displayID: CGDirectDisplayID) {
         let generation: UInt64 = lock.withLock {
             activeFactors.removeValue(forKey: displayID)
+            activeBoostFactors.removeValue(forKey: displayID)
             blankedDisplays.remove(displayID)
             return displayGenerations[displayID] ?? 0
         }
@@ -267,6 +321,7 @@ public final class GammaService: @unchecked Sendable {
         lock.withLock {
             displayGenerations[displayID] = (displayGenerations[displayID] ?? 0) &+ 1
             activeFactors.removeValue(forKey: displayID)
+            activeBoostFactors.removeValue(forKey: displayID)
             blankedDisplays.remove(displayID)
         }
         queue.async { [self] in
@@ -277,11 +332,13 @@ public final class GammaService: @unchecked Sendable {
         }
     }
 
-    /// Re-captures fresh ICC baselines when macOS updates color profiles, then reapplies active dimming or blanking.
+    /// Re-captures fresh ICC baselines when macOS updates color profiles, then reapplies active dimming, boost, or blanking.
     public func reapplyAllActive() {
         queue.async { [self] in
-            let (factors, blanked) = self.lock.withLock { (self.activeFactors, self.blankedDisplays) }
-            let allIDs = Set(factors.keys).union(blanked)
+            let (factors, boosts, blanked) = self.lock.withLock {
+                (self.activeFactors, self.activeBoostFactors, self.blankedDisplays)
+            }
+            let allIDs = Set(factors.keys).union(boosts.keys).union(blanked)
             guard !allIDs.isEmpty else { return }
             for displayID in allIDs {
                 if let live = self.hardware.captureTable(for: displayID), live.isValid, live.hasNonZeroSignal {
@@ -294,6 +351,8 @@ public final class GammaService: @unchecked Sendable {
                 }
                 if blanked.contains(displayID) {
                     self.applyBlankingOnQueue(for: displayID)
+                } else if let boost = boosts[displayID], boost > 1.001 {
+                    self.applyBoostOnQueue(factor: boost, for: displayID)
                 } else if let factor = factors[displayID] {
                     self.applyDimmingOnQueue(factor: factor, for: displayID)
                 }
@@ -311,6 +370,7 @@ public final class GammaService: @unchecked Sendable {
             let baselines: [CGDirectDisplayID: GammaTable] = self.lock.withLock {
                 let copy = self.baselineTables
                 self.activeFactors.removeAll()
+                self.activeBoostFactors.removeAll()
                 self.blankedDisplays.removeAll()
                 self.baselineTables.removeAll()
                 self.lastAppliedTables.removeAll()
@@ -356,6 +416,16 @@ public final class GammaService: @unchecked Sendable {
         if hardware.applyTable(scaled, to: displayID) {
             lock.withLock {
                 lastAppliedTables[displayID] = scaled
+            }
+        }
+    }
+
+    private func applyBoostOnQueue(factor: Double, for displayID: CGDirectDisplayID) {
+        let baseline = ensureBaselineOnQueue(for: displayID)
+        let boosted = baseline.scaledForBoost(by: factor)
+        if hardware.applyTable(boosted, to: displayID) {
+            lock.withLock {
+                lastAppliedTables[displayID] = boosted
             }
         }
     }

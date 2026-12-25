@@ -166,6 +166,7 @@ public final class DisplayManager {
         MediaKeyService.shared.stop()
         GlobalHotkeyService.shared.stop()
         BrightnessService.shared.stopObservingAllNativeBrightness()
+        BrightnessBoostService.shared.prepareForTermination()
         onWillTerminate?()
         BrightnessScreenOffController.shared.restoreAllSoftBlanked()
         _ = DisplayPowerService.shared.restoreTrackedDisabledSync(allowUntrackedHeadlessFallback: true)
@@ -350,6 +351,7 @@ public final class DisplayManager {
     public func refreshDisplayControls(for display: DisplayInfo) {
         onPopulateHiDPIState?(display)
         DisplayHDRService.shared.refreshHDRState(for: display)
+        BrightnessBoostService.shared.refreshEligibility(for: display)
         if display.brightnessControlMode == .software || display.softwareDimmingFactor < 0.999 {
             GammaService.shared.restoreSavedDimming(for: display)
         }
@@ -408,6 +410,7 @@ public final class DisplayManager {
     private func invalidatePerDisplayServices(for displayID: CGDirectDisplayID) {
         DDCService.shared.clearCache(for: displayID)
         DisplayHDRService.shared.invalidate(for: displayID)
+        BrightnessBoostService.shared.invalidate(for: displayID)
         BrightnessService.shared.invalidateState(for: displayID)
         BrightnessScreenOffController.shared.invalidate(for: displayID)
         VolumeService.shared.invalidate(for: displayID)
@@ -432,6 +435,7 @@ public final class DisplayManager {
             guard !Task.isCancelled, let self else { return }
 
             self.refreshDisplays()
+            BrightnessBoostService.shared.reapplyAll(for: self.displays)
             DisplayPowerService.shared.scheduleHeadlessRecoveryCheck(reason: "wake")
             self.onDisplaysDidWake?(self.displays)
 

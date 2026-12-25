@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+### ✨ Added
+- Smooth brightness transitions, per-display HDR toggling, EDR extra brightness boost, auto-brightness sync, and combined multi-display nits matching.
+- Live current, peak, and full-screen average luminance (nit) readouts on sliders and display cards with manual peak-nits calibration in Settings.
+- Display rotation, set-as-main-display toggle, built-in notch hiding, ICC color profile and reference preset switching, and a stepped resolution scaling slider.
+- Multi-display presets (save, apply, update) and standalone virtual displays.
+- Pinned system tools bar (Dark Mode, Night Shift, True Tone, Keep-Awake) plus menu bar scroll-to-adjust brightness and quick context menu.
+- Smooth cursor edge crossing across displays, KVM input-switch disconnect handling, and docked built-in display shutoff.
+- Zero-Accessibility global action and preset hotkeys with multi-target brightness and volume key routing.
+- Local Unix-socket IPC server, `foveactl` CLI tool, and Apple Shortcuts (`AppIntents`) support.
+- Full localization across 11 languages (`de`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `pt-BR`, `ru`, `zh-Hans`, `zh-Hant`) with compile-time string catalog checks.
+- Interactive glass brightness OSD, global-hotkey glass toasts, and fixed-width glass display identifier cards with rich hardware telemetry.
+
+### 🔄 Changed
+- Redesigned Settings (`General`, `Shortcuts`, `Displays`) into unified macOS-native grouped cards with clearer hierarchy, EDID diagonal display, and streamlined calibration labels.
+- Refined menu bar panel affordances, capsule scaling slider, disclosure chevron consistency, scroll edge fades, and color mode row alignment and contrast.
+- Streamlined the screen-alignment floating HUD with unified action grouping, merged revert actions, and context-aware shortcut hints.
+
+### 🐛 Fixed
+- Fixed nested drawer collapse leaving blank space below the color mode section and clamped scroll bounds when cards shrink.
+- Hardened DDC/CI channel pairing, operation queues, hardware volume clamping, and low-end software dimming blend with live DDC preview.
+- Hardened media-key event tap latch/watchdog, display soft-power recovery, portrait HiDPI geometry, VRR wake topology, and single-instance locking with anonymized log UUIDs.
+- Fixed stale hover highlights, unsolicited initial focus rings on the alignment HUD, slider value alignment, and scaling changes firing before slider release.
+
 ## [0.1.0] - 2026-12-24
 
 ### ✨ Added
@@ -27,5 +52,6 @@
 - Fixed media key event tap recovery, panel dismissal on focus loss, keyboard focus/VoiceOver accessibility, and menu bar popup coordinates.
 - Mirrored core diagnostics to the rolling file logger, guarded quit cleanup against duplicate execution, and reduced idle Accessibility polling wakeups.
 
-[Unreleased]: https://github.com/27Aaron/Fovea/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/27Aaron/Fovea/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/27Aaron/Fovea/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/27Aaron/Fovea/releases/tag/v0.1.0

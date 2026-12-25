@@ -649,7 +649,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         nameLabel.font = FoveaTypography.cardTitle
         nameLabel.textColor = .labelColor
 
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
         let versionLabel = NSTextField(labelWithString: "v\(version)")
         versionLabel.font = FoveaTypography.monoMeta
         versionLabel.textColor = .tertiaryLabelColor

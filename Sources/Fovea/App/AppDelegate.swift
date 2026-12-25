@@ -1077,7 +1077,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #else
         let arch = "unknown"
         #endif
-        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
         let settings = AppSettings.shared
 
         let colorLines = DisplayManager.shared.displays.map { display -> String in

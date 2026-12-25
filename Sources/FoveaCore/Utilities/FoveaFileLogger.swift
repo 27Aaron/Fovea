@@ -68,7 +68,7 @@ public enum FoveaBuildInfo {
                 return trimmed
             }
         }
-        return "0.1.0"
+        return "0.2.0"
     }
 
     public static func gitCommit(bundle: Bundle = .main) -> String {

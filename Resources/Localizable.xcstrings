@@ -345,7 +345,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拖动或方向键微调 · ⌥ 精细 · Tab 切缝 · 1/2/3 对齐 · 空格隐藏 · ⌘Z 撤销"
+            "value": "拖动或方向键微调 · ⌥ 精细 · Tab 切换接缝 · 1/2/3 对齐 · 空格隐藏辅助线 · ⌘Z 撤销"
           }
         },
         "zh-Hant": {

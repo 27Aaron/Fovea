@@ -44,13 +44,14 @@ final class AlignmentControlPillPanel: NSPanel {
     private let centerButton = FoveaActionPillButton(title: FoveaL10n.tr("align.center", default: "居中"), symbolName: "align.vertical.center", height: 26, style: .inline)
     private let trailingButton = FoveaActionPillButton(title: FoveaL10n.tr("align.bottom", default: "底对齐"), symbolName: "align.vertical.bottom", height: 26, style: .inline)
     private let swapButton = FoveaActionPillButton(title: FoveaL10n.tr("align.swap", default: "互换"), symbolName: "arrow.left.arrow.right")
+    private let historyGroup = FoveaInsetGroupView()
     private let undoButton = FoveaIconButton(
         symbolName: "arrow.uturn.backward",
         accessibilityLabel: FoveaL10n.tr("app.menu.undo", default: "撤销"),
         tooltip: FoveaL10n.tr("align.undo_tooltip", default: "撤销 (⌘Z)"),
         pointSize: 11.5,
         weight: .medium,
-        dimension: FoveaGestalt.actionButtonHeight
+        dimension: 26
     )
     private let redoButton = FoveaIconButton(
         symbolName: "arrow.uturn.forward",
@@ -58,11 +59,13 @@ final class AlignmentControlPillPanel: NSPanel {
         tooltip: FoveaL10n.tr("align.redo_tooltip", default: "重做 (⇧⌘Z)"),
         pointSize: 11.5,
         weight: .medium,
-        dimension: FoveaGestalt.actionButtonHeight
+        dimension: 26
     )
-    private let restoreSavedButton = FoveaActionPillButton(title: FoveaL10n.tr("align.restore_saved", default: "恢复已存"), symbolName: "bookmark.fill")
-    private let resetButton = FoveaActionPillButton(title: FoveaL10n.tr("align.reset", default: "还原"), symbolName: "gobackward")
+    private let revertButton = FoveaActionPillButton(title: FoveaL10n.tr("align.reset", default: "还原"), symbolName: "gobackward")
     private let doneButton = FoveaActionPillButton(title: FoveaL10n.tr("common.done", default: "完成"), symbolName: "checkmark", style: .primary)
+
+    private var canRestoreSavedState = false
+    private var canResetState = false
 
     private var seamIDs: [String] = []
     private var seamMenuItems: [(id: String, title: String, isActive: Bool)] = []
@@ -127,6 +130,13 @@ final class AlignmentControlPillPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    override func makeKey() {
+        super.makeKey()
+        if let root = contentView, firstResponder !== root {
+            makeFirstResponder(root)
+        }
+    }
+
     func update(
         seams: [DisplaySeam],
         activeSeam: DisplaySeam?,
@@ -187,22 +197,23 @@ final class AlignmentControlPillPanel: NSPanel {
 
         undoButton.isEnabled = canUndo
         redoButton.isEnabled = canRedo
-        restoreSavedButton.isHidden = !canRestoreSaved
-        restoreSavedButton.isEnabled = canRestoreSaved
-        resetButton.isEnabled = canReset
-        resetButton.configure(
-            title: FoveaL10n.tr("align.reset", default: "还原"),
-            symbolName: "gobackward",
-            active: canReset,
-            accent: .systemOrange
-        )
-        resetButton.toolTip = canReset ? FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改") : nil
+        canRestoreSavedState = canRestoreSaved
+        canResetState = canReset
+        updateRevertButton()
 
         if overlaysHidden {
             hintLabel.stringValue = FoveaL10n.tr("align.hint_hidden", default: "辅助层已隐藏 · 按空格恢复")
             hintLabel.textColor = NSColor.systemOrange
         } else {
-            hintLabel.stringValue = FoveaL10n.tr("align.hint_default", default: "拖动或方向键微调 · ⌥ 精细 · Tab 切缝 · 1/2/3 对齐 · 空格隐藏 · ⌘Z 撤销")
+            let fullHint = FoveaL10n.tr("align.hint_default", default: "拖动或方向键微调 · ⌥ 精细 · Tab 切换接缝 · 1/2/3 对齐 · 空格隐藏辅助线 · ⌘Z 撤销")
+            if seams.count > 1 {
+                hintLabel.stringValue = fullHint
+            } else {
+                let parts = fullHint
+                    .components(separatedBy: " · ")
+                    .filter { !$0.hasPrefix("Tab ") }
+                hintLabel.stringValue = parts.joined(separator: " · ")
+            }
             hintLabel.textColor = FoveaColor.subtleSubtitle
         }
 
@@ -305,6 +316,7 @@ final class AlignmentControlPillPanel: NSPanel {
             self?.layoutGlassLayers()
         }
         contentView = root
+        initialFirstResponder = root
 
         effectView.material = .hudWindow
         effectView.blendingMode = .behindWindow
@@ -399,19 +411,25 @@ final class AlignmentControlPillPanel: NSPanel {
         undoButton.action = #selector(handleUndo)
         redoButton.target = self
         redoButton.action = #selector(handleRedo)
-        restoreSavedButton.toolTip = FoveaL10n.tr("align.restore_saved_tooltip", default: "恢复上次保存的排列")
-        restoreSavedButton.onClick = { [weak self] in self?.actions.onRestoreSaved() }
-        restoreSavedButton.isHidden = true
-        resetButton.toolTip = FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改")
-        resetButton.onClick = { [weak self] in self?.actions.onReset() }
+        revertButton.onClick = { [weak self] in self?.handleRevertClick() }
 
         doneButton.configure(title: FoveaL10n.tr("common.done", default: "完成"), symbolName: "checkmark", active: true, accent: .controlAccentColor)
         doneButton.onClick = { [weak self] in self?.actions.onFinish() }
 
-        let historyStack = NSStackView(views: [undoButton, redoButton])
+        let historyDiv = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 14)
+        let historyStack = NSStackView(views: [undoButton, historyDiv, redoButton])
         historyStack.orientation = .horizontal
         historyStack.alignment = .centerY
         historyStack.spacing = 2
+        historyStack.translatesAutoresizingMaskIntoConstraints = false
+        historyGroup.translatesAutoresizingMaskIntoConstraints = false
+        historyGroup.addSubview(historyStack)
+        NSLayoutConstraint.activate([
+            historyGroup.heightAnchor.constraint(equalToConstant: FoveaGestalt.actionButtonHeight),
+            historyStack.leadingAnchor.constraint(equalTo: historyGroup.leadingAnchor, constant: 2),
+            historyStack.trailingAnchor.constraint(equalTo: historyGroup.trailingAnchor, constant: -2),
+            historyStack.centerYAnchor.constraint(equalTo: historyGroup.centerYAnchor)
+        ])
 
         let actionSpacer = NSView()
         actionSpacer.translatesAutoresizingMaskIntoConstraints = false
@@ -421,9 +439,8 @@ final class AlignmentControlPillPanel: NSPanel {
             quickAlignGroup,
             swapButton,
             actionSpacer,
-            historyStack,
-            restoreSavedButton,
-            resetButton,
+            historyGroup,
+            revertButton,
             doneButton
         ])
         buttonRow.orientation = .horizontal
@@ -527,6 +544,81 @@ final class AlignmentControlPillPanel: NSPanel {
         actions.onRedo()
     }
 
+    private func updateRevertButton() {
+        let canRevert = canResetState || canRestoreSavedState
+        revertButton.isEnabled = canRevert
+        if canResetState && canRestoreSavedState {
+            revertButton.configure(
+                title: FoveaL10n.tr("align.reset", default: "还原") + " ▾",
+                symbolName: "gobackward",
+                active: true,
+                accent: .systemOrange
+            )
+            revertButton.toolTip = FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改")
+        } else if canResetState {
+            revertButton.configure(
+                title: FoveaL10n.tr("align.reset", default: "还原"),
+                symbolName: "gobackward",
+                active: true,
+                accent: .systemOrange
+            )
+            revertButton.toolTip = FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改")
+        } else if canRestoreSavedState {
+            revertButton.configure(
+                title: FoveaL10n.tr("align.restore_saved", default: "恢复已存"),
+                symbolName: "bookmark.fill",
+                active: false
+            )
+            revertButton.toolTip = FoveaL10n.tr("align.restore_saved_tooltip", default: "恢复上次保存的排列")
+        } else {
+            revertButton.configure(
+                title: FoveaL10n.tr("align.reset", default: "还原"),
+                symbolName: "gobackward",
+                active: false
+            )
+            revertButton.toolTip = nil
+        }
+    }
+
+    private func handleRevertClick() {
+        if canResetState && canRestoreSavedState {
+            let menu = NSMenu()
+            let resetItem = NSMenuItem(
+                title: FoveaL10n.tr("align.reset_tooltip", default: "还原本次修改"),
+                action: #selector(handleResetMenuItem),
+                keyEquivalent: ""
+            )
+            resetItem.target = self
+            menu.addItem(resetItem)
+
+            let restoreItem = NSMenuItem(
+                title: FoveaL10n.tr("align.restore_saved_tooltip", default: "恢复上次保存的排列"),
+                action: #selector(handleRestoreSavedMenuItem),
+                keyEquivalent: ""
+            )
+            restoreItem.target = self
+            menu.addItem(restoreItem)
+
+            foveaApplyMenuTypography(to: [
+                FoveaMenuRowStyle(item: resetItem, primary: resetItem.title),
+                FoveaMenuRowStyle(item: restoreItem, primary: restoreItem.title)
+            ])
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: revertButton.bounds.height + 4), in: revertButton)
+        } else if canResetState {
+            actions.onReset()
+        } else if canRestoreSavedState {
+            actions.onRestoreSaved()
+        }
+    }
+
+    @objc private func handleResetMenuItem() {
+        actions.onReset()
+    }
+
+    @objc private func handleRestoreSavedMenuItem() {
+        actions.onRestoreSaved()
+    }
+
     private func layoutGlassLayers() {
         foveaWithoutImplicitLayerActions {
             ambientWashLayer.frame = effectView.bounds
@@ -581,6 +673,12 @@ final class AlignmentControlPillPanel: NSPanel {
 private final class PillAppearanceRootView: NSView {
     var onAppearanceChanged: (() -> Void)?
     var onLayout: (() -> Void)?
+
+    override var acceptsFirstResponder: Bool { true }
+    override var focusRingType: NSFocusRingType {
+        get { .none }
+        set {}
+    }
 
     override func layout() {
         super.layout()

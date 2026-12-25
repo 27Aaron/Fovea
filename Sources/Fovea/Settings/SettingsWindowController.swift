@@ -1247,11 +1247,15 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         let identifyButton = FoveaActionPillButton(
             title: "识别屏幕",
             symbolName: "number.square",
-            height: Self.buttonHeight
+            height: Self.selectorPillHeight
         )
         identifyButton.onClick = { [weak self] in
             self?.actions.onIdentifyScreensRequested()
         }
+        identifyButton.translatesAutoresizingMaskIntoConstraints = false
+        identifyButton.setContentHuggingPriority(.required, for: .horizontal)
+        identifyButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        root.addSubview(identifyButton)
 
         let exportLogButton = FoveaActionPillButton(
             title: "导出日志",
@@ -1272,7 +1276,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
         copyDiagnosticsButton = copyButton
 
-        let footerActions = NSStackView(views: [identifyButton, exportLogButton, copyButton])
+        let footerActions = NSStackView(views: [exportLogButton, copyButton])
         footerActions.orientation = .horizontal
         footerActions.alignment = .centerY
         footerActions.spacing = FoveaGestalt.siblingGap
@@ -1286,9 +1290,12 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         NSLayoutConstraint.activate([
             selectorScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: FoveaGestalt.windowPadding),
-            selectorScroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -FoveaGestalt.windowPadding),
+            selectorScroll.trailingAnchor.constraint(equalTo: identifyButton.leadingAnchor, constant: -FoveaGestalt.siblingGap),
             selectorScroll.topAnchor.constraint(equalTo: root.topAnchor, constant: FoveaGestalt.windowPadding),
             selectorScroll.heightAnchor.constraint(equalToConstant: Self.selectorPillHeight),
+
+            identifyButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -FoveaGestalt.windowPadding),
+            identifyButton.centerYAnchor.constraint(equalTo: selectorScroll.centerYAnchor),
 
             selectorDoc.leadingAnchor.constraint(equalTo: selectorScroll.contentView.leadingAnchor),
             selectorDoc.topAnchor.constraint(equalTo: selectorScroll.contentView.topAnchor),
@@ -1507,7 +1514,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let metaText = String(
-            format: "%d×%d · Vendor 0x%04X · Product 0x%04X",
+            format: "原生 %d×%d · Vendor 0x%04X · Product 0x%04X",
             display.nativeWidth,
             display.nativeHeight,
             display.vendorID,
@@ -1570,45 +1577,64 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         } else {
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
 
-            let forceVolRow = makeDisplayToggleRow(
-                title: "强制启用 DDC 音量（只写模式）",
-                subtitle: "当显示器未响应 VCP 0x62 探测但实际支持硬件音量时开启",
-                isOn: settings.isVolumeForced(for: display.displayUUID),
-                display: display,
-                kind: .forceVolume
+            let uuid = display.displayUUID
+            let isDDCDisabled = settings.isDDCDisabled(for: uuid)
+            let isSoftBrightness = settings.isBrightnessSoftwareForced(for: uuid)
+            let currentDDCMode = isDDCDisabled ? 2 : (isSoftBrightness ? 1 : 0)
+
+            let ddcPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false)
+            let ddcMenu = NSMenu()
+            let ddcTitles = ["自动（硬件 DDC）", "仅亮度软件调光", "禁用硬件 DDC"]
+            for (idx, title) in ddcTitles.enumerated() {
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.tag = idx
+                if idx == currentDDCMode { item.state = .on }
+                ddcMenu.addItem(item)
+            }
+            ddcPopUp.setMenu(ddcMenu)
+            ddcPopUp.selectItem(withTag: currentDDCMode)
+            ddcPopUp.onSelectTag = { [weak self] tag in
+                self?.applyDDCControlMode(tag, for: uuid)
+            }
+            let ddcModeRow = wrapSettingRow(
+                iconTile: nil,
+                title: "硬件控制与调光方式",
+                subtitle: "调节亮度无反应、闪烁或卡顿时，可切换仅亮度软件调光或完全禁用 DDC",
+                control: ddcPopUp
             )
 
-            let disableVolRow = makeDisplayToggleRow(
-                title: "禁用 DDC 音量控制",
-                subtitle: "在控制面板中隐藏此显示器的音量条，并跳过音量键接管",
-                isOn: settings.isVolumeDisabled(for: display.displayUUID),
-                display: display,
-                kind: .disableVolume
+            let isVolDisabled = settings.isVolumeDisabled(for: uuid)
+            let isVolForced = settings.isVolumeForced(for: uuid)
+            let currentVolMode = isVolDisabled ? 2 : (isVolForced ? 1 : 0)
+
+            let volPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false)
+            let volMenu = NSMenu()
+            let volTitles = ["自动探测", "强制启用（兼容）", "隐藏并禁用"]
+            for (idx, title) in volTitles.enumerated() {
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.tag = idx
+                if idx == currentVolMode { item.state = .on }
+                volMenu.addItem(item)
+            }
+            volPopUp.setMenu(volMenu)
+            volPopUp.selectItem(withTag: currentVolMode)
+            volPopUp.isEnabled = !isDDCDisabled
+            volPopUp.onSelectTag = { [weak self] tag in
+                self?.applyVolumeControlMode(tag, for: uuid)
+            }
+            let volSubtitle = isDDCDisabled
+                ? "已禁用硬件 DDC，显示器硬件音量控制暂不可用"
+                : "显示器带扬声器但未显示音量条时可选强制启用，无需硬件音量则隐藏"
+            let volumeModeRow = wrapSettingRow(
+                iconTile: nil,
+                title: "显示器音量控制",
+                subtitle: volSubtitle,
+                control: volPopUp
             )
 
-            let forceSoftwareBrightnessRow = makeDisplayToggleRow(
-                title: "仅亮度强制软件调光（保留 DDC 音量与信号源）",
-                subtitle: "适用于忽略 DDC 亮度指令但仍需使用硬件音量和信号源切换的显示器",
-                isOn: settings.isBrightnessSoftwareForced(for: display.displayUUID),
-                display: display,
-                kind: .forceSoftwareBrightness
-            )
-
-            let disableDDCRow = makeDisplayToggleRow(
-                title: "禁用硬件 DDC（强制软件调光）",
-                subtitle: "若显示器 DDC/CI 固件不稳定或闪烁，可回退至纯伽马调光",
-                isOn: settings.isDDCDisabled(for: display.displayUUID),
-                display: display,
-                kind: .disableDDC
-            )
-
-            inner.addArrangedSubview(forceVolRow)
+            inner.addArrangedSubview(ddcModeRow)
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-            inner.addArrangedSubview(disableVolRow)
-            inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-            inner.addArrangedSubview(forceSoftwareBrightnessRow)
-            inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-            inner.addArrangedSubview(disableDDCRow)
+            inner.addArrangedSubview(volumeModeRow)
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(buildManualDiagonalRow(for: display))
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -1628,30 +1654,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         ])
 
         return card
-    }
-
-    private enum DisplayToggleKind: Int {
-        case forceVolume = 1
-        case disableVolume = 2
-        case disableDDC = 3
-        case forceSoftwareBrightness = 4
-    }
-
-    private func makeDisplayToggleRow(
-        title: String,
-        subtitle: String,
-        isOn: Bool,
-        display: DisplayInfo,
-        kind: DisplayToggleKind
-    ) -> NSView {
-        let toggle = NSSwitch()
-        toggle.controlSize = .small
-        toggle.state = isOn ? .on : .off
-        toggle.tag = kind.rawValue
-        toggle.identifier = NSUserInterfaceItemIdentifier(display.displayUUID)
-        toggle.target = self
-        toggle.action = #selector(handleDisplayAdvancedToggle(_:))
-        return wrapSettingRow(iconTile: nil, title: title, subtitle: subtitle, control: toggle)
     }
 
     private func makeSettingRow(
@@ -1937,9 +1939,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func buildManualDiagonalRow(for display: DisplayInfo) -> NSView {
         let uuid = display.displayUUID
         let currentInches = settings.manualDiagonalInches(for: uuid)
-        let statusText = currentInches.map { String(format: "当前覆盖：%.1f 英寸（用于对齐标尺物理刻度）", $0) }
-            ?? "自动读取 EDID 物理尺寸（若标尺比例不准可手动指定对角线英寸）"
-        let buttonTitle = currentInches.map { String(format: "%.1f″", $0) } ?? "设置英寸"
+        let statusText = currentInches.map { String(format: "当前覆盖：%.1f 英寸（用于多屏对齐物理刻度）", $0) }
+            ?? "自动读取屏幕物理尺寸；若多屏对齐比例不准，可手动指定对角线英寸"
+        let buttonTitle = currentInches.map { String(format: "%.1f 英寸", $0) } ?? "设置尺寸"
         let editBtn = FoveaActionPillButton(
             title: buttonTitle,
             symbolName: "ruler",
@@ -1950,7 +1952,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
         return wrapSettingRow(
             iconTile: nil,
-            title: "对齐标尺物理尺寸校准",
+            title: "物理尺寸校准（用于多屏对齐）",
             subtitle: statusText,
             control: editBtn
         )
@@ -2270,7 +2272,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         titleLabel.maximumNumberOfLines = 1
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let subtitleLabel = NSTextField(wrappingLabelWithString: "隐藏多余预设或新增自定义 VCP 0x60 端口码")
+        let subtitleLabel = NSTextField(wrappingLabelWithString: "隐藏多余信号源预设，或手动添加自定义端口码")
         subtitleLabel.font = FoveaTypography.caption
         subtitleLabel.textColor = FoveaColor.subtleSubtitle
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -2493,42 +2495,52 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         actions.openAccessibilitySettings()
     }
 
-    @objc private func handleDisplayAdvancedToggle(_ sender: NSSwitch) {
-        guard let uuid = sender.identifier?.rawValue,
-              let kind = DisplayToggleKind(rawValue: sender.tag) else { return }
-        let isOn = sender.state == .on
-
-        let change: DisplayAdvancedSettingChange
-        switch kind {
-        case .forceVolume:
-            change = .forceVolume(isOn)
-        case .disableVolume:
-            change = .disableVolume(isOn)
-        case .disableDDC:
-            change = .disableDDC(isOn)
-        case .forceSoftwareBrightness:
-            change = .forceSoftwareBrightness(isOn)
-        }
-
+    private func applyDisplayAdvancedChanges(_ changes: [DisplayAdvancedSettingChange], for uuid: String) {
         isUpdatingDisplayAdvancedSetting = true
         if let display = actions.currentDisplays().first(where: { $0.displayUUID == uuid }) {
-            actions.onDisplayAdvancedSettingChanged(display, change)
+            for change in changes {
+                actions.onDisplayAdvancedSettingChanged(display, change)
+            }
         } else {
-            switch change {
-            case .forceVolume(let forced):
-                settings.setVolumeForced(forced, for: uuid)
-                if forced { settings.setVolumeDisabled(false, for: uuid) }
-            case .disableVolume(let disabled):
-                settings.setVolumeDisabled(disabled, for: uuid)
-                if disabled { settings.setVolumeForced(false, for: uuid) }
-            case .disableDDC(let disabled):
-                settings.setDDCDisabled(disabled, for: uuid)
-            case .forceSoftwareBrightness(let forced):
-                settings.setBrightnessSoftwareForced(forced, for: uuid)
+            for change in changes {
+                switch change {
+                case .forceVolume(let forced):
+                    settings.setVolumeForced(forced, for: uuid)
+                    if forced { settings.setVolumeDisabled(false, for: uuid) }
+                case .disableVolume(let disabled):
+                    settings.setVolumeDisabled(disabled, for: uuid)
+                    if disabled { settings.setVolumeForced(false, for: uuid) }
+                case .disableDDC(let disabled):
+                    settings.setDDCDisabled(disabled, for: uuid)
+                case .forceSoftwareBrightness(let forced):
+                    settings.setBrightnessSoftwareForced(forced, for: uuid)
+                }
             }
         }
         isUpdatingDisplayAdvancedSetting = false
         rebuildDisplaysSelectionUI(preserveScrollPosition: true)
+    }
+
+    private func applyDDCControlMode(_ mode: Int, for uuid: String) {
+        switch mode {
+        case 1:
+            applyDisplayAdvancedChanges([.disableDDC(false), .forceSoftwareBrightness(true)], for: uuid)
+        case 2:
+            applyDisplayAdvancedChanges([.forceSoftwareBrightness(false), .disableDDC(true)], for: uuid)
+        default:
+            applyDisplayAdvancedChanges([.disableDDC(false), .forceSoftwareBrightness(false)], for: uuid)
+        }
+    }
+
+    private func applyVolumeControlMode(_ mode: Int, for uuid: String) {
+        switch mode {
+        case 1:
+            applyDisplayAdvancedChanges([.disableVolume(false), .forceVolume(true)], for: uuid)
+        case 2:
+            applyDisplayAdvancedChanges([.forceVolume(false), .disableVolume(true)], for: uuid)
+        default:
+            applyDisplayAdvancedChanges([.forceVolume(false), .disableVolume(false)], for: uuid)
+        }
     }
 
     private func setUpdateStatus(_ text: String, busy: Bool) {

@@ -28,13 +28,56 @@ func foveaContinuousRoundedMaskImage(cornerRadius: CGFloat) -> NSImage {
 }
 
 @MainActor
-final class FoveaNativeActionButton: NSButton {
+final class FoveaNativeActionButton: NSControl {
     var onClick: (() -> Void)?
+
+    var title: String {
+        didSet {
+            titleLabel.stringValue = title
+            setAccessibilityLabel(title)
+            invalidateIntrinsicContentSize()
+        }
+    }
 
     var isBusy: Bool = false {
         didSet {
+            spinner.isHidden = !isBusy
+            iconView.isHidden = isBusy || iconView.image == nil
+            if isBusy {
+                spinner.startAnimation(nil)
+            } else {
+                spinner.stopAnimation(nil)
+            }
             isEnabled = !isBusy
+            updateAppearance()
         }
+    }
+
+    override var isEnabled: Bool {
+        didSet {
+            alphaValue = isEnabled ? 1.0 : 0.45
+            if !isEnabled {
+                isHovered = false
+                isPressed = false
+            } else {
+                reconcileHoverWithPointer()
+            }
+            updateAppearance()
+        }
+    }
+
+    private let iconView = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let spinner = NSProgressIndicator()
+    private let stackView = NSStackView()
+    private let sizeStyle: NSControl.ControlSize
+    private var isProminent: Bool
+    private var trackingAreaRef: NSTrackingArea?
+    private var isHovered = false
+    private var isPressed = false
+
+    private var buttonHeight: CGFloat {
+        sizeStyle == .small ? 24 : 26
     }
 
     init(
@@ -43,22 +86,60 @@ final class FoveaNativeActionButton: NSButton {
         controlSize: NSControl.ControlSize = .regular,
         isProminent: Bool = false
     ) {
-        super.init(frame: .zero)
         self.title = title
-        bezelStyle = .push
-        self.controlSize = controlSize
-        font = controlSize == .small
+        self.sizeStyle = controlSize
+        self.isProminent = isProminent
+        super.init(frame: .zero)
+
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = FoveaGestalt.inlineControlRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.5
+
+        iconView.imageScaling = .scaleNone
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.setContentHuggingPriority(.required, for: .horizontal)
+
+        spinner.style = .spinning
+        spinner.controlSize = .mini
+        spinner.isDisplayedWhenStopped = false
+        spinner.isHidden = true
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.stringValue = title
+        titleLabel.font = sizeStyle == .small
             ? NSFont.systemFont(ofSize: 12, weight: .regular)
             : NSFont.systemFont(ofSize: 13, weight: .regular)
-        if isProminent {
-            bezelColor = .controlAccentColor
-        }
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        stackView.orientation = .horizontal
+        stackView.alignment = .centerY
+        stackView.spacing = 4
+        stackView.detachesHiddenViews = true
+        stackView.translatesAutoresizingMaskIntoConstraints = false
+        stackView.addArrangedSubview(spinner)
+        stackView.addArrangedSubview(iconView)
+        stackView.addArrangedSubview(titleLabel)
+
+        let hInset: CGFloat = sizeStyle == .small ? 9 : 11
+        addSubview(stackView)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: buttonHeight),
+            stackView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stackView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: hInset),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -hInset)
+        ])
+
         setSymbol(symbolName)
-        target = self
-        action = #selector(handlePress)
-        translatesAutoresizingMaskIntoConstraints = false
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+        updateAppearance()
     }
 
     @available(*, unavailable)
@@ -66,24 +147,187 @@ final class FoveaNativeActionButton: NSButton {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func setSymbol(_ symbolName: String?) {
-        guard let symbolName else {
-            image = nil
-            imagePosition = .noImage
-            return
-        }
-        let pointSize: CGFloat = controlSize == .small ? 11 : 12
-        let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
-        let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
-            .withSymbolConfiguration(cfg)
-        img?.isTemplate = true
-        image = img
-        imagePosition = .imageLeading
+    override var intrinsicContentSize: NSSize {
+        let hPad: CGFloat = sizeStyle == .small ? 18 : 22
+        let contentW = ceil(stackView.fittingSize.width)
+        return NSSize(width: max(48, contentW + hPad), height: buttonHeight)
     }
 
-    @objc private func handlePress() {
-        guard !isBusy else { return }
+    func setProminent(_ prominent: Bool) {
+        guard isProminent != prominent else { return }
+        isProminent = prominent
+        updateAppearance()
+    }
+
+    func setSymbol(_ symbolName: String?) {
+        guard let symbolName else {
+            iconView.image = nil
+            iconView.isHidden = true
+            invalidateIntrinsicContentSize()
+            return
+        }
+        let pointSize: CGFloat = sizeStyle == .small ? 11 : 12
+        iconView.image = foveaCenteredSymbolImage(symbolName, pointSize: pointSize, weight: .medium, boxSize: 13)
+        iconView.isHidden = isBusy
+        invalidateIntrinsicContentSize()
+        updateAppearance()
+    }
+
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = isEnabled && foveaIsPointerInsideVisibleRect
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+        if isHovered && !foveaIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled, foveaContainsEventLocation(event) else { return }
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        updateAppearance()
+    }
+
+    override var acceptsFirstResponder: Bool {
+        isEnabled && !isBusy
+    }
+
+    override var focusRingMaskBounds: NSRect {
+        bounds
+    }
+
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: FoveaGestalt.inlineControlRadius, yRadius: FoveaGestalt.inlineControlRadius).fill()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled, !isBusy else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onClick?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, !isBusy else { return false }
         onClick?()
+        return true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, !isBusy else { return }
+        isPressed = true
+        updateAppearance()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        updateAppearance()
+        guard isEnabled, !isBusy, wasPressed else { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.foveaIsDarkAppearance
+            let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            foveaWithoutImplicitLayerActions {
+                if self.isProminent {
+                    let accent = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .controlAccentColor
+                    let fill: NSColor
+                    if self.isPressed {
+                        fill = accent.blended(withFraction: 0.16, of: .black) ?? accent
+                    } else if self.isHovered {
+                        fill = accent.blended(withFraction: 0.12, of: .white) ?? accent
+                    } else {
+                        fill = accent
+                    }
+                    self.layer?.backgroundColor = fill.cgColor
+                    self.layer?.borderColor = NSColor.white.withAlphaComponent(isDark ? 0.18 : 0.12).cgColor
+                    self.layer?.shadowOpacity = 0
+                    self.titleLabel.textColor = .white
+                    self.iconView.contentTintColor = .white
+                } else if isDark {
+                    let bgAlpha: CGFloat = self.isPressed ? 0.22 : (self.isHovered ? 0.155 : 0.09)
+                    let borderAlpha: CGFloat = highContrast
+                        ? 0.34
+                        : (self.isPressed ? 0.28 : (self.isHovered ? 0.22 : 0.13))
+                    self.layer?.backgroundColor = NSColor.white.withAlphaComponent(bgAlpha).cgColor
+                    self.layer?.borderColor = NSColor.white.withAlphaComponent(borderAlpha).cgColor
+                    self.layer?.shadowOpacity = 0
+                    self.titleLabel.textColor = .labelColor
+                    self.iconView.contentTintColor = self.isHovered ? .labelColor : FoveaColor.subtleIcon
+                } else {
+                    let bgColor = self.isPressed
+                        ? NSColor(calibratedWhite: 0.90, alpha: 1.0)
+                        : (self.isHovered ? NSColor(calibratedWhite: 0.97, alpha: 1.0) : NSColor.white)
+                    self.layer?.backgroundColor = bgColor.cgColor
+                    self.layer?.borderColor = NSColor.black.withAlphaComponent(
+                        highContrast ? 0.32 : (self.isHovered || self.isPressed ? 0.18 : 0.12)
+                    ).cgColor
+                    self.layer?.shadowColor = NSColor.black.cgColor
+                    self.layer?.shadowOffset = CGSize(width: 0, height: -0.5)
+                    self.layer?.shadowRadius = 0.8
+                    self.layer?.shadowOpacity = 0.07
+                    self.titleLabel.textColor = .labelColor
+                    self.iconView.contentTintColor = self.isHovered ? .labelColor : FoveaColor.subtleIcon
+                }
+            }
+        }
     }
 }
 
@@ -817,6 +1061,11 @@ final class FoveaStatusDotView: NSView {
         NSSize(width: diameter, height: diameter)
     }
 
+    func setColor(_ color: NSColor) {
+        dotColor = color
+        updateColor()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         updateColor()
@@ -1355,7 +1604,7 @@ final class FoveaActionPillButton: NSControl {
         wantsLayer = true
         layer?.cornerRadius = style == .compactPill
             ? buttonHeight * 0.5
-            : (style == .inline ? FoveaGestalt.inlineControlRadius : FoveaGestalt.controlRadius)
+            : FoveaGestalt.inlineControlRadius
         layer?.cornerCurve = .continuous
         layer?.borderWidth = style == .inline ? 0 : 0.5
 
@@ -1578,6 +1827,25 @@ final class FoveaActionPillButton: NSControl {
                             : self.accentColor
                         self.titleLabel.textColor = fg
                         self.iconView.contentTintColor = fg
+                    } else if self.isSubduedPlaceholder {
+                        let bgAlpha: CGFloat
+                        if self.isPressed {
+                            bgAlpha = isDark ? 0.16 : 0.10
+                        } else if self.isHovered {
+                            bgAlpha = isDark ? 0.11 : 0.065
+                        } else {
+                            bgAlpha = isDark ? 0.045 : 0.032
+                        }
+                        self.layer?.backgroundColor = base.withAlphaComponent(bgAlpha).cgColor
+                        self.layer?.borderColor = base.withAlphaComponent(
+                            self.isHovered || self.isPressed ? (isDark ? 0.22 : 0.15) : (isDark ? 0.10 : 0.085)
+                        ).cgColor
+                        self.titleLabel.textColor = (self.isHovered || self.isPressed)
+                            ? .labelColor
+                            : base.withAlphaComponent(isDark ? 0.56 : 0.50)
+                        self.iconView.contentTintColor = (self.isHovered || self.isPressed)
+                            ? .labelColor
+                            : FoveaColor.subtleIcon
                     } else {
                         let bgAlpha: CGFloat
                         if self.isPressed {

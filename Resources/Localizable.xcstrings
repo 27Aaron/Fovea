@@ -3777,6 +3777,28 @@
         }
       }
     },
+    "settings.section.about": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關於"
+          }
+        }
+      }
+    },
     "settings.section.brightness": {
       "localizations": {
         "en": {
@@ -3883,6 +3905,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "硬體控制"
+          }
+        }
+      }
+    },
+    "settings.section.media_keys": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media Key Interception"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒体键接管"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "媒體鍵接管"
           }
         }
       }
@@ -4382,13 +4426,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示器高级"
+            "value": "显示器"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "顯示器進階"
+            "value": "顯示器"
           }
         }
       }

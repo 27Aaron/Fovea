@@ -47,7 +47,44 @@ private func clean(_ text: String) -> String {
     FoveaControlSanitizer.stripTerminalEscapes(text)
 }
 
+private func formatHelpRows(_ rows: [(String, String)], indent: Int = 2, gap: Int = 3) -> String {
+    let width = rows.map { $0.0.count }.max() ?? 0
+    let prefix = String(repeating: " ", count: indent)
+    return rows.map { left, right in
+        let pad = String(repeating: " ", count: max(gap, width - left.count + gap))
+        return "\(prefix)\(left)\(pad)\(right)"
+    }.joined(separator: "\n")
+}
+
 private func printUsage() {
+    let options = formatHelpRows([
+        ("--json", "Output machine-readable JSON"),
+        ("-d, --display <target>", "Display name, UUID, ID, builtin, external, main, cursor, or all"),
+        ("--socket <path>", "Override Unix socket path")
+    ])
+
+    let commands = formatHelpRows([
+        ("status", "Show displays, presets, and system tools"),
+        ("displays", "List connected displays"),
+        ("brightness [get|set <0-200>|up|down]", "Get or adjust brightness"),
+        ("volume [get|set <0-100>|up|down|mute]", "Get, adjust, or mute volume (mute [on|off])"),
+        ("input [list|set <name|hex>]", "List or switch DDC input source"),
+        ("hdr <on|off>", "Toggle display HDR mode"),
+        ("boost <on|off>", "Toggle Extra Brightness (EDR boost)"),
+        ("rotation <0|90|180|270>", "Rotate display"),
+        ("main <display>", "Set main display"),
+        ("notch <hide|show>", "Toggle built-in notch hiding"),
+        ("power <on|off|restore>", "Disable/enable display or restore all"),
+        ("preset <list|apply|save|delete> [name]", "Manage multi-display presets"),
+        ("virtual <list|create|delete> [args...]", "Manage virtual displays (create <name> <w> <h> [hz])"),
+        ("dark-mode [on|off|toggle]", "Control macOS Dark Mode"),
+        ("night-shift [on|off|toggle]", "Control Night Shift"),
+        ("true-tone [on|off|toggle]", "Control True Tone"),
+        ("keep-awake [on|off|toggle] [duration]", "Prevent sleep (15m|30m|1h|2h|4h|8h)"),
+        ("refresh", "Refresh displays and DDC state"),
+        ("skill install <claude|codex>", "Install foveactl agent skill")
+    ])
+
     let text = """
     foveactl - Control Fovea from scripts, launchers, and AI agents
 
@@ -55,30 +92,10 @@ private func printUsage() {
       foveactl [options] <command> [args...]
 
     Options:
-      --json                 Output machine-readable JSON
-      -d, --display <target> Display name, UUID, ID, builtin, external, main, cursor, or all
-      --socket <path>        Override Unix socket path
+    \(options)
 
     Commands:
-      status                                         Show displays, presets, and system tools
-      displays                                       List connected displays
-      brightness [get|set <0-200>|up|down]           Get or adjust brightness
-      volume [get|set <0-100>|up|down|mute [on|off]] Get or adjust display volume
-      input [list|set <name|hex>]                    List or switch DDC input source
-      hdr <on|off>                                   Toggle display HDR mode
-      boost <on|off>                                 Toggle Extra Brightness (EDR boost)
-      rotation <0|90|180|270>                        Rotate display
-      main <display>                                 Set main display
-      notch <hide|show>                              Toggle built-in notch hiding
-      power <on|off|restore>                         Disable/enable display or restore all
-      preset <list|apply <name>|save <name>|delete <name>>
-      virtual <list|create <name> <w> <h> [hz]|delete <name>>
-      dark-mode [on|off|toggle]                      Control macOS Dark Mode
-      night-shift [on|off|toggle]                    Control Night Shift
-      true-tone [on|off|toggle]                      Control True Tone
-      keep-awake [on|off|toggle] [15m|30m|1h|2h|4h|8h]
-      refresh                                        Refresh displays and DDC state
-      skill install <claude|codex>                   Install foveactl agent skill
+    \(commands)
     """
     print(text)
 }

@@ -290,6 +290,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onSetAsMainDisplay: { [weak self] display in
                 self?.handleSetAsMainDisplay(display)
             },
+            onToggleHideNotch: { [weak self] display, hide in
+                self?.handleToggleHideNotch(display: display, hide: hide)
+            },
             onDisableDisplay: { [weak self] display in
                 self?.handleDisableDisplay(display)
             },
@@ -873,6 +876,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 card?.showTransientMessage("已将「\(display.name)」设为主显示器")
             } else {
                 card?.showTransientMessage("切换主显示器失败", isError: true)
+            }
+        }
+    }
+
+    private func handleToggleHideNotch(display: DisplayInfo, hide: Bool) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await NotchModeService.setNotchHidden(hide, for: display)
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            card?.syncUI(from: display)
+            if !ok {
+                card?.showTransientMessage("未找到对应的 16:10 隐藏刘海分辨率", isError: true)
             }
         }
     }

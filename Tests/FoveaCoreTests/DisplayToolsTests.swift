@@ -32,4 +32,47 @@ final class DisplayToolsTests: XCTestCase {
             ArrangementMath.TargetOrigin(displayID: 3, x: -3432, y: 300)
         ])
     }
+
+    func testNotchModeDetectionAndTwinSelection() {
+        let nativeFull = DisplayMode(
+            id: 1, width: 3024, height: 1964, pixelWidth: 3024, pixelHeight: 1964,
+            refreshRate: 120, isHiDPI: false, isNative: true, isVariableRefresh: true
+        )
+        let notchedHiDPI = DisplayMode(
+            id: 2, width: 1512, height: 982, pixelWidth: 3024, pixelHeight: 1964,
+            refreshRate: 120, isHiDPI: true, isNative: false, isVariableRefresh: true
+        )
+        let letterbox60 = DisplayMode(
+            id: 3, width: 1512, height: 945, pixelWidth: 3024, pixelHeight: 1890,
+            refreshRate: 60, isHiDPI: true, isNative: false, isVariableRefresh: false
+        )
+        let letterbox120VRR = DisplayMode(
+            id: 4, width: 1512, height: 945, pixelWidth: 3024, pixelHeight: 1890,
+            refreshRate: 120, isHiDPI: true, isNative: false, isVariableRefresh: true
+        )
+
+        let modes = [nativeFull, notchedHiDPI, letterbox60, letterbox120VRR]
+        let aspect = NotchModeMath.nativeAspect(from: modes, fallbackWidth: 3024, fallbackHeight: 1964)
+        XCTAssertTrue(NotchModeMath.isNotchedPanelAspect(aspect))
+        XCTAssertFalse(NotchModeMath.isNotchedPanelAspect(16.0 / 10.0))
+        XCTAssertFalse(NotchModeMath.isNotchedPanelAspect(16.0 / 9.0))
+        XCTAssertFalse(NotchModeMath.isNotchHidden(currentMode: notchedHiDPI, nativeAspect: aspect))
+        XCTAssertTrue(NotchModeMath.isNotchHidden(currentMode: letterbox120VRR, nativeAspect: aspect))
+
+        let hideTarget = NotchModeMath.targetMode(
+            hidingNotch: true,
+            currentMode: notchedHiDPI,
+            availableModes: modes,
+            nativeAspect: aspect
+        )
+        XCTAssertEqual(hideTarget?.id, 4)
+
+        let showTarget = NotchModeMath.targetMode(
+            hidingNotch: false,
+            currentMode: letterbox120VRR,
+            availableModes: modes,
+            nativeAspect: aspect
+        )
+        XCTAssertEqual(showTarget?.id, 2)
+    }
 }

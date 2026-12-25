@@ -21,6 +21,7 @@ struct DisplayCardActions {
     var onToggleExtraBrightness: (DisplayInfo, Bool) -> Void
     var onSelectRotation: (DisplayInfo, DisplayRotation) -> Void
     var onSetAsMainDisplay: (DisplayInfo) -> Void
+    var onToggleHideNotch: (DisplayInfo, Bool) -> Void
     var onDisableDisplay: (DisplayInfo) -> Void
     var onOpenDisplaySettings: (DisplayInfo) -> Void
 }
@@ -105,6 +106,9 @@ final class DisplayCardView: NSView {
     private let orientationDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
     private let setMainDisplayButton = FoveaActionPillButton(title: "设为主屏", symbolName: nil, style: .inline)
     private let dividerAfterOrientation = NSView()
+    private let notchRowView = NSView()
+    private let notchSwitch = NSSwitch()
+    private let dividerAfterNotch = NSView()
     private let hidpiRowView = NSView()
     private let nativeHiDPIButton = FoveaActionPillButton(title: "开启原生", symbolName: nil, style: .inline)
     private let hidpiDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
@@ -756,6 +760,32 @@ final class DisplayCardView: NSView {
 
         configureInsetDivider(dividerAfterOrientation)
 
+        let notchIcon = makeSettingRowIcon("macbook.gen2", pointSize: 12)
+        let notchLabel = makeSettingRowTitle("隐藏刘海区域")
+        notchSwitch.controlSize = .small
+        notchSwitch.target = self
+        notchSwitch.action = #selector(handleHideNotchToggled(_:))
+        notchSwitch.translatesAutoresizingMaskIntoConstraints = false
+        notchSwitch.setAccessibilityLabel("隐藏刘海区域")
+
+        notchRowView.translatesAutoresizingMaskIntoConstraints = false
+        notchRowView.isHidden = true
+        notchRowView.toolTip = "切换至 16:10 比例分辨率以隐藏顶部刘海区域"
+        notchRowView.addSubview(notchIcon)
+        notchRowView.addSubview(notchLabel)
+        notchRowView.addSubview(notchSwitch)
+        NSLayoutConstraint.activate([
+            notchRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            notchIcon.leadingAnchor.constraint(equalTo: notchRowView.leadingAnchor, constant: FoveaSpace.x2),
+            notchIcon.centerYAnchor.constraint(equalTo: notchRowView.centerYAnchor),
+            notchLabel.leadingAnchor.constraint(equalTo: notchIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            notchLabel.centerYAnchor.constraint(equalTo: notchRowView.centerYAnchor),
+            notchSwitch.trailingAnchor.constraint(equalTo: notchRowView.trailingAnchor, constant: -FoveaSpace.x2),
+            notchSwitch.centerYAnchor.constraint(equalTo: notchRowView.centerYAnchor)
+        ])
+
+        configureInsetDivider(dividerAfterNotch)
+
         let hidpiIcon = makeSettingRowIcon("sparkles", pointSize: 12)
         let hidpiLabel = makeSettingRowTitle("HiDPI")
 
@@ -851,6 +881,8 @@ final class DisplayCardView: NSView {
             dividerAfterResolution,
             orientationRowView,
             dividerAfterOrientation,
+            notchRowView,
+            dividerAfterNotch,
             hidpiRowView,
             dividerAfterHiDPI,
             hdrRowView,
@@ -1075,6 +1107,12 @@ final class DisplayCardView: NSView {
             }
         }
 
+        let showNotchRow = NotchModeService.hasNotch(info)
+        notchRowView.isHidden = !showNotchRow
+        if showNotchRow {
+            notchSwitch.state = NotchModeService.isNotchHidden(info) ? .on : .off
+        }
+
         let showHiDPIStrip = !info.isBuiltin && !info.isVirtual
         hidpiRowView.isHidden = !showHiDPIStrip
         if showHiDPIStrip {
@@ -1099,17 +1137,19 @@ final class DisplayCardView: NSView {
             colorModeSection.update(from: info)
         }
 
-        let hasAfterInput = hasModes || showOrientationRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
-        let hasAfterResolution = showOrientationRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
-        let hasAfterOrientation = showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterInput = hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterResolution = showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterOrientation = showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterNotch = showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
         dividerAfterInput.isHidden = !(shouldShowInputs && hasAfterInput)
         dividerAfterResolution.isHidden = !(hasModes && hasAfterResolution)
         dividerAfterOrientation.isHidden = !(showOrientationRow && hasAfterOrientation)
+        dividerAfterNotch.isHidden = !(showNotchRow && hasAfterNotch)
         dividerAfterHiDPI.isHidden = !(showHiDPIStrip && (showHDRRow || showBoostRow || hasColorSection))
         dividerAfterHDR.isHidden = !(showHDRRow && (showBoostRow || hasColorSection))
         dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
         settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
@@ -1162,6 +1202,7 @@ final class DisplayCardView: NSView {
         if !resolutionRowView.isHidden { mask |= 1 << 4 }
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
         if !orientationRowView.isHidden { mask |= 1 << 12 }
+        if !notchRowView.isHidden { mask |= 1 << 13 }
         if !hidpiRowView.isHidden { mask |= 1 << 6 }
         if !hdrRowView.isHidden { mask |= 1 << 10 }
         if !extraBrightnessRowView.isHidden { mask |= 1 << 11 }
@@ -1519,6 +1560,11 @@ final class DisplayCardView: NSView {
     @objc private func handleExtraBrightnessToggled(_ sender: NSSwitch) {
         guard !isUpdatingControls else { return }
         actions.onToggleExtraBrightness(display, sender.state == .on)
+    }
+
+    @objc private func handleHideNotchToggled(_ sender: NSSwitch) {
+        guard !isUpdatingControls else { return }
+        actions.onToggleHideNotch(display, sender.state == .on)
     }
 
     private func handleDisableDisplay() {

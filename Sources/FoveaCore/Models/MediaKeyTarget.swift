@@ -29,16 +29,16 @@ public enum GlobalActionHotkey: String, CaseIterable, Codable, Equatable, Hashab
 
     public var displayName: String {
         switch self {
-        case .brightnessUp: return "亮度增加"
-        case .brightnessDown: return "亮度降低"
-        case .volumeUp: return "音量增加"
-        case .volumeDown: return "音量降低"
-        case .muteToggle: return "静音切换"
-        case .toggleBuiltinDisplay: return "开关内置显示器"
-        case .toggleCursorHiDPI: return "切换光标屏 HiDPI"
-        case .toggleDarkMode: return "切换深色模式"
-        case .toggleNightShift: return "切换夜览"
-        case .toggleKeepAwake: return "切换保持唤醒"
+        case .brightnessUp: return FoveaL10n.tr("hotkey.action.brightness_up", default: "亮度增加")
+        case .brightnessDown: return FoveaL10n.tr("hotkey.action.brightness_down", default: "亮度降低")
+        case .volumeUp: return FoveaL10n.tr("hotkey.action.volume_up", default: "音量增加")
+        case .volumeDown: return FoveaL10n.tr("hotkey.action.volume_down", default: "音量降低")
+        case .muteToggle: return FoveaL10n.tr("hotkey.action.mute_toggle", default: "静音切换")
+        case .toggleBuiltinDisplay: return FoveaL10n.tr("hotkey.action.toggle_builtin", default: "开关内置显示器")
+        case .toggleCursorHiDPI: return FoveaL10n.tr("hotkey.action.toggle_hidpi", default: "切换光标屏 HiDPI")
+        case .toggleDarkMode: return FoveaL10n.tr("hotkey.action.toggle_dark", default: "切换深色模式")
+        case .toggleNightShift: return FoveaL10n.tr("hotkey.action.toggle_night_shift", default: "切换夜览")
+        case .toggleKeepAwake: return FoveaL10n.tr("hotkey.action.toggle_keep_awake", default: "切换保持唤醒")
         }
     }
 

@@ -90,11 +90,13 @@ final class DisplayCardView: NSView {
     private let settingsGroupStack = NSStackView()
 
     private let inputRowView = NSView()
+    private let inputTitleLabel = NSTextField(labelWithString: "")
     private let inputPopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false, style: .inline)
     private var displayedInputSources: [DDCInputSource] = []
 
     private let dividerAfterInput = NSView()
     private let resolutionRowView = NSView()
+    private let resolutionTitleLabel = NSTextField(labelWithString: "")
     private let resolutionPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
     private let refreshDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
     private let refreshPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
@@ -120,12 +122,15 @@ final class DisplayCardView: NSView {
     private let rotationPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
     private let dividerAfterOrientation = NSView()
     private let mainDisplayRowView = NSView()
+    private let mainDisplayTitleLabel = NSTextField(labelWithString: "")
     private let setMainDisplayButton = FoveaActionPillButton(title: "设为主屏", symbolName: nil, style: .inline)
     private let dividerAfterMainDisplay = NSView()
     private let notchRowView = NSView()
+    private let notchTitleLabel = NSTextField(labelWithString: "")
     private let notchSwitch = NSSwitch()
     private let dividerAfterNotch = NSView()
     private let hidpiRowView = NSView()
+    private let hidpiTitleLabel = NSTextField(labelWithString: "")
     private let nativeHiDPIButton = FoveaActionPillButton(title: "自定义注入", symbolName: nil, style: .inline)
     private let hidpiDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
     private let virtualHiDPIButton = FoveaActionPillButton(title: "虚拟镜像", symbolName: nil, style: .inline)
@@ -135,6 +140,7 @@ final class DisplayCardView: NSView {
     private let hdrSwitch = NSSwitch()
     private let dividerAfterHDR = NSView()
     private let extraBrightnessRowView = NSView()
+    private let extraBrightnessTitleLabel = NSTextField(labelWithString: "")
     private let extraBrightnessSwitch = NSSwitch()
     private let dividerAfterExtraBrightness = NSView()
     private let colorProfileRowView = NSView()
@@ -688,7 +694,8 @@ final class DisplayCardView: NSView {
         ])
 
         let inputIcon = makeSettingRowIcon("cable.connector.horizontal", pointSize: 11.5)
-        let inputLabel = makeSettingRowTitle("信号源")
+        configureSettingRowTitleLabel(inputTitleLabel, text: FoveaL10n.tr("panel.card.input", default: "信号源"))
+        let inputLabel = inputTitleLabel
         inputPopUp.onSelectTag = { [weak self] idx in
             self?.handleInputSourcePicked(tag: idx)
         }
@@ -712,7 +719,8 @@ final class DisplayCardView: NSView {
         configureInsetDivider(dividerAfterInput)
 
         let resIcon = makeSettingRowIcon("aspectratio", pointSize: 12)
-        let resLabel = makeSettingRowTitle("分辨率")
+        configureSettingRowTitleLabel(resolutionTitleLabel, text: FoveaL10n.tr("panel.card.resolution", default: "分辨率"))
+        let resLabel = resolutionTitleLabel
         resolutionPopUp.onSelectTag = { [weak self] idx in
             self?.handleResolutionPicked(tag: idx)
         }
@@ -761,12 +769,14 @@ final class DisplayCardView: NSView {
             )
             let stop = self.scalingStops[idx]
             let isDef = (idx == self.scalingDefaultIndex)
+            let defaultSuffix = FoveaL10n.tr("panel.card.default", default: "默认")
+            let scalePrefix = FoveaL10n.tr("panel.card.scale", default: "缩放")
             if self.isDraggingScalingSlider {
                 return isDef
-                    ? "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)% · 默认"
+                    ? "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)% · \(defaultSuffix)"
                     : "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)%"
             }
-            return isDef ? "缩放 \(stop.scalePercent)% · 默认" : "缩放 \(stop.scalePercent)%"
+            return isDef ? "\(scalePrefix) \(stop.scalePercent)% · \(defaultSuffix)" : "\(scalePrefix) \(stop.scalePercent)%"
         }
         scalingSlider.translatesAutoresizingMaskIntoConstraints = false
         scalingSlider.onDragStateChanged = { [weak self] dragging in
@@ -828,7 +838,8 @@ final class DisplayCardView: NSView {
         configureInsetDivider(dividerAfterOrientation)
 
         let mainIcon = makeSettingRowIcon("star.circle", pointSize: 12)
-        let mainLabel = makeSettingRowTitle("主显示器")
+        configureSettingRowTitleLabel(mainDisplayTitleLabel, text: FoveaL10n.tr("panel.card.main_display", default: "主显示器"))
+        let mainLabel = mainDisplayTitleLabel
         setMainDisplayButton.toolTip = "将此显示器设为主显示器（平移菜单栏与程序坞原点，不破坏现有排布）"
         setMainDisplayButton.onClick = { [weak self] in
             guard let self else { return }
@@ -854,7 +865,8 @@ final class DisplayCardView: NSView {
         configureInsetDivider(dividerAfterMainDisplay)
 
         let notchIcon = makeSettingRowIcon("macbook.gen2", pointSize: 12)
-        let notchLabel = makeSettingRowTitle("隐藏刘海区域")
+        configureSettingRowTitleLabel(notchTitleLabel, text: FoveaL10n.tr("panel.card.hide_notch", default: "隐藏刘海区域"))
+        let notchLabel = notchTitleLabel
         notchSwitch.controlSize = .small
         notchSwitch.target = self
         notchSwitch.action = #selector(handleHideNotchToggled(_:))
@@ -880,7 +892,8 @@ final class DisplayCardView: NSView {
         configureInsetDivider(dividerAfterNotch)
 
         let hidpiIcon = makeSettingRowIcon("sparkles", pointSize: 12)
-        let hidpiLabel = makeSettingRowTitle("HiDPI 增强")
+        configureSettingRowTitleLabel(hidpiTitleLabel, text: FoveaL10n.tr("panel.card.hidpi", default: "HiDPI 增强"))
+        let hidpiLabel = hidpiTitleLabel
 
         nativeHiDPIButton.toolTip = "写入系统 Display Override 配置以解锁更多原生 HiDPI 平滑缩放档位（需要管理员密码）"
         nativeHiDPIButton.onClick = { [weak self] in
@@ -942,7 +955,8 @@ final class DisplayCardView: NSView {
         configureInsetDivider(dividerAfterHDR)
 
         let boostIcon = makeSettingRowIcon("sun.max.fill", pointSize: 12)
-        let boostLabel = makeSettingRowTitle("超亮模式 (EDR)")
+        configureSettingRowTitleLabel(extraBrightnessTitleLabel, text: FoveaL10n.tr("panel.card.edr", default: "超亮模式 (EDR)"))
+        let boostLabel = extraBrightnessTitleLabel
         extraBrightnessSwitch.controlSize = .small
         extraBrightnessSwitch.target = self
         extraBrightnessSwitch.action = #selector(handleExtraBrightnessToggled(_:))
@@ -1126,14 +1140,31 @@ final class DisplayCardView: NSView {
         return icon
     }
 
-    private func makeSettingRowTitle(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
+    private func configureSettingRowTitleLabel(_ label: NSTextField, text: String) {
+        label.stringValue = text
         label.font = FoveaTypography.control
         label.textColor = .labelColor
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentHuggingPriority(.required, for: .horizontal)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    private func makeSettingRowTitle(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        configureSettingRowTitleLabel(label, text: text)
         return label
+    }
+
+    private func syncLocalizedStaticLabels() {
+        inputTitleLabel.stringValue = FoveaL10n.tr("panel.card.input", default: "信号源")
+        resolutionTitleLabel.stringValue = FoveaL10n.tr("panel.card.resolution", default: "分辨率")
+        orientationTitleLabel.stringValue = FoveaL10n.tr("panel.card.orientation", default: "方向")
+        mainDisplayTitleLabel.stringValue = FoveaL10n.tr("panel.card.main_display", default: "主显示器")
+        setMainDisplayButton.configure(title: FoveaL10n.tr("panel.card.set_main", default: "设为主屏"), symbolName: nil, active: false, accent: .controlAccentColor)
+        notchTitleLabel.stringValue = FoveaL10n.tr("panel.card.hide_notch", default: "隐藏刘海区域")
+        hidpiTitleLabel.stringValue = FoveaL10n.tr("panel.card.hidpi", default: "HiDPI 增强")
+        extraBrightnessTitleLabel.stringValue = FoveaL10n.tr("panel.card.edr", default: "超亮模式 (EDR)")
+        virtualBadge.set(text: FoveaL10n.tr("panel.card.virtual_mirror", default: "虚拟镜像"), style: .indigo)
     }
 
     func syncUI(from info: DisplayInfo) {
@@ -1141,6 +1172,7 @@ final class DisplayCardView: NSView {
         defer { isUpdatingControls = false }
 
         let oldVisibilitySignature = visibilitySignature()
+        syncLocalizedStaticLabels()
 
         let iconName: String
         if info.isBuiltin {
@@ -1171,12 +1203,13 @@ final class DisplayCardView: NSView {
 
         let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
         let showMainBadge = !info.isVirtual && info.isMain && physicalCount > 1
+        let mainTag = FoveaL10n.tr("panel.card.main_badge", default: "主屏")
         if showMainBadge {
             let combinedTag: String
             if let tag = info.spatialTag, !tag.isEmpty {
-                combinedTag = "主屏 · \(tag)"
+                combinedTag = "\(mainTag) · \(tag)"
             } else {
-                combinedTag = "主屏"
+                combinedTag = mainTag
             }
             spatialTagBadge.set(text: combinedTag, style: .accent)
             spatialTagBadge.isHidden = false
@@ -1238,7 +1271,7 @@ final class DisplayCardView: NSView {
         let showOrientationRow = canRotate
         orientationRowView.isHidden = !showOrientationRow
         if showOrientationRow {
-            orientationTitleLabel.stringValue = "方向"
+            orientationTitleLabel.stringValue = FoveaL10n.tr("panel.card.orientation", default: "方向")
             syncRotationPopUp(from: info)
         }
         let showMainDisplayRow = canSetMain
@@ -1463,7 +1496,7 @@ final class DisplayCardView: NSView {
     private func syncColorProfilePopUp(from info: DisplayInfo) {
         let menu = NSMenu()
         if !info.availableReferencePresets.isEmpty {
-            colorProfileTitleLabel.stringValue = "参考预设"
+            colorProfileTitleLabel.stringValue = FoveaL10n.tr("panel.card.ref_preset", default: "参考预设")
             displayedReferencePresets = info.availableReferencePresets
             displayedColorProfiles = []
             for (idx, preset) in info.availableReferencePresets.enumerated() {
@@ -1481,7 +1514,7 @@ final class DisplayCardView: NSView {
                 colorProfilePopUp.selectItem(withTag: 0)
             }
         } else {
-            colorProfileTitleLabel.stringValue = "颜色描述文件"
+            colorProfileTitleLabel.stringValue = FoveaL10n.tr("panel.card.color_profile", default: "颜色描述文件")
             displayedReferencePresets = []
             displayedColorProfiles = info.availableColorProfiles
             let currentPath = info.currentColorProfileURL?.standardizedFileURL.path
@@ -1519,7 +1552,10 @@ final class DisplayCardView: NSView {
     private func syncRotationPopUp(from info: DisplayInfo) {
         let menu = NSMenu()
         for rotation in DisplayRotation.allCases {
-            let item = NSMenuItem(title: rotation.label, action: nil, keyEquivalent: "")
+            let title = rotation == .standard
+                ? FoveaL10n.tr("panel.card.rotation_standard", default: "标准")
+                : rotation.label
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             item.tag = rotation.rawValue
             if rotation == info.rotation {
                 item.state = .on
@@ -1714,7 +1750,7 @@ final class DisplayCardView: NSView {
     private func syncHiDPIActionButtons(from info: DisplayInfo) {
         if info.isHiDPIOverrideEnabled {
             nativeHiDPIButton.configure(
-                title: "已注入",
+                title: FoveaL10n.tr("panel.card.hidpi_injected", default: "已注入"),
                 symbolName: "checkmark.circle.fill",
                 active: true,
                 accent: .controlAccentColor
@@ -1722,7 +1758,7 @@ final class DisplayCardView: NSView {
             nativeHiDPIButton.toolTip = "已写入自定义 HiDPI 缩放配置，点击可关闭或重建"
         } else {
             nativeHiDPIButton.configure(
-                title: "自定义注入",
+                title: FoveaL10n.tr("panel.card.hidpi_inject", default: "自定义注入"),
                 symbolName: nil,
                 active: false,
                 accent: .controlAccentColor
@@ -1732,7 +1768,7 @@ final class DisplayCardView: NSView {
 
         if info.isVirtualHiDPIMirrorActive {
             virtualHiDPIButton.configure(
-                title: "镜像已开",
+                title: FoveaL10n.tr("panel.card.virtual_mirror_on", default: "镜像已开"),
                 symbolName: "checkmark.circle.fill",
                 active: true,
                 accent: .systemIndigo
@@ -1744,7 +1780,7 @@ final class DisplayCardView: NSView {
             }
         } else {
             virtualHiDPIButton.configure(
-                title: "虚拟镜像",
+                title: FoveaL10n.tr("panel.card.virtual_mirror", default: "虚拟镜像"),
                 symbolName: nil,
                 active: false,
                 accent: .systemIndigo

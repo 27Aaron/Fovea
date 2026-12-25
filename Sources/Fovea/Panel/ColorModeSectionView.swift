@@ -610,7 +610,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
     var onToggle: (() -> Void)?
 
     private let iconView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "色彩模式")
+    private let titleLabel = NSTextField(labelWithString: FoveaL10n.tr("panel.card.color_mode", default: "色彩模式"))
     private let protectedDot = NSImageView()
     private let summaryLabel = NSTextField(labelWithString: "")
     private let chevronContainer = NSView()
@@ -730,6 +730,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         updateRotation: Bool = true
     ) {
         isHDRSummary = isHDR
+        titleLabel.stringValue = FoveaL10n.tr("panel.card.color_mode", default: "色彩模式")
         summaryLabel.isHidden = summary.isEmpty
         summaryLabel.stringValue = summary
         protectedDot.isHidden = !isProtected

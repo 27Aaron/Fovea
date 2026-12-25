@@ -24,6 +24,14 @@ public struct DisplayIdentifierDescriptor: Equatable, Sendable {
     public let controlMode: ControlModeBadge
     public let isBuiltin: Bool
     public let isPortrait: Bool
+    public let isMain: Bool
+    public let brightnessPercent: Int?
+    public let currentNits: Int?
+    public let peakNits: Int?
+    public let inputSourceLabel: String?
+    public let colorModeLabel: String?
+    public let isHDREnabled: Bool
+    public let nativeResolutionLabel: String?
 
     public init(
         displayID: CGDirectDisplayID,
@@ -33,7 +41,15 @@ public struct DisplayIdentifierDescriptor: Equatable, Sendable {
         subtitle: String,
         controlMode: ControlModeBadge,
         isBuiltin: Bool,
-        isPortrait: Bool
+        isPortrait: Bool,
+        isMain: Bool = false,
+        brightnessPercent: Int? = nil,
+        currentNits: Int? = nil,
+        peakNits: Int? = nil,
+        inputSourceLabel: String? = nil,
+        colorModeLabel: String? = nil,
+        isHDREnabled: Bool = false,
+        nativeResolutionLabel: String? = nil
     ) {
         self.displayID = displayID
         self.indexNumber = indexNumber
@@ -43,6 +59,14 @@ public struct DisplayIdentifierDescriptor: Equatable, Sendable {
         self.controlMode = controlMode
         self.isBuiltin = isBuiltin
         self.isPortrait = isPortrait
+        self.isMain = isMain
+        self.brightnessPercent = brightnessPercent
+        self.currentNits = currentNits
+        self.peakNits = peakNits
+        self.inputSourceLabel = inputSourceLabel
+        self.colorModeLabel = colorModeLabel
+        self.isHDREnabled = isHDREnabled
+        self.nativeResolutionLabel = nativeResolutionLabel
     }
 }
 
@@ -144,6 +168,37 @@ public enum DisplayIdentifierFormatter {
             controlMode = .software
         }
 
+        let brightnessPercent: Int? = matched.map { $0.brightness }
+        let effectiveMaxNits: Double? = matched.flatMap { AppSettings.shared.effectiveMaxNits(for: $0)?.nits }
+        let peakNits: Int? = effectiveMaxNits.map { Int($0.rounded()) }
+        let currentNits: Int? = {
+            guard let matched, let maxNits = effectiveMaxNits else { return nil }
+            return Int(DisplayLuminanceService.estimatedCurrentNits(
+                brightnessPercent: Double(matched.brightness),
+                softwareDimmingFactor: matched.softwareDimmingFactor,
+                effectiveMaxNits: maxNits
+            ).rounded())
+        }()
+
+        let inputSourceLabel: String? = {
+            guard let matched, !matched.isBuiltin, let current = matched.currentInputSource else { return nil }
+            if current.isStatusOnly {
+                return current.category.displayName ?? current.name
+            }
+            return current.name
+        }()
+
+        let colorModeLabel: String? = matched?.colorModeSnapshot?.current.compactSummary
+        let isHDREnabled: Bool = matched?.isHDREnabled ?? false
+        let nativeResolutionLabel: String? = {
+            guard let matched, matched.nativeWidth > 0, matched.nativeHeight > 0 else { return nil }
+            if let mode = matched.currentMode,
+               mode.width == matched.nativeWidth && mode.height == matched.nativeHeight {
+                return nil
+            }
+            return "\(matched.nativeWidth)×\(matched.nativeHeight)"
+        }()
+
         return DisplayIdentifierDescriptor(
             displayID: screen.displayID,
             indexNumber: indexNumber,
@@ -152,7 +207,15 @@ public enum DisplayIdentifierFormatter {
             subtitle: subtitleParts.joined(separator: " · "),
             controlMode: controlMode,
             isBuiltin: isBuiltin,
-            isPortrait: isPortrait
+            isPortrait: isPortrait,
+            isMain: screen.isMain,
+            brightnessPercent: brightnessPercent,
+            currentNits: currentNits,
+            peakNits: peakNits,
+            inputSourceLabel: inputSourceLabel,
+            colorModeLabel: colorModeLabel,
+            isHDREnabled: isHDREnabled,
+            nativeResolutionLabel: nativeResolutionLabel
         )
     }
 }

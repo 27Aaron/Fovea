@@ -97,4 +97,56 @@ final class DisplayIdentifierTests: XCTestCase {
         XCTAssertEqual(ext2Desc.controlMode, .software)
         XCTAssertTrue(ext2Desc.subtitle.contains("竖屏"))
     }
+
+    @MainActor
+    func testFormatterPopulatesTelemetryFields() {
+        let ext = DisplayInfo(
+            displayID: 9,
+            displayUUID: "EXT-TELEMETRY",
+            name: "27G7S-PRO",
+            vendorID: 0x1E6D,
+            productID: 0x5B11,
+            isBuiltin: false,
+            isMain: true,
+            nativeWidth: 3840,
+            nativeHeight: 2160,
+            currentMode: DisplayMode(
+                id: 1,
+                width: 1920,
+                height: 1080,
+                pixelWidth: 3840,
+                pixelHeight: 2160,
+                refreshRate: 180,
+                isHiDPI: true,
+                isNative: false
+            ),
+            brightness: 50,
+            brightnessControlMode: .ddc,
+            ddcSupported: true,
+            hdrSupported: true,
+            isHDREnabled: true,
+            nominalMaxNits: 1600,
+            currentInputSource: DDCInputSource(code: 0x0F, name: "DisplayPort 1"),
+            spatialTag: "右屏"
+        )
+
+        let desc = DisplayIdentifierFormatter.makeDescriptor(
+            for: DisplayScreenGeometry(
+                displayID: 9,
+                localizedName: "27G7S-PRO",
+                pointSize: CGSize(width: 1920, height: 1080),
+                backingScaleFactor: 2.0,
+                isMain: true
+            ),
+            among: [ext]
+        )
+
+        XCTAssertTrue(desc.isMain)
+        XCTAssertEqual(desc.brightnessPercent, 50)
+        XCTAssertEqual(desc.peakNits, 1600)
+        XCTAssertEqual(desc.currentNits, 800)
+        XCTAssertEqual(desc.inputSourceLabel, "DisplayPort 1")
+        XCTAssertTrue(desc.isHDREnabled)
+        XCTAssertEqual(desc.nativeResolutionLabel, "3840×2160")
+    }
 }

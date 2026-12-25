@@ -90,6 +90,11 @@ final class DisplayCardView: NSView {
     private let resolutionPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
     private let refreshDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
     private let refreshPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
+    private let scalingSliderRowView = NSView()
+    private let scalingSlider = FoveaPillSlider()
+    private var scalingStops: [ResolutionScalingMath.ScalingStop] = []
+    private var scalingDefaultIndex: Int?
+    private var isDraggingScalingSlider = false
 
     private struct ResolutionGroup {
         let width: Int
@@ -724,6 +729,54 @@ final class DisplayCardView: NSView {
             pickersStack.centerYAnchor.constraint(equalTo: resolutionRowView.centerYAnchor)
         ])
 
+        scalingSlider.minimumValue = 0
+        scalingSlider.maximumValue = 1
+        scalingSlider.value = 0.5
+        scalingSlider.symbolName = "textformat.size"
+        scalingSlider.customFillTint = .controlAccentColor
+        scalingSlider.setAccessibilityLabel("分辨率缩放滑块")
+        scalingSlider.valueFormatter = { [weak self] ratio in
+            guard let self, !self.scalingStops.isEmpty else { return "" }
+            let idx = ResolutionScalingMath.snappedIndex(
+                forSliderRatio: ratio,
+                stopCount: self.scalingStops.count,
+                defaultIndex: self.scalingDefaultIndex
+            )
+            let stop = self.scalingStops[idx]
+            if self.isDraggingScalingSlider {
+                let isDef = (idx == self.scalingDefaultIndex)
+                return isDef ? "\(stop.mode.width)×\(stop.mode.height) · 默认" : "\(stop.mode.width)×\(stop.mode.height)"
+            }
+            return "\(stop.scalePercent)%"
+        }
+        scalingSlider.translatesAutoresizingMaskIntoConstraints = false
+        scalingSlider.onDragStateChanged = { [weak self] dragging in
+            guard let self else { return }
+            self.isDraggingScalingSlider = dragging
+            self.onSliderDragStateChanged?(self, dragging)
+            if !dragging {
+                self.commitScalingSliderSelection()
+            }
+        }
+        scalingSlider.onValueChanged = { [weak self] ratio, isFinal in
+            guard let self else { return }
+            self.previewScalingSlider(ratio: ratio)
+            if isFinal {
+                self.commitScalingSliderSelection()
+            }
+        }
+
+        scalingSliderRowView.translatesAutoresizingMaskIntoConstraints = false
+        scalingSliderRowView.isHidden = true
+        scalingSliderRowView.addSubview(scalingSlider)
+        NSLayoutConstraint.activate([
+            scalingSliderRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            scalingSlider.leadingAnchor.constraint(equalTo: scalingSliderRowView.leadingAnchor, constant: FoveaSpace.x2),
+            scalingSlider.trailingAnchor.constraint(equalTo: scalingSliderRowView.trailingAnchor, constant: -FoveaSpace.x2),
+            scalingSlider.centerYAnchor.constraint(equalTo: scalingSliderRowView.centerYAnchor),
+            scalingSlider.heightAnchor.constraint(equalToConstant: 22)
+        ])
+
         configureInsetDivider(dividerAfterResolution)
 
         let orientIcon = makeSettingRowIcon("rotate.right", pointSize: 12)
@@ -918,6 +971,7 @@ final class DisplayCardView: NSView {
             inputRowView,
             dividerAfterInput,
             resolutionRowView,
+            scalingSliderRowView,
             dividerAfterResolution,
             orientationRowView,
             dividerAfterOrientation,
@@ -1571,6 +1625,8 @@ final class DisplayCardView: NSView {
             resolutionPopUp.selectItem(withTag: selectedGroupIndex)
         }
 
+        syncScalingSlider(from: info, isVirtualMirror: isVirtualMirror)
+
         if !isVirtualMirror, let selectedGroup, selectedGroup.modes.count > 1 {
             currentRefreshModes = selectedGroup.modes
             let rateMenu = NSMenu()
@@ -1708,6 +1764,60 @@ final class DisplayCardView: NSView {
         syncInputSources(from: display)
         actions.onSelectInputSource(display, source)
         showTransientMessage("已发送切源指令：\(source.name)，等待显示器确认…")
+    }
+
+    private func syncScalingSlider(from info: DisplayInfo, isVirtualMirror: Bool) {
+        guard !isVirtualMirror, !info.isVirtual else {
+            scalingStops = []
+            scalingDefaultIndex = nil
+            scalingSliderRowView.isHidden = true
+            return
+        }
+        let stops = ResolutionScalingMath.buildStops(
+            from: info.availableModes,
+            nativeWidth: info.nativeWidth,
+            preferredRefreshRate: info.currentMode?.refreshRate
+        )
+        guard stops.count >= 3 else {
+            scalingStops = []
+            scalingDefaultIndex = nil
+            scalingSliderRowView.isHidden = true
+            return
+        }
+        scalingStops = stops
+        scalingDefaultIndex = ResolutionScalingMath.defaultStopIndex(in: stops, nativeWidth: info.nativeWidth)
+        scalingSliderRowView.isHidden = false
+
+        guard !isDraggingScalingSlider else { return }
+        if let current = info.currentMode {
+            let bestIdx = stops.enumerated().min { lhs, rhs in
+                abs(lhs.element.mode.width - current.width) < abs(rhs.element.mode.width - current.width)
+            }?.offset ?? 0
+            let ratio = Double(bestIdx) / Double(max(1, stops.count - 1))
+            scalingSlider.value = ratio
+            scalingSlider.needsDisplay = true
+        }
+    }
+
+    private func previewScalingSlider(ratio: Double) {
+        guard !scalingStops.isEmpty else { return }
+        scalingSlider.needsDisplay = true
+    }
+
+    private func commitScalingSliderSelection() {
+        guard !scalingStops.isEmpty else { return }
+        let idx = ResolutionScalingMath.snappedIndex(
+            forSliderRatio: scalingSlider.value,
+            stopCount: scalingStops.count,
+            defaultIndex: scalingDefaultIndex
+        )
+        let stop = scalingStops[idx]
+        let snappedRatio = Double(idx) / Double(max(1, scalingStops.count - 1))
+        scalingSlider.value = snappedRatio
+        scalingSlider.needsDisplay = true
+        if display.currentMode?.id != stop.mode.id {
+            actions.onSelectDisplayMode(display, stop.mode)
+        }
     }
 
     private func handleResolutionPicked(tag idx: Int) {

@@ -43,6 +43,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
         scheduleAlignmentProfileAutoRestoreIfNeeded()
+        UpdateChecker.checkInBackgroundIfDue { [weak self] version in
+            self?.statusItem?.button?.toolTip = "Fovea（发现新版本 v\(version)）"
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -886,6 +889,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "=== Fovea 诊断信息 ===",
             FoveaBuildInfo.startupFingerprintHeader(),
             "版本: \(appVersion)",
+            "机型: \(FoveaBuildInfo.hardwareModel())",
+            "芯片: \(FoveaBuildInfo.cpuBrand())",
             "系统: macOS \(osVersion)",
             "架构: \(arch)",
             "日志文件: \(FoveaFileLogger.shared.activeLogFileURL.path) (\(logSize))",
@@ -900,7 +905,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "",
             DisplayManager.shared.diagnosticsSummary()
         ]
-        return lines.joined(separator: "\n")
+        return FoveaBuildInfo.anonymizeUUIDs(lines.joined(separator: "\n"))
     }
 
     private func handleToggleHDR(display: DisplayInfo, enabled: Bool) {

@@ -200,4 +200,44 @@ final class ReliabilityEnhancementTests: XCTestCase {
             )
         )
     }
+
+    func testSingleInstanceLockAndUUIDAnonymizationAndScalingSliderMath() {
+        let lockPath = "/tmp/fovea-lock-test-\(UUID().uuidString.prefix(8)).lock"
+        defer { try? FileManager.default.removeItem(atPath: lockPath) }
+
+        let lockA = SingleInstanceLock(lockFilePath: lockPath)
+        let lockB = SingleInstanceLock(lockFilePath: lockPath)
+        XCTAssertTrue(lockA.acquire())
+        XCTAssertFalse(lockB.acquire())
+        lockA.release()
+        XCTAssertTrue(lockB.acquire())
+        lockB.release()
+
+        let rawLog = """
+        display 1 uuid=11111111-2222-3333-4444-555555555555
+        display 2 uuid=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE
+        again 11111111-2222-3333-4444-555555555555
+        """
+        let anon = FoveaBuildInfo.anonymizeUUIDs(rawLog)
+        XCTAssertTrue(anon.contains("uuid-1"))
+        XCTAssertTrue(anon.contains("uuid-2"))
+        XCTAssertFalse(anon.contains("11111111-2222"))
+        XCTAssertFalse(anon.contains("AAAAAAAA-BBBB"))
+
+        let modes = [
+            DisplayMode(id: 1, width: 1440, height: 810, pixelWidth: 2880, pixelHeight: 1620, refreshRate: 60, isHiDPI: true, isNative: false),
+            DisplayMode(id: 2, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isHiDPI: true, isNative: true),
+            DisplayMode(id: 3, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 60, isHiDPI: true, isNative: false),
+            DisplayMode(id: 4, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isHiDPI: false, isNative: true)
+        ]
+        let stops = ResolutionScalingMath.buildStops(from: modes, nativeWidth: 3840)
+        XCTAssertEqual(stops.map(\.mode.width), [1440, 1920, 2560])
+        let defIdx = ResolutionScalingMath.defaultStopIndex(in: stops, nativeWidth: 3840)
+        XCTAssertEqual(defIdx, 1)
+        // Magnetic snap pulls near-default ratios onto default index 1.
+        XCTAssertEqual(
+            ResolutionScalingMath.snappedIndex(forSliderRatio: 0.42, stopCount: 3, defaultIndex: 1),
+            1
+        )
+    }
 }

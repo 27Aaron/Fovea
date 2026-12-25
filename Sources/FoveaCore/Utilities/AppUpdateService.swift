@@ -122,6 +122,29 @@ public enum UpdateChecker {
         string: "https://github.com/27Aaron/Fovea/releases"
     )!
     public static let requestTimeout: TimeInterval = 8.0
+    public static let backgroundCheckInterval: TimeInterval = 24 * 60 * 60
+    private static let lastBackgroundCheckKey = "fovea.updater.lastBackgroundCheckAt"
+
+    /// Performs a silent, throttled (once per 24h) release check in the background without modal alerts.
+    @MainActor
+    public static func checkInBackgroundIfDue(
+        defaults: UserDefaults = .standard,
+        now: Date = Date(),
+        onAvailable: (@MainActor (String) -> Void)? = nil
+    ) {
+        if let last = defaults.object(forKey: lastBackgroundCheckKey) as? Date,
+           now.timeIntervalSince(last) < backgroundCheckInterval {
+            return
+        }
+        defaults.set(now, forKey: lastBackgroundCheckKey)
+        Task { @MainActor in
+            let result = await checkForUpdates()
+            if case .success(.available(let version, _, _, _, _)) = result {
+                FoveaFileLogger.shared.info("Background update check found v\(version)", category: .updater)
+                onAvailable?(version)
+            }
+        }
+    }
 
     public static var currentAppVersion: String {
         if let raw = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,

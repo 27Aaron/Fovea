@@ -85,6 +85,60 @@ public enum FoveaBuildInfo {
         "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
     }
 
+    public static func hardwareModel() -> String {
+        sysctlString("hw.model") ?? "Unknown Mac"
+    }
+
+    public static func cpuBrand() -> String {
+        sysctlString("machdep.cpu.brand_string") ?? architecture
+    }
+
+    private static func sysctlString(_ name: String) -> String? {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
+        let value = String(bytes: buffer.prefix { $0 != 0 }, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (value?.isEmpty == false) ? value : nil
+    }
+
+    private static let uuidRegex = try? NSRegularExpression(
+        pattern: #"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b"#
+    )
+
+    /// Deterministically replaces raw display/system UUIDs with `uuid-1`, `uuid-2`, ... for privacy-safe bug reports.
+    public static func anonymizeUUIDs(_ text: String) -> String {
+        guard let regex = uuidRegex, !text.isEmpty else { return text }
+        let fullRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        let matches = regex.matches(in: text, options: [], range: fullRange)
+        guard !matches.isEmpty else { return text }
+
+        var mapping: [String: String] = [:]
+        var nextIndex = 1
+        var output = ""
+        output.reserveCapacity(text.count)
+        var cursor = text.startIndex
+
+        for match in matches {
+            guard let range = Range(match.range, in: text) else { continue }
+            output.append(contentsOf: text[cursor..<range.lowerBound])
+            let raw = String(text[range]).uppercased()
+            let token: String
+            if let existing = mapping[raw] {
+                token = existing
+            } else {
+                token = "uuid-\(nextIndex)"
+                mapping[raw] = token
+                nextIndex += 1
+            }
+            output.append(contentsOf: token)
+            cursor = range.upperBound
+        }
+        output.append(contentsOf: text[cursor..<text.endIndex])
+        return output
+    }
+
     public static func startupFingerprintHeader(
         bundle: Bundle = .main,
         versionOverride: String? = nil,
@@ -96,7 +150,7 @@ public enum FoveaBuildInfo {
         let git = gitCommitOverride ?? gitCommit(bundle: bundle)
         let arch = archOverride ?? architecture
         let os = osOverride ?? osDescription()
-        return "[BUILD] Fovea v\(version) (git=\(git), arch=\(arch), os=\(os))"
+        return "[BUILD] Fovea v\(version) (git=\(git), arch=\(arch), model=\(hardwareModel()), os=\(os))"
     }
 }
 
@@ -330,7 +384,9 @@ public final class FoveaFileLogger: @unchecked Sendable {
                 }
             }
 
-            try combined.write(to: destinationURL, options: .atomic)
+            let rawText = String(decoding: combined, as: UTF8.self)
+            let anonymized = FoveaBuildInfo.anonymizeUUIDs(rawText)
+            try Data(anonymized.utf8).write(to: destinationURL, options: .atomic)
         }
     }
 

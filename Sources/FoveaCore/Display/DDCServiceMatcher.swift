@@ -223,3 +223,20 @@ public enum DDCServiceMatcher {
         return Identity(vendor: vendor, product: product, serial: serial, location: location)
     }
 }
+
+/// Computes fine-grained DDC channel diffs so plugging or unplugging one monitor never disrupts others.
+public enum DDCTopologyChange {
+    public static func changedChannels(
+        previous: [CGDirectDisplayID: DDCServiceMatcher.Identity],
+        current: [CGDirectDisplayID: DDCServiceMatcher.Identity]
+    ) -> Set<CGDirectDisplayID> {
+        var changed = Set<CGDirectDisplayID>()
+        let allIDs = Set(previous.keys).union(current.keys)
+        for id in allIDs {
+            if previous[id] != current[id] {
+                changed.insert(id)
+            }
+        }
+        return changed
+    }
+}

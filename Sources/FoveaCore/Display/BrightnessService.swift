@@ -923,8 +923,7 @@ public final class BrightnessService: @unchecked Sendable {
         lastDDCWriteInstant[displayID] = .now()
         let maxValue = ddcMaxBrightness[displayID] ?? 100
         let rawValue = BrightnessMath.ddcRawValue(forPercent: target.percent, maxValue: maxValue)
-        ddcLock.unlock()
-
+        // Enqueue while holding ddcLock so topology invalidation cannot reorder a stale write behind a fresh one.
         DDCService.shared.writeAsync(
             displayID: displayID,
             command: DDCService.brightnessVCP,
@@ -937,6 +936,7 @@ public final class BrightnessService: @unchecked Sendable {
                 self.handleDDCWriteFailure(target: target, for: displayID)
             }
         }
+        ddcLock.unlock()
     }
 
     private func handleDDCWriteSuccess(target: PendingDDCTarget, for displayID: CGDirectDisplayID) {

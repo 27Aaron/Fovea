@@ -239,7 +239,8 @@ final class DDCAndControlTests: XCTestCase {
         XCTAssertEqual(VolumeMath.normalizedMax(from: 50), 50)
         XCTAssertEqual(VolumeMath.normalizedMax(from: 100), 100)
         XCTAssertEqual(VolumeMath.normalizedMax(from: 255), 255)
-        XCTAssertEqual(VolumeMath.normalizedMax(from: 300), 100)
+        XCTAssertEqual(VolumeMath.normalizedMax(from: 0xFF32), 50)
+        XCTAssertEqual(VolumeMath.normalizedMax(from: 0xFF00), 100)
 
         XCTAssertEqual(VolumeMath.ddcRawValue(forPercent: 50, maxValue: 64), 32)
         XCTAssertEqual(VolumeMath.ddcRawValue(forPercent: 100, maxValue: 50), 50)

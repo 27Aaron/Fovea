@@ -45,6 +45,7 @@ public final class DisplayManager {
     private var isStarted = false
     private var hasPreparedForTermination = false
     private var knownOnlineIDs: Set<CGDirectDisplayID> = []
+    private var lastExternalChannelFingerprints: [CGDirectDisplayID: DDCServiceMatcher.Identity] = [:]
     private var wakeFreezeGate = WakeTopologyFreezeGate()
     private var reconfigDebounceTask: Task<Void, Never>?
     private var wakeRecoveryTask: Task<Void, Never>?
@@ -179,6 +180,17 @@ public final class DisplayManager {
     public func refreshDisplays() {
         let onlineIDs = CGHelpers.onlineDisplays()
         let onlineSet = Set(onlineIDs)
+
+        let currentExternalFingerprints = buildExternalChannelFingerprints(for: onlineIDs)
+        let changedChannelIDs = DDCTopologyChange.changedChannels(
+            previous: lastExternalChannelFingerprints,
+            current: currentExternalFingerprints
+        )
+        lastExternalChannelFingerprints = currentExternalFingerprints
+        if !changedChannelIDs.isEmpty {
+            DDCService.shared.invalidateChannels(for: changedChannelIDs)
+            BrightnessService.shared.invalidateTopology(for: changedChannelIDs)
+        }
 
         // Invalidate removed IDs first so reused display IDs never inherit stale state.
         let removedIDs = knownOnlineIDs.subtracting(onlineSet)
@@ -404,12 +416,18 @@ public final class DisplayManager {
             || flags.contains(.unMirrorFlag)
 
         if topologyMutated {
-            DDCService.shared.invalidateAllChannelMappings()
-            VolumeService.shared.forgetAudioOutputTies()
-            let externalIDs = Set(displays.filter { !$0.isBuiltin && !$0.isAppleNativeDisplay }.map(\.displayID))
-            if !externalIDs.isEmpty {
-                BrightnessService.shared.invalidateTopology(for: externalIDs)
+            let liveOnline = CGHelpers.onlineDisplays()
+            let currentFingerprints = buildExternalChannelFingerprints(for: liveOnline)
+            let changed = DDCTopologyChange.changedChannels(
+                previous: lastExternalChannelFingerprints,
+                current: currentFingerprints
+            )
+            lastExternalChannelFingerprints = currentFingerprints
+            if !changed.isEmpty {
+                DDCService.shared.invalidateChannels(for: changed)
+                BrightnessService.shared.invalidateTopology(for: changed)
             }
+            VolumeService.shared.forgetAudioOutputTies()
         }
 
         reconfigDebounceTask?.cancel()
@@ -418,6 +436,21 @@ public final class DisplayManager {
             guard !Task.isCancelled else { return }
             self?.refreshDisplays()
         }
+    }
+
+    private func buildExternalChannelFingerprints(
+        for onlineIDs: [CGDirectDisplayID]
+    ) -> [CGDirectDisplayID: DDCServiceMatcher.Identity] {
+        var result: [CGDirectDisplayID: DDCServiceMatcher.Identity] = [:]
+        for id in onlineIDs where !CGHelpers.isBuiltin(id) && (isVirtualDisplay?(id) != true) {
+            result[id] = DDCServiceMatcher.Identity(
+                vendor: CGHelpers.vendorID(for: id),
+                product: CGHelpers.productID(for: id),
+                serial: CGHelpers.serialNumber(for: id),
+                location: DDCService.shared.channelLocation(for: id)
+            )
+        }
+        return result
     }
 
     private func handleDisplaysWillSleep() {

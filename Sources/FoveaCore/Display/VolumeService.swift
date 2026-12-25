@@ -10,10 +10,10 @@ public enum VolumeMath {
     public static let fineStepPercent: Int = 2
     public static let defaultRestoreVolume: Int = 25
 
-    /// Returns `rawMax` when in `1...255`, otherwise `100`.
+    /// Uses the low byte per MCCS / ddcutil conventions (fixing firmware high-byte pollution like `0xFF32 -> 50`), falling back to `100` if 0.
     public static func normalizedMax(from rawMax: UInt16) -> UInt16 {
-        guard rawMax >= 1, rawMax <= 255 else { return 100 }
-        return rawMax
+        let lowByte = rawMax & 0xFF
+        return lowByte >= 1 ? lowByte : 100
     }
 
     public static func ddcRawValue(forPercent percent: Int, maxValue: UInt16) -> UInt16 {
@@ -148,36 +148,56 @@ public enum VolumeMath {
         }
     }
 
-    public static func resolveTargetDisplayUUID(
+    /// Strips duplicate macOS display numbering suffixes such as ` (1)` or ` (2)`.
+    public static func normalizedBaseModelName(_ rawName: String) -> String {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let regex = try? NSRegularExpression(pattern: #"\s*\(\d+\)\s*$"#) else {
+            return trimmed
+        }
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        return regex.stringByReplacingMatches(in: trimmed, range: range, withTemplate: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func resolveTargetDisplayUUIDs(
         output: AudioOutputDescriptor,
         candidates: [VolumeRouteCandidate]
-    ) -> String? {
-        guard !candidates.isEmpty else { return nil }
-        guard !output.hasSystemVolume, output.isDisplayAudio else { return nil }
+    ) -> [String] {
+        guard !candidates.isEmpty else { return [] }
+        guard !output.hasSystemVolume, output.isDisplayAudio else { return [] }
 
         if let matchedUUID = output.matchedDisplayUUID,
            candidates.contains(where: { $0.displayUUID == matchedUUID }) {
-            return matchedUUID
+            return [matchedUUID]
         }
 
         if let rawName = output.name?.trimmingCharacters(in: .whitespacesAndNewlines), !rawName.isEmpty {
-            let lowerOutput = rawName.lowercased()
-            if let exact = candidates.first(where: { $0.name.lowercased() == lowerOutput }) {
-                return exact.displayUUID
+            let lowerOutput = normalizedBaseModelName(rawName).lowercased()
+            let exactMatches = candidates.filter { normalizedBaseModelName($0.name).lowercased() == lowerOutput }
+            if !exactMatches.isEmpty {
+                return exactMatches.map(\.displayUUID)
             }
-            if let partial = candidates.first(where: {
-                let candidateName = $0.name.lowercased()
+            let partialMatches = candidates.filter {
+                let candidateName = normalizedBaseModelName($0.name).lowercased()
                 return !candidateName.isEmpty
                     && (lowerOutput.contains(candidateName) || candidateName.contains(lowerOutput))
-            }) {
-                return partial.displayUUID
+            }
+            if !partialMatches.isEmpty {
+                return partialMatches.map(\.displayUUID)
             }
         }
 
         if candidates.count == 1 {
-            return candidates[0].displayUUID
+            return [candidates[0].displayUUID]
         }
-        return nil
+        return []
+    }
+
+    public static func resolveTargetDisplayUUID(
+        output: AudioOutputDescriptor,
+        candidates: [VolumeRouteCandidate]
+    ) -> String? {
+        resolveTargetDisplayUUIDs(output: output, candidates: candidates).first
     }
 
     public static func displayController(inRegistryPath path: String) -> String? {
@@ -493,20 +513,23 @@ public final class VolumeService {
         }
     }
 
-    public func activeDDCVolumeDisplay(in displays: [DisplayInfo]) -> DisplayInfo? {
+    public func activeDDCVolumeDisplays(in displays: [DisplayInfo]) -> [DisplayInfo] {
         let candidates = displays.filter {
             !$0.isBuiltin && !$0.isVirtual && !$0.ddcDisabledByUser && !$0.volumeDisabled && $0.volumeSupported
         }
-        guard !candidates.isEmpty else { return nil }
-        guard let output = defaultOutputDevice(matchingCandidates: candidates) else { return nil }
+        guard !candidates.isEmpty else { return [] }
+        guard let output = defaultOutputDevice(matchingCandidates: candidates) else { return [] }
 
         let routeCandidates = candidates.map {
             VolumeMath.VolumeRouteCandidate(displayUUID: $0.displayUUID, name: $0.name)
         }
-        guard let targetUUID = VolumeMath.resolveTargetDisplayUUID(output: output, candidates: routeCandidates) else {
-            return nil
-        }
-        return candidates.first { $0.displayUUID == targetUUID }
+        let targetUUIDs = VolumeMath.resolveTargetDisplayUUIDs(output: output, candidates: routeCandidates)
+        let byUUID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.displayUUID, $0) })
+        return targetUUIDs.compactMap { byUUID[$0] }
+    }
+
+    public func activeDDCVolumeDisplay(in displays: [DisplayInfo]) -> DisplayInfo? {
+        activeDDCVolumeDisplays(in: displays).first
     }
 
     public func defaultOutputDevice(matchingCandidates candidates: [DisplayInfo] = []) -> VolumeMath.AudioOutputDescriptor? {

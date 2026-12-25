@@ -1049,7 +1049,10 @@ public final class MediaKeyService: @unchecked Sendable {
     private func resolveVolumeTargets() -> [DisplayInfo] {
         let displays = DisplayManager.shared.displays
         guard !displays.isEmpty else { return [] }
-        let activeDisplay = VolumeService.shared.activeDDCVolumeDisplay(in: displays)
+        let activeDisplays = VolumeService.shared.activeDDCVolumeDisplays(in: displays)
+        if case .activeOutput = AppSettings.shared.volumeKeyTarget {
+            return activeDisplays
+        }
         let candidates = displays.map { display in
             let eligible = !display.isBuiltin && !display.isVirtual
                 && display.volumeSupported
@@ -1064,7 +1067,7 @@ public final class MediaKeyService: @unchecked Sendable {
         let targetIDs = MediaKeyTargetRouting.resolveVolumeTargets(
             target: AppSettings.shared.volumeKeyTarget,
             candidates: candidates,
-            activeOutputDisplayID: activeDisplay?.displayID
+            activeOutputDisplayID: activeDisplays.first?.displayID
         )
         let byID = Dictionary(uniqueKeysWithValues: displays.map { ($0.displayID, $0) })
         return targetIDs.compactMap { byID[$0] }

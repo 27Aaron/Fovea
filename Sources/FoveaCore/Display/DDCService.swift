@@ -352,9 +352,8 @@ public final class DDCService: @unchecked Sendable {
         #if arch(arm64)
         var bytes: [UInt8] = []
         var badReplies = 0
-        var consecutiveBadAtOffset = 0
-        let maxBadReplies = 200
-        let maxConsecutiveBadAtOffset = 5
+        // High-loss monitors can drop ~90% of chunk replies; use a total bad-reply budget without a short streak fuse.
+        let maxBadReplies = 400
 
         while bytes.count < 4096 {
             guard !Task.isCancelled else { return nil }
@@ -382,13 +381,11 @@ public final class DDCService: @unchecked Sendable {
                 return nil
             case .bad:
                 badReplies += 1
-                consecutiveBadAtOffset += 1
-                guard badReplies < maxBadReplies, consecutiveBadAtOffset < maxConsecutiveBadAtOffset else {
-                    FoveaLog.ddc.notice("capabilities display \(displayID, privacy: .public): gave up after \(badReplies, privacy: .public) bad chunks (streak=\(consecutiveBadAtOffset, privacy: .public))")
+                guard badReplies < maxBadReplies else {
+                    FoveaLog.ddc.notice("capabilities display \(displayID, privacy: .public): gave up after \(badReplies, privacy: .public) bad chunks")
                     return nil
                 }
             case .data(let chunkBytes):
-                consecutiveBadAtOffset = 0
                 if chunkBytes.isEmpty {
                     return String(bytes: bytes.filter { $0 != 0 }, encoding: .isoLatin1)
                 }
@@ -453,7 +450,14 @@ public final class DDCService: @unchecked Sendable {
         #if arch(arm64)
         invalidateAVServiceCache(for: displayID)
         #endif
-        operationQueues.removeQueue(for: displayID)
+        // Keep per-display serial queues alive for process lifetime to prevent overlapping slow I2C transactions.
+    }
+
+    public func invalidateChannels(for displayIDs: Set<CGDirectDisplayID>) {
+        guard !displayIDs.isEmpty else { return }
+        for id in displayIDs {
+            clearCache(for: id)
+        }
     }
 
     /// Clears write-timeout suppression and read quarantines for `displayID`.
@@ -689,48 +693,86 @@ public final class DDCService: @unchecked Sendable {
         let externalIDs = CGHelpers.onlineDisplays().filter { Self.isPhysicalExternalForDDC($0) }
         guard !externalIDs.isEmpty else { return ([:], []) }
 
-        var iterator: io_iterator_t = 0
-        guard let matching = IOServiceMatching("DCPAVServiceProxy"),
-              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
-            return ([:], [])
-        }
-        defer { IOObjectRelease(iterator) }
-
         var ordered: [IOAVService] = []
         var identities: [DDCServiceMatcher.Identity?] = []
 
-        while case let entry = IOIteratorNext(iterator), entry != IO_OBJECT_NULL {
-            defer { IOObjectRelease(entry) }
+        // Single DFS walk of kIOServicePlane pairs each DCPAVServiceProxy with sibling DisplayAttributes
+        // under the same Apple Silicon dispextN/dcpextN subtree (which live in sibling branches, not parent chains).
+        var rootIterator: io_iterator_t = 0
+        if IORegistryCreateIterator(
+            kIOMainPortDefault,
+            kIOServicePlane,
+            IOOptionBits(kIORegistryIterateRecursively),
+            &rootIterator
+        ) == KERN_SUCCESS {
+            defer { IOObjectRelease(rootIterator) }
 
-            let location = IORegistryEntryCreateCFProperty(
-                entry,
-                "Location" as CFString,
-                kCFAllocatorDefault,
-                0
-            )?.takeRetainedValue() as? String
-            let normalizedLoc = location?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if normalizedLoc == "embedded" {
-                continue
+            var productAttrsByUnit: [String: [String: Any]] = [:]
+            var lastProductAttrs: [String: Any]?
+            var pendingProxies: [(service: IOAVService, path: String?, unit: String?, fallbackAttrs: [String: Any]?)] = []
+
+            var nameBuf = [CChar](repeating: 0, count: 128)
+            while case let entry = IOIteratorNext(rootIterator), entry != IO_OBJECT_NULL {
+                defer { IOObjectRelease(entry) }
+
+                if let displayAttrs = IORegistryEntryCreateCFProperty(
+                    entry,
+                    "DisplayAttributes" as CFString,
+                    kCFAllocatorDefault,
+                    0
+                )?.takeRetainedValue() as? [String: Any],
+                   let productAttrs = displayAttrs["ProductAttributes"] as? [String: Any] {
+                    lastProductAttrs = productAttrs
+                    if let path = ioRegistryPath(for: entry),
+                       let unit = DDCServiceMatcher.displayUnitToken(from: path) {
+                        productAttrsByUnit[unit] = productAttrs
+                    }
+                }
+
+                guard IOObjectGetClass(entry, &nameBuf) == KERN_SUCCESS else { continue }
+                let className = String(cString: nameBuf)
+                guard className == "DCPAVServiceProxy" else { continue }
+
+                let location = IORegistryEntryCreateCFProperty(
+                    entry,
+                    "Location" as CFString,
+                    kCFAllocatorDefault,
+                    0
+                )?.takeRetainedValue() as? String
+                let normalizedLoc = location?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if normalizedLoc == "embedded" {
+                    continue
+                }
+
+                guard let avService = IOAVServiceCreateWithService(kCFAllocatorDefault, entry)?.takeRetainedValue() else {
+                    continue
+                }
+
+                let proxyPath = ioRegistryPath(for: entry)
+                let unit = proxyPath.flatMap(DDCServiceMatcher.displayUnitToken(from:))
+                let directAttrs = lookupParentProductAttributes(for: entry)
+                pendingProxies.append((
+                    service: avService,
+                    path: proxyPath,
+                    unit: unit,
+                    fallbackAttrs: directAttrs ?? lastProductAttrs
+                ))
             }
 
-            guard let avService = IOAVServiceCreateWithService(kCFAllocatorDefault, entry)?.takeRetainedValue() else {
-                continue
+            for item in pendingProxies {
+                let resolvedAttrs = item.unit.flatMap { productAttrsByUnit[$0] } ?? item.fallbackAttrs
+                let identity: DDCServiceMatcher.Identity?
+                if let resolvedAttrs,
+                   let parsed = DDCServiceMatcher.extractIdentity(from: resolvedAttrs, location: item.path) {
+                    identity = parsed
+                } else if let proxyPath = item.path, !proxyPath.isEmpty {
+                    identity = DDCServiceMatcher.Identity(vendor: 0, product: 0, serial: 0, location: proxyPath)
+                } else {
+                    identity = nil
+                }
+                ordered.append(item.service)
+                identities.append(identity)
             }
-
-            let proxyPath = ioRegistryPath(for: entry)
-            let productAttrs = lookupParentProductAttributes(for: entry)
-            let identity: DDCServiceMatcher.Identity?
-            if let productAttrs,
-               let parsed = DDCServiceMatcher.extractIdentity(from: productAttrs, location: proxyPath) {
-                identity = parsed
-            } else if let proxyPath, !proxyPath.isEmpty {
-                identity = DDCServiceMatcher.Identity(vendor: 0, product: 0, serial: 0, location: proxyPath)
-            } else {
-                identity = nil
-            }
-
-            ordered.append(avService)
-            identities.append(identity)
         }
 
         let displays: [(id: CGDirectDisplayID, identity: DDCServiceMatcher.Identity)] = externalIDs.map { id in

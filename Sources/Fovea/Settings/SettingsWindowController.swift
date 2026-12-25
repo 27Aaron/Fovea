@@ -1735,6 +1735,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             note.font = FoveaTypography.caption
             note.textColor = FoveaColor.subtleSubtitle
             inner.addArrangedSubview(note)
+            inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+            inner.addArrangedSubview(buildManualMaxNitsRow(for: display))
         } else {
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
 
@@ -1804,6 +1806,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             inner.addArrangedSubview(ddcModeRow)
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(volumeModeRow)
+            inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+            inner.addArrangedSubview(buildManualMaxNitsRow(for: display))
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
             inner.addArrangedSubview(buildManualDiagonalRow(for: display))
             inner.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -2128,6 +2132,131 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleHoldBrightnessBlankToggled(_ sender: NSSwitch) {
         settings.holdBrightnessDownToBlank = (sender.state == .on)
+    }
+
+    private func buildManualMaxNitsRow(for display: DisplayInfo) -> NSView {
+        let uuid = display.displayUUID
+        let manualNits = settings.manualMaxNits(for: uuid)
+        let autoPeak = display.nominalMaxNits
+        let autoAvg = display.nominalMaxFrameAverageNits
+
+        let statusText: String
+        if let manualNits {
+            let manualInt = Int(manualNits.rounded())
+            if let autoPeak, let autoAvg {
+                statusText = FoveaL10n.trFormat(
+                    "settings.displays.nits_manual_with_avg",
+                    default: "当前手动校准：%d nit（系统上报：峰值 %d nit · 全屏 %d nit）",
+                    manualInt,
+                    Int(autoPeak.rounded()),
+                    Int(autoAvg.rounded())
+                )
+            } else if let autoPeak {
+                statusText = FoveaL10n.trFormat(
+                    "settings.displays.nits_manual_with_auto",
+                    default: "当前手动校准：%d nit（系统上报：峰值 %d nit）",
+                    manualInt,
+                    Int(autoPeak.rounded())
+                )
+            } else {
+                statusText = FoveaL10n.trFormat(
+                    "settings.displays.nits_manual_only",
+                    default: "当前手动校准：%d nit（用于多屏真实亮度匹配）",
+                    manualInt
+                )
+            }
+        } else if let autoPeak, let autoAvg {
+            statusText = FoveaL10n.trFormat(
+                "settings.displays.nits_auto_with_avg",
+                default: "自动读取：峰值 %d nit · 全屏平均 %d nit（可手动校准为实际 SDR 最高亮度）",
+                Int(autoPeak.rounded()),
+                Int(autoAvg.rounded())
+            )
+        } else if let autoPeak {
+            statusText = FoveaL10n.trFormat(
+                "settings.displays.nits_auto_peak",
+                default: "自动读取：峰值 %d nit（用于多屏真实亮度匹配，可手动覆盖）",
+                Int(autoPeak.rounded())
+            )
+        } else {
+            statusText = FoveaL10n.tr(
+                "settings.displays.nits_unreported",
+                default: "EDID 未上报峰值亮度；手动填写最高尼特可启用更精准的多屏尼特匹配"
+            )
+        }
+
+        let buttonTitle: String
+        if let manualNits {
+            buttonTitle = "\(Int(manualNits.rounded())) nit"
+        } else if let autoPeak {
+            buttonTitle = "\(Int(autoPeak.rounded())) nit"
+        } else {
+            buttonTitle = FoveaL10n.tr("settings.displays.nits_set", default: "设置尼特")
+        }
+
+        let editBtn = FoveaActionPillButton(
+            title: buttonTitle,
+            symbolName: "sun.max",
+            height: FoveaGestalt.compactButtonHeight
+        )
+        if manualNits != nil {
+            editBtn.configure(title: buttonTitle, symbolName: "sun.max", active: true, accent: .systemIndigo)
+        }
+        editBtn.onClick = { [weak self] in
+            self?.promptManualMaxNits(for: display)
+        }
+        return wrapSettingRow(
+            iconTile: nil,
+            title: FoveaL10n.tr("settings.displays.nits_title", default: "峰值亮度校准（尼特）"),
+            subtitle: statusText,
+            control: editBtn
+        )
+    }
+
+    private func promptManualMaxNits(for display: DisplayInfo) {
+        let uuid = display.displayUUID
+        let alert = NSAlert()
+        alert.messageText = FoveaL10n.tr("settings.displays.nits_alert_title", default: "设置显示器峰值亮度（尼特）")
+        alert.informativeText = FoveaL10n.trFormat(
+            "settings.displays.nits_alert_body",
+            default: "输入「%@」的实际最高亮度尼特数（40–10000，例如 SDR 屏填 300 或 400）；留空则恢复自动读取：",
+            display.name
+        )
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: FoveaL10n.tr("common.save", default: "保存"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.restore_auto", default: "恢复自动"))
+        alert.addButton(withTitle: FoveaL10n.tr("common.cancel", default: "取消"))
+
+        let currentValue = settings.manualMaxNits(for: uuid) ?? display.nominalMaxNits
+        let field = NSTextField(string: currentValue.map { "\(Int($0.rounded()))" } ?? "")
+        field.placeholderString = "350"
+        field.frame = NSRect(x: 0, y: 0, width: 180, height: 24)
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        let response = alert.runModal()
+        if response == .alertSecondButtonReturn {
+            isUpdatingDisplayAdvancedSetting = true
+            settings.setManualMaxNits(nil, for: uuid)
+            isUpdatingDisplayAdvancedSetting = false
+            rebuildDisplaysSelectionUI(preserveScrollPosition: true)
+            return
+        }
+        guard response == .alertFirstButtonReturn else { return }
+
+        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        isUpdatingDisplayAdvancedSetting = true
+        if trimmed.isEmpty {
+            settings.setManualMaxNits(nil, for: uuid)
+        } else if let value = Double(trimmed), value >= 40.0, value <= 10_000.0 {
+            settings.setManualMaxNits(value, for: uuid)
+        } else {
+            isUpdatingDisplayAdvancedSetting = false
+            NSSound.beep()
+            return
+        }
+        isUpdatingDisplayAdvancedSetting = false
+        rebuildDisplaysSelectionUI(preserveScrollPosition: true)
     }
 
     private func buildManualDiagonalRow(for display: DisplayInfo) -> NSView {

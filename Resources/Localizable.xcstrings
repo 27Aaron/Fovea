@@ -375,6 +375,72 @@
         }
       }
     },
+    "common.cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "common.restore_auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Auto"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复自动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢復自動"
+          }
+        }
+      }
+    },
+    "common.save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存"
+          }
+        }
+      }
+    },
     "hotkey.action.brightness_down": {
       "localizations": {
         "en": {
@@ -2087,6 +2153,226 @@
           "stringUnit": {
             "state": "translated",
             "value": "原生 %d×%d · Vendor 0x%04X · Product 0x%04X"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_alert_body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the maximum luminance in nits for \"%@\" (40–10000, e.g. 300 or 400 for SDR); leave blank to restore auto:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入「%@」的实际最高亮度尼特数（40–10000，例如 SDR 屏填 300 或 400）；留空则恢复自动读取："
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入「%@」的實際最高亮度尼特數（40–10000，例如 SDR 螢幕填 300 或 400）；留空則恢復自動讀取："
+          }
+        }
+      }
+    },
+    "settings.displays.nits_alert_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Peak Display Luminance (Nits)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置显示器峰值亮度（尼特）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定顯示器峰值亮度（尼特）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_auto_peak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected: %d nit peak (used for luminance matching; override anytime)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动读取：峰值 %d nit（用于多屏真实亮度匹配，可手动覆盖）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動讀取：峰值 %d nit（用於多螢幕真實亮度配對，可手動覆蓋）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_auto_with_avg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detected: %d nit peak · %d nit full-screen avg (override with SDR max if needed)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动读取：峰值 %d nit · 全屏平均 %d nit（可手动校准为实际 SDR 最高亮度）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動讀取：峰值 %d nit · 全螢幕平均 %d nit（可手動校準為實際 SDR 最高亮度）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_manual_only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual calibration: %d nit (used for multi-display luminance matching)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前手动校准：%d nit（用于多屏真实亮度匹配）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前手動校準：%d nit（用於多螢幕真實亮度配對）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_manual_with_auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual calibration: %d nit (reported: %d nit peak)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前手动校准：%d nit（系统上报：峰值 %d nit）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前手動校準：%d nit（系統上報：峰值 %d nit）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_manual_with_avg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manual calibration: %d nit (reported: %d nit peak · %d nit avg)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前手动校准：%d nit（系统上报：峰值 %d nit · 全屏 %d nit）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前手動校準：%d nit（系統上報：峰值 %d nit · 全螢幕 %d nit）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_set": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set Nits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置尼特"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定尼特"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peak Brightness Calibration (Nits)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "峰值亮度校准（尼特）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "峰值亮度校準（尼特）"
+          }
+        }
+      }
+    },
+    "settings.displays.nits_unreported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not reported by EDID; enter max nits manually for accurate multi-display matching"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EDID 未上报峰值亮度；手动填写最高尼特可启用更精准的多屏尼特匹配"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EDID 未上報峰值亮度；手動填寫最高尼特可啟用更精準的多螢幕尼特配對"
           }
         }
       }

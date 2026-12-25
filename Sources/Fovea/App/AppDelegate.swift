@@ -467,6 +467,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         vc.onCoordinatePanelFrameAnimation = { [weak self] desiredHeight in
             self?.menuPanel?.animateFrameWithinCurrentContext(forDesiredHeight: desiredHeight)
         }
+        vc.onResolveClampedPanelHeight = { [weak self] desiredHeight in
+            self?.menuPanel?.predictedClampedHeight(forDesiredHeight: desiredHeight) ?? desiredHeight
+        }
 
         let panel = MenuPanel(contentViewController: vc)
         panel.onDismiss = { [weak self] in

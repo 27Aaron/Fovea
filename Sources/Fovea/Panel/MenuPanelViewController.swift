@@ -17,6 +17,7 @@ final class MenuPanelViewController: NSViewController {
     var onCombinedBrightnessChanged: ((Double, Bool) -> Void)?
     var onPreferredHeightChanged: ((CGFloat) -> Void)?
     var onCoordinatePanelFrameAnimation: ((CGFloat) -> Void)?
+    var onResolveClampedPanelHeight: ((CGFloat) -> CGFloat)?
 
     private let visualEffectView = NSVisualEffectView()
 
@@ -1390,6 +1391,34 @@ final class MenuPanelViewController: NSViewController {
 
         let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + totalDelta) + verticalPadding
         let newlyExpandedCard = desiredStates.first(where: { $0.expanded })?.card
+        let focusDelta: CGFloat
+        let deltaAboveFocus: CGFloat
+        if let newlyExpandedCard {
+            let focusMinY = newlyExpandedCard.convert(newlyExpandedCard.bounds, to: documentContainer).minY
+            var above: CGFloat = 0
+            var own: CGFloat = 0
+            for (idx, item) in desiredStates.enumerated() {
+                if item.card === newlyExpandedCard {
+                    own = plans[idx].delta
+                } else if item.card.convert(item.card.bounds, to: documentContainer).minY < focusMinY {
+                    above += plans[idx].delta
+                }
+            }
+            focusDelta = own
+            deltaAboveFocus = above
+        } else {
+            focusDelta = 0
+            deltaAboveFocus = 0
+        }
+        let predictedScrollY = predictedScrollOffsetY(
+            focusCard: newlyExpandedCard,
+            focusCardDelta: focusDelta,
+            deltaAboveFocus: deltaAboveFocus,
+            totalDelta: totalDelta,
+            baseStackHeight: baseStackHeight,
+            targetPanelHeight: targetPanelHeight
+        )
+        let finalDocHeight = max(0, baseStackHeight + totalDelta) + verticalPadding
 
         guard animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             for plan in plans {
@@ -1397,18 +1426,22 @@ final class MenuPanelViewController: NSViewController {
                 plan.complete()
             }
             notifyPreferredHeightChanged()
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-            if let newlyExpandedCard {
-                scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: false)
+            if let predictedScrollY {
+                scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: predictedScrollY))
             }
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            updateBottomOverflowFade()
             return
         }
 
         accordionAnimationGeneration &+= 1
         let gen = accordionAnimationGeneration
         isAccordionAnimating = true
-        bottomFadeView.isHidden = true
         resetInteractiveStates()
+        let flippedClip = scrollView.contentView as? FlippedClipView
+        if predictedScrollY != nil && totalDelta > 0.5 {
+            flippedClip?.animatedMinDocumentHeight = finalDocHeight
+        }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = FoveaMotion.cardExpandDuration
             ctx.timingFunction = FoveaMotion.silkyDeceleration
@@ -1418,18 +1451,19 @@ final class MenuPanelViewController: NSViewController {
                 plan.applyInContext(true)
             }
             self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
+            if let predictedScrollY {
+                self.scrollView.contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: predictedScrollY))
+            }
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.accordionAnimationGeneration == gen else { return }
+                flippedClip?.animatedMinDocumentHeight = nil
                 for plan in plans {
                     plan.complete()
                 }
                 self.isAccordionAnimating = false
-                self.resetInteractiveStates()
                 self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
-                if let newlyExpandedCard {
-                    self.scrollCardIntoViewIfNeeded(newlyExpandedCard, animated: true)
-                }
+                self.reconcileAllHoverStates()
                 self.updateBottomOverflowFade()
             }
         })
@@ -1467,16 +1501,25 @@ final class MenuPanelViewController: NSViewController {
         view.layoutSubtreeIfNeeded()
         let baseStackHeight = ceil(cardsStack.fittingSize.height)
         let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + delta) + verticalPadding
+        let predictedScrollY = predictedScrollOffsetY(
+            focusCard: delta > 0.5 ? card : nil,
+            focusCardDelta: delta,
+            deltaAboveFocus: 0,
+            totalDelta: delta,
+            baseStackHeight: baseStackHeight,
+            targetPanelHeight: targetPanelHeight
+        )
+        let finalDocHeight = max(0, baseStackHeight + delta) + verticalPadding
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             accordionAnimationGeneration &+= 1
             apply()
             finish()
             onPreferredHeightChanged?(targetPanelHeight)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
-            if delta > 0.5 {
-                scrollCardIntoViewIfNeeded(card, animated: false)
+            if let predictedScrollY {
+                scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: predictedScrollY))
             }
+            scrollView.reflectScrolledClipView(scrollView.contentView)
             updateBottomOverflowFade()
             return
         }
@@ -1484,7 +1527,11 @@ final class MenuPanelViewController: NSViewController {
         accordionAnimationGeneration &+= 1
         let gen = accordionAnimationGeneration
         isAccordionAnimating = true
-        bottomFadeView.isHidden = true
+        resetInteractiveStates()
+        let flippedClip = scrollView.contentView as? FlippedClipView
+        if predictedScrollY != nil && delta > 0.5 {
+            flippedClip?.animatedMinDocumentHeight = finalDocHeight
+        }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = duration
             ctx.timingFunction = FoveaMotion.silkyDeceleration
@@ -1492,63 +1539,61 @@ final class MenuPanelViewController: NSViewController {
 
             apply()
             self.onCoordinatePanelFrameAnimation?(targetPanelHeight)
+            if let predictedScrollY {
+                self.scrollView.contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: predictedScrollY))
+            }
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.accordionAnimationGeneration == gen else { return }
+                flippedClip?.animatedMinDocumentHeight = nil
                 finish()
                 self.isAccordionAnimating = false
                 self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
-                if delta > 0.5 {
-                    self.scrollCardIntoViewIfNeeded(card, animated: true)
-                }
                 self.reconcileAllHoverStates()
                 self.updateBottomOverflowFade()
             }
         })
     }
 
-    private func scrollCardIntoViewIfNeeded(_ card: DisplayCardView, animated: Bool) {
-        view.layoutSubtreeIfNeeded()
+    private func predictedScrollOffsetY(
+        focusCard: DisplayCardView?,
+        focusCardDelta: CGFloat,
+        deltaAboveFocus: CGFloat,
+        totalDelta: CGFloat,
+        baseStackHeight: CGFloat,
+        targetPanelHeight: CGFloat
+    ) -> CGFloat? {
         let clipView = scrollView.contentView
-        let visibleRect = clipView.bounds
-        let docHeight = documentContainer.bounds.height
-        let maxOffsetY = max(0, docHeight - visibleRect.height)
-        guard maxOffsetY > 1 else { return }
+        let currentY = clipView.bounds.origin.y
+        let clampedPanelHeight = onResolveClampedPanelHeight?(targetPanelHeight) ?? targetPanelHeight
+        let finalVisibleHeight = max(0, clampedPanelHeight - headerHeight - 1)
+        let finalDocHeight = max(0, baseStackHeight + totalDelta) + verticalPadding
+        let finalMaxOffsetY = max(0, finalDocHeight - finalVisibleHeight)
 
-        let cardRect = card.convert(card.bounds, to: documentContainer)
-        let pad = FoveaGestalt.panelPadding
-        var targetY = visibleRect.origin.y
+        var targetY = min(finalMaxOffsetY, max(0, currentY))
 
-        if cardRect.maxY + pad > visibleRect.maxY {
-            targetY = min(cardRect.minY - pad, (cardRect.maxY + pad) - visibleRect.height)
-            if cardRect.height + pad * 2 <= visibleRect.height {
-                targetY = (cardRect.maxY + pad) - visibleRect.height
-            }
-        } else if cardRect.minY - pad < visibleRect.minY {
-            targetY = cardRect.minY - pad
-        }
+        if let focusCard, focusCardDelta > 0.5, finalMaxOffsetY > 1 {
+            let cardRect = focusCard.convert(focusCard.bounds, to: documentContainer)
+            let pad = FoveaGestalt.panelPadding
+            let finalCardMinY = cardRect.minY + deltaAboveFocus
+            let finalCardMaxY = cardRect.maxY + deltaAboveFocus + focusCardDelta
 
-        targetY = round(min(maxOffsetY, max(0, targetY)))
-        guard abs(targetY - visibleRect.origin.y) > 1 else { return }
-
-        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = 0.16
-                ctx.timingFunction = FoveaMotion.silkyDeceleration
-                ctx.allowsImplicitAnimation = false
-                clipView.animator().setBoundsOrigin(NSPoint(x: 0, y: targetY))
-            }, completionHandler: { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
-                    self.reconcileAllHoverStates()
-                    self.updateBottomOverflowFade()
+            if finalCardMaxY + pad > targetY + finalVisibleHeight {
+                let bottomAlignedY = (finalCardMaxY + pad) - finalVisibleHeight
+                let topAlignedY = finalCardMinY - pad
+                if (finalCardMaxY - finalCardMinY) + pad * 2 <= finalVisibleHeight {
+                    targetY = bottomAlignedY
+                } else {
+                    targetY = min(topAlignedY, bottomAlignedY)
                 }
-            })
-        } else {
-            clipView.setBoundsOrigin(NSPoint(x: 0, y: targetY))
-            scrollView.reflectScrolledClipView(clipView)
+            } else if finalCardMinY - pad < targetY {
+                targetY = finalCardMinY - pad
+            }
+            targetY = min(finalMaxOffsetY, max(0, targetY))
         }
+
+        let rounded = round(targetY)
+        return abs(rounded - currentY) > 0.5 ? rounded : nil
     }
 
     private func updateGlassBorder() {
@@ -1567,19 +1612,46 @@ final class MenuPanelViewController: NSViewController {
     }
 
     private func updateBottomOverflowFade() {
-        guard !scrollView.isHidden, !isAccordionAnimating else {
+        guard !scrollView.isHidden else {
             bottomFadeView.isHidden = true
+            bottomFadeView.alphaValue = 0
             return
         }
         let visibleHeight = scrollView.contentView.bounds.height
         guard visibleHeight > 0 else {
             bottomFadeView.isHidden = true
+            bottomFadeView.alphaValue = 0
             return
         }
         let docHeight = documentContainer.bounds.height
         let visibleBottom = scrollView.contentView.bounds.origin.y + visibleHeight
-        let hasOverflowBelow = (docHeight - visibleBottom) > 6
-        bottomFadeView.isHidden = !hasOverflowBelow
+        let hasOverflowBelow = !isAccordionAnimating && (docHeight - visibleBottom) > 6
+        if hasOverflowBelow {
+            if bottomFadeView.isHidden {
+                bottomFadeView.alphaValue = 0
+                bottomFadeView.isHidden = false
+            }
+            if bottomFadeView.alphaValue < 0.99 {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.14
+                    self.bottomFadeView.animator().alphaValue = 1.0
+                }
+            }
+        } else if !bottomFadeView.isHidden {
+            if bottomFadeView.alphaValue > 0.01 {
+                NSAnimationContext.runAnimationGroup({ ctx in
+                    ctx.duration = 0.10
+                    self.bottomFadeView.animator().alphaValue = 0.0
+                }, completionHandler: { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.bottomFadeView.alphaValue < 0.05 else { return }
+                        self.bottomFadeView.isHidden = true
+                    }
+                })
+            } else {
+                bottomFadeView.isHidden = true
+            }
+        }
     }
 
     private func rebuildDisabledDisplaysSection(_ items: [SoftDisabledDisplaySummary]) {

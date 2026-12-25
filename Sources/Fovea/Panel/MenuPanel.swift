@@ -259,6 +259,12 @@ final class MenuPanel: NSPanel {
         }
     }
 
+    func predictedClampedHeight(forDesiredHeight desiredHeight: CGFloat) -> CGFloat {
+        let targetScreen = screen ?? screenForAnchor(anchorStatusButton) ?? NSScreen.main
+        let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        return clampHeight(desiredHeight, in: visibleFrame)
+    }
+
     func animateFrameWithinCurrentContext(forDesiredHeight desiredHeight: CGFloat) {
         guard isEffectivelyVisible else { return }
         let targetFrame = targetFrameKeepingTopAnchor(forDesiredHeight: desiredHeight)

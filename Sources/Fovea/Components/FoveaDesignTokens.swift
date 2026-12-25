@@ -98,7 +98,7 @@ enum FoveaColor {
 
 enum FoveaMotion {
     static let cardExpandDuration: CFTimeInterval = 0.22
-    static let colorModeExpandDuration: CFTimeInterval = 0.20
+    static let colorModeExpandDuration: CFTimeInterval = 0.22
     static let hoverHighlightDuration: CFTimeInterval = 0.18
 
     static var silkyDeceleration: CAMediaTimingFunction {

@@ -166,7 +166,24 @@ extension NSView {
 
 @MainActor
 final class FlippedClipView: NSClipView {
+    /// Temporarily expands scroll bounds during coordinated drawer animations so scroll and height animate in lockstep.
+    var animatedMinDocumentHeight: CGFloat?
+
     override var isFlipped: Bool { true }
+
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        guard let minDocH = animatedMinDocumentHeight,
+              let docView = documentView,
+              minDocH > docView.frame.height else {
+            return super.constrainBoundsRect(proposedBounds)
+        }
+        var rect = proposedBounds
+        let maxX = max(0, docView.frame.width - rect.width)
+        let maxY = max(0, minDocH - rect.height)
+        rect.origin.x = min(maxX, max(0, rect.origin.x))
+        rect.origin.y = min(maxY, max(0, rect.origin.y))
+        return rect
+    }
 }
 
 @MainActor

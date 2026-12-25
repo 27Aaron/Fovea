@@ -335,6 +335,7 @@ final class DisplayCardView: NSView {
         if (targetExpanded || detailsHeightConstraint.constant > 0.5) && detailsContentView.isHidden {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            detailsContentView.alphaValue = targetExpanded ? 0.0 : 1.0
             detailsContentView.isHidden = false
             detailsClipView.layoutSubtreeIfNeeded()
             CATransaction.commit()
@@ -350,7 +351,6 @@ final class DisplayCardView: NSView {
             self.updateExpandChevronVisuals()
             self.isAnimatingDrawer = animated
             self.isHovered = false
-            self.resetInteractionStates()
             self.cardContainer.transitionState(
                 hovered: false,
                 activeExpanded: targetExpanded,
@@ -359,10 +359,12 @@ final class DisplayCardView: NSView {
 
             if animated {
                 self.detailsHeightConstraint.animator().constant = targetHeight
+                self.detailsContentView.animator().alphaValue = targetExpanded ? 1.0 : 0.0
             } else {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 self.detailsHeightConstraint.constant = targetHeight
+                self.detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
                 self.detailsContentView.isHidden = !targetExpanded
                 CATransaction.commit()
             }
@@ -376,10 +378,10 @@ final class DisplayCardView: NSView {
             }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            self.detailsContentView.alphaValue = self.isExpanded ? 1.0 : 0.0
             self.detailsContentView.isHidden = !(self.isExpanded && self.hasCollapsibleDetails)
             self.reconcileSettledDrawerHeight(notifyParent: false)
             CATransaction.commit()
-            self.reconcileHoverStates()
         }
 
         return DrawerTransitionPlan(delta: delta, applyInContext: apply, complete: complete)
@@ -395,6 +397,7 @@ final class DisplayCardView: NSView {
         colorModeSection.setExpanded(false, animated: false)
         let targetHeight: CGFloat = targetExpanded ? measuredBaselineDetailsHeight() : 0
         detailsHeightConstraint.constant = targetHeight
+        detailsContentView.alphaValue = targetExpanded ? 1.0 : 0.0
         detailsContentView.isHidden = !targetExpanded
         cardContainer.setActiveExpanded(targetExpanded, animated: false)
         resetInteractionStates()
@@ -1404,13 +1407,14 @@ final class DisplayCardView: NSView {
         guard !isAnimatingDrawer else { return false }
         let shouldShow = isExpanded && hasCollapsibleDetails
         let targetHeight: CGFloat = shouldShow ? measuredDetailsHeight() : 0
-        let changed = abs(detailsHeightConstraint.constant - targetHeight) > 0.5
+        let changed = abs(detailsHeightConstraint.constant - targetHeight) > 1.0
         if changed {
             detailsHeightConstraint.constant = targetHeight
             if notifyParent {
                 onLayoutHeightMayHaveChanged?()
             }
         }
+        detailsContentView.alphaValue = shouldShow ? 1.0 : 0.0
         detailsContentView.isHidden = !shouldShow
         return changed
     }

@@ -453,6 +453,7 @@ final class ColorModeSectionView: NSView {
             let stateChanged = (isExpanded != shouldExpand) || abs(bodyHeightConstraint.constant - targetHeight) > 0.5
             isExpanded = shouldExpand
             bodyHeightConstraint.constant = targetHeight
+            bodyContainer.alphaValue = shouldExpand ? 1.0 : 0.0
             bodyContainer.isHidden = !shouldExpand
             CATransaction.commit()
             headerControl.setExpanded(shouldExpand, animated: false)
@@ -476,6 +477,7 @@ final class ColorModeSectionView: NSView {
             // Lay out before animating to suppress AppKit's implicit CATransition fade.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
+            bodyContainer.alphaValue = 0.0
             bodyContainer.isHidden = false
             bodyClipView.layoutSubtreeIfNeeded()
             CATransaction.commit()
@@ -490,9 +492,11 @@ final class ColorModeSectionView: NSView {
             CATransaction.setDisableActions(true)
             if expanded {
                 bodyContainer.isHidden = false
+                bodyContainer.alphaValue = 1.0
                 bodyHeightConstraint.constant = measuredBodyHeight()
             } else {
                 bodyHeightConstraint.constant = 0
+                bodyContainer.alphaValue = 0.0
                 bodyContainer.isHidden = true
             }
             headerControl.setExpanded(expanded, animated: false)
@@ -512,6 +516,7 @@ final class ColorModeSectionView: NSView {
             self.isExpanded = expanded
             self.isAnimatingExpansion = true
             self.bodyHeightConstraint.animator().constant = targetHeight
+            self.bodyContainer.animator().alphaValue = expanded ? 1.0 : 0.0
             self.headerControl.setExpanded(expanded, animated: true)
         }
         let finishAnimations: () -> Void = { [weak self] in
@@ -520,14 +525,18 @@ final class ColorModeSectionView: NSView {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if self.isExpanded {
-                self.bodyHeightConstraint.constant = self.measuredBodyHeight()
+                let settled = self.measuredBodyHeight()
+                if abs(self.bodyHeightConstraint.constant - settled) > 1.0 {
+                    self.bodyHeightConstraint.constant = settled
+                }
+                self.bodyContainer.alphaValue = 1.0
                 self.bodyContainer.isHidden = false
             } else {
                 self.bodyHeightConstraint.constant = 0
+                self.bodyContainer.alphaValue = 0.0
                 self.bodyContainer.isHidden = true
             }
             CATransaction.commit()
-            self.reconcileHoverStates()
         }
 
         if let coordinator = onExpansionAnimationRequested {
@@ -686,6 +695,7 @@ private final class ColorModeDisclosureHeaderView: NSControl {
             chevronContainer.heightAnchor.constraint(equalToConstant: 10)
         ])
 
+        chevronView.wantsLayer = true
         chevronView.translatesAutoresizingMaskIntoConstraints = true
         chevronView.frame = NSRect(x: 0, y: 0, width: 10, height: 10)
         chevronView.imageScaling = .scaleNone
@@ -747,17 +757,30 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         chevronView.setAccessibilityLabel(expanded ? "收起色彩模式" : "展开色彩模式")
         updateBackground()
 
-        // Non-flipped coordinates: -90 deg rotates clockwise.
-        let targetDegrees: CGFloat = expanded ? -90 : 0
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = FoveaMotion.colorModeExpandDuration
-                ctx.timingFunction = FoveaMotion.silkyDeceleration
-                ctx.allowsImplicitAnimation = true
-                chevronView.animator().frameCenterRotation = targetDegrees
+        // Non-flipped coordinates: -pi/2 rotates clockwise around the 10x10 center.
+        let targetRadians: CGFloat = expanded ? -(.pi * 0.5) : 0
+        var targetTransform = CATransform3DIdentity
+        targetTransform = CATransform3DTranslate(targetTransform, 5, 5, 0)
+        targetTransform = CATransform3DRotate(targetTransform, targetRadians, 0, 0, 1)
+        targetTransform = CATransform3DTranslate(targetTransform, -5, -5, 0)
+
+        guard let layer = chevronView.layer else { return }
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fromTransform = layer.presentation()?.transform ?? layer.transform
+            let anim = CABasicAnimation(keyPath: "transform")
+            anim.fromValue = NSValue(caTransform3D: fromTransform)
+            anim.toValue = NSValue(caTransform3D: targetTransform)
+            anim.duration = FoveaMotion.colorModeExpandDuration
+            anim.timingFunction = FoveaMotion.silkyDeceleration
+            foveaWithoutImplicitLayerActions {
+                layer.transform = targetTransform
             }
+            layer.add(anim, forKey: "fovea.chevronRotation")
         } else {
-            chevronView.frameCenterRotation = targetDegrees
+            layer.removeAnimation(forKey: "fovea.chevronRotation")
+            foveaWithoutImplicitLayerActions {
+                layer.transform = targetTransform
+            }
         }
     }
 

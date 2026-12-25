@@ -19,7 +19,10 @@ struct AlignmentControlPillActions {
 final class AlignmentControlPillPanel: NSPanel {
     private let actions: AlignmentControlPillActions
     private let effectView = NSVisualEffectView()
+    private let ambientWashLayer = CAGradientLayer()
+    private let topSpecularLayer = CAGradientLayer()
 
+    private let seamIconTile = NSView()
     private let seamIconView = NSImageView()
     private let seamTitleLabel = NSTextField(labelWithString: "")
     private let seamSwitchButton = FoveaActionPillButton(
@@ -298,6 +301,9 @@ final class AlignmentControlPillPanel: NSPanel {
         root.onAppearanceChanged = { [weak self] in
             self?.updateGlassBorder()
         }
+        root.onLayout = { [weak self] in
+            self?.layoutGlassLayers()
+        }
         contentView = root
 
         effectView.material = .hudWindow
@@ -305,16 +311,36 @@ final class AlignmentControlPillPanel: NSPanel {
         effectView.state = .active
         effectView.wantsLayer = true
         effectView.clipsToBounds = true
-        effectView.layer?.cornerRadius = FoveaGestalt.panelRadius
+        effectView.layer?.cornerRadius = 20
         effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.borderWidth = FoveaGestalt.glassBorderWidth
+        effectView.layer?.borderWidth = 0.75
         effectView.layer?.masksToBounds = true
         effectView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(effectView)
 
+        ambientWashLayer.startPoint = CGPoint(x: 0.0, y: 1.0)
+        ambientWashLayer.endPoint = CGPoint(x: 0.55, y: 0.0)
+        effectView.layer?.addSublayer(ambientWashLayer)
+
+        topSpecularLayer.startPoint = CGPoint(x: 0.0, y: 0.5)
+        topSpecularLayer.endPoint = CGPoint(x: 1.0, y: 0.5)
+        topSpecularLayer.locations = [0.0, 0.25, 0.5, 0.75, 1.0]
+        effectView.layer?.addSublayer(topSpecularLayer)
+
+        seamIconTile.wantsLayer = true
+        seamIconTile.layer?.cornerRadius = 8
+        seamIconTile.layer?.cornerCurve = .continuous
+        seamIconTile.layer?.borderWidth = 0.75
+        seamIconTile.translatesAutoresizingMaskIntoConstraints = false
+
         seamIconView.contentTintColor = .controlAccentColor
         seamIconView.translatesAutoresizingMaskIntoConstraints = false
+        seamIconTile.addSubview(seamIconView)
         NSLayoutConstraint.activate([
+            seamIconTile.widthAnchor.constraint(equalToConstant: 26),
+            seamIconTile.heightAnchor.constraint(equalToConstant: 26),
+            seamIconView.centerXAnchor.constraint(equalTo: seamIconTile.centerXAnchor),
+            seamIconView.centerYAnchor.constraint(equalTo: seamIconTile.centerYAnchor),
             seamIconView.widthAnchor.constraint(equalToConstant: FoveaSpace.x4),
             seamIconView.heightAnchor.constraint(equalToConstant: FoveaSpace.x4)
         ])
@@ -339,7 +365,7 @@ final class AlignmentControlPillPanel: NSPanel {
         headerSpacer.translatesAutoresizingMaskIntoConstraints = false
         headerSpacer.widthAnchor.constraint(greaterThanOrEqualToConstant: FoveaSpace.x3).isActive = true
 
-        let topRow = NSStackView(views: [seamIconView, seamTitleLabel, headerSpacer, seamSwitchButton, sizeButton])
+        let topRow = NSStackView(views: [seamIconTile, seamTitleLabel, headerSpacer, seamSwitchButton, sizeButton])
         topRow.orientation = .horizontal
         topRow.alignment = .centerY
         topRow.spacing = FoveaSpace.x2
@@ -492,12 +518,46 @@ final class AlignmentControlPillPanel: NSPanel {
         actions.onRedo()
     }
 
+    private func layoutGlassLayers() {
+        foveaWithoutImplicitLayerActions {
+            ambientWashLayer.frame = effectView.bounds
+            topSpecularLayer.frame = CGRect(
+                x: 16,
+                y: effectView.bounds.height - 1.25,
+                width: max(0, effectView.bounds.width - 32),
+                height: 1.0
+            )
+        }
+    }
+
     private func updateGlassBorder() {
         guard let root = contentView else { return }
         root.effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = root.foveaIsDarkAppearance
             foveaWithoutImplicitLayerActions {
-                self.effectView.layer?.borderColor = FoveaColor.glassBorder(isDark: isDark)
+                self.effectView.layer?.borderColor = (isDark ? NSColor.white : NSColor.black)
+                    .withAlphaComponent(isDark ? 0.20 : 0.11).cgColor
+
+                let specularPeak = NSColor.white.withAlphaComponent(isDark ? 0.28 : 0.62).cgColor
+                let specularEdge = NSColor.clear.cgColor
+                self.topSpecularLayer.colors = [
+                    specularEdge,
+                    specularPeak,
+                    specularPeak,
+                    specularPeak,
+                    specularEdge
+                ]
+                self.ambientWashLayer.colors = [
+                    NSColor.controlAccentColor.withAlphaComponent(isDark ? 0.11 : 0.06).cgColor,
+                    NSColor.clear.cgColor
+                ]
+                self.seamIconTile.layer?.backgroundColor = NSColor.controlAccentColor
+                    .withAlphaComponent(isDark ? 0.22 : 0.14).cgColor
+                self.seamIconTile.layer?.borderColor = NSColor.controlAccentColor
+                    .withAlphaComponent(isDark ? 0.44 : 0.28).cgColor
+                self.seamIconView.contentTintColor = isDark
+                    ? (NSColor.controlAccentColor.blended(withFraction: 0.35, of: .white) ?? .controlAccentColor)
+                    : .controlAccentColor
             }
         }
     }
@@ -511,6 +571,12 @@ final class AlignmentControlPillPanel: NSPanel {
 @MainActor
 private final class PillAppearanceRootView: NSView {
     var onAppearanceChanged: (() -> Void)?
+    var onLayout: (() -> Void)?
+
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

@@ -60,6 +60,14 @@ final class DisplayCardView: NSView {
         weight: .medium,
         dimension: FoveaGestalt.iconButtonSize
     )
+    private let expandChevronButton = FoveaIconButton(
+        symbolName: "chevron.down",
+        accessibilityLabel: "展开或收起显示器详情",
+        tooltip: "展开或收起更多设置",
+        pointSize: 10.5,
+        weight: .semibold,
+        dimension: 20
+    )
     private(set) var isExpanded: Bool = false
     private(set) var isHovered: Bool = false
     private(set) var hasCollapsibleDetails: Bool = false
@@ -110,14 +118,15 @@ final class DisplayCardView: NSView {
     private let orientationRowView = NSView()
     private let orientationTitleLabel = NSTextField(labelWithString: "方向")
     private let rotationPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
-    private let orientationDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
-    private let setMainDisplayButton = FoveaActionPillButton(title: "设为主屏", symbolName: nil, style: .inline)
     private let dividerAfterOrientation = NSView()
+    private let mainDisplayRowView = NSView()
+    private let setMainDisplayButton = FoveaActionPillButton(title: "设为主屏", symbolName: nil, style: .inline)
+    private let dividerAfterMainDisplay = NSView()
     private let notchRowView = NSView()
     private let notchSwitch = NSSwitch()
     private let dividerAfterNotch = NSView()
     private let hidpiRowView = NSView()
-    private let nativeHiDPIButton = FoveaActionPillButton(title: "开启原生", symbolName: nil, style: .inline)
+    private let nativeHiDPIButton = FoveaActionPillButton(title: "自定义注入", symbolName: nil, style: .inline)
     private let hidpiDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
     private let virtualHiDPIButton = FoveaActionPillButton(title: "虚拟镜像", symbolName: nil, style: .inline)
 
@@ -129,7 +138,7 @@ final class DisplayCardView: NSView {
     private let extraBrightnessSwitch = NSSwitch()
     private let dividerAfterExtraBrightness = NSView()
     private let colorProfileRowView = NSView()
-    private let colorProfileTitleLabel = NSTextField(labelWithString: "色彩描述")
+    private let colorProfileTitleLabel = NSTextField(labelWithString: "颜色描述文件")
     private let colorProfilePopUp = FoveaPopUpButton(monospacedDigits: false, expandsToFill: false, style: .inline)
     private var displayedColorProfiles: [ICCProfile] = []
     private var displayedReferencePresets: [DisplayReferencePreset] = []
@@ -284,6 +293,7 @@ final class DisplayCardView: NSView {
         let apply: (Bool) -> Void = { [weak self] animated in
             guard let self, self.drawerAnimationToken == token else { return }
             self.isExpanded = targetExpanded
+            self.updateExpandChevronVisuals()
             self.isAnimatingDrawer = animated
             self.isHovered = false
             self.resetInteractionStates()
@@ -326,6 +336,7 @@ final class DisplayCardView: NSView {
         isAnimatingDrawer = false
         let targetExpanded = hasCollapsibleDetails && expanded
         isExpanded = targetExpanded
+        updateExpandChevronVisuals()
         setHovered(false, animated: false)
         colorModeSection.setExpanded(false, animated: false)
         let targetHeight: CGFloat = targetExpanded ? measuredBaselineDetailsHeight() : 0
@@ -344,6 +355,7 @@ final class DisplayCardView: NSView {
     func resetInteractionStates() {
         powerButton.resetInteractionState()
         cardSettingsButton.resetInteractionState()
+        expandChevronButton.resetInteractionState()
         brightnessSlider.resetInteractionState()
         volumeSlider.resetInteractionState()
         inputPopUp.resetInteractionState()
@@ -360,6 +372,7 @@ final class DisplayCardView: NSView {
     func reconcileHoverStates() {
         powerButton.reconcileHoverWithPointer()
         cardSettingsButton.reconcileHoverWithPointer()
+        expandChevronButton.reconcileHoverWithPointer()
         brightnessSlider.reconcileHoverWithPointer()
         volumeSlider.reconcileHoverWithPointer()
         inputPopUp.reconcileHoverWithPointer()
@@ -517,7 +530,10 @@ final class DisplayCardView: NSView {
         cardSettingsButton.target = self
         cardSettingsButton.action = #selector(handleOpenCardSettings)
 
-        let trailingActions = NSStackView(views: [powerButton, cardSettingsButton])
+        expandChevronButton.target = self
+        expandChevronButton.action = #selector(handleHeaderToggleCollapse)
+
+        let trailingActions = NSStackView(views: [powerButton, cardSettingsButton, expandChevronButton])
         trailingActions.orientation = .horizontal
         trailingActions.alignment = .centerY
         trailingActions.spacing = 2
@@ -735,6 +751,7 @@ final class DisplayCardView: NSView {
         scalingSlider.symbolName = "textformat.size"
         scalingSlider.customFillTint = .controlAccentColor
         scalingSlider.setAccessibilityLabel("分辨率缩放滑块")
+        scalingSlider.toolTip = "向左调大文字，向右获得更多桌面空间（松手生效）"
         scalingSlider.valueFormatter = { [weak self] sliderVal in
             guard let self, !self.scalingStops.isEmpty else { return "" }
             let idx = ResolutionScalingMath.snappedIndex(
@@ -749,7 +766,7 @@ final class DisplayCardView: NSView {
                     ? "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)% · 默认"
                     : "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)%"
             }
-            return isDef ? "\(stop.scalePercent)% · 默认" : "\(stop.scalePercent)%"
+            return isDef ? "缩放 \(stop.scalePercent)% · 默认" : "缩放 \(stop.scalePercent)%"
         }
         scalingSlider.translatesAutoresizingMaskIntoConstraints = false
         scalingSlider.onDragStateChanged = { [weak self] dragging in
@@ -792,36 +809,49 @@ final class DisplayCardView: NSView {
         }
         rotationPopUp.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
-        setMainDisplayButton.toolTip = "将此显示器设为主显示器（平移菜单栏与程序坞原点，不破坏现有排布）"
-        setMainDisplayButton.onClick = { [weak self] in
-            guard let self else { return }
-            self.actions.onSetAsMainDisplay(self.display)
-        }
-
-        let orientControlsStack = NSStackView(views: [rotationPopUp, orientationDivider, setMainDisplayButton])
-        orientControlsStack.orientation = .horizontal
-        orientControlsStack.alignment = .centerY
-        orientControlsStack.spacing = 3
-        orientControlsStack.detachesHiddenViews = true
-        orientControlsStack.translatesAutoresizingMaskIntoConstraints = false
-
         orientationRowView.translatesAutoresizingMaskIntoConstraints = false
         orientationRowView.isHidden = true
         orientationRowView.addSubview(orientIcon)
         orientationRowView.addSubview(orientationTitleLabel)
-        orientationRowView.addSubview(orientControlsStack)
+        orientationRowView.addSubview(rotationPopUp)
         NSLayoutConstraint.activate([
             orientationRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
             orientIcon.leadingAnchor.constraint(equalTo: orientationRowView.leadingAnchor, constant: FoveaSpace.x2),
             orientIcon.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor),
             orientationTitleLabel.leadingAnchor.constraint(equalTo: orientIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
             orientationTitleLabel.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor),
-            orientControlsStack.leadingAnchor.constraint(greaterThanOrEqualTo: orientationTitleLabel.trailingAnchor, constant: FoveaGestalt.siblingGap),
-            orientControlsStack.trailingAnchor.constraint(equalTo: orientationRowView.trailingAnchor, constant: -FoveaSpace.x1),
-            orientControlsStack.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor)
+            rotationPopUp.leadingAnchor.constraint(greaterThanOrEqualTo: orientationTitleLabel.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            rotationPopUp.trailingAnchor.constraint(equalTo: orientationRowView.trailingAnchor, constant: -FoveaSpace.x1),
+            rotationPopUp.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor)
         ])
 
         configureInsetDivider(dividerAfterOrientation)
+
+        let mainIcon = makeSettingRowIcon("star.circle", pointSize: 12)
+        let mainLabel = makeSettingRowTitle("主显示器")
+        setMainDisplayButton.toolTip = "将此显示器设为主显示器（平移菜单栏与程序坞原点，不破坏现有排布）"
+        setMainDisplayButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.actions.onSetAsMainDisplay(self.display)
+        }
+
+        mainDisplayRowView.translatesAutoresizingMaskIntoConstraints = false
+        mainDisplayRowView.isHidden = true
+        mainDisplayRowView.addSubview(mainIcon)
+        mainDisplayRowView.addSubview(mainLabel)
+        mainDisplayRowView.addSubview(setMainDisplayButton)
+        NSLayoutConstraint.activate([
+            mainDisplayRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            mainIcon.leadingAnchor.constraint(equalTo: mainDisplayRowView.leadingAnchor, constant: FoveaSpace.x2),
+            mainIcon.centerYAnchor.constraint(equalTo: mainDisplayRowView.centerYAnchor),
+            mainLabel.leadingAnchor.constraint(equalTo: mainIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            mainLabel.centerYAnchor.constraint(equalTo: mainDisplayRowView.centerYAnchor),
+            setMainDisplayButton.leadingAnchor.constraint(greaterThanOrEqualTo: mainLabel.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            setMainDisplayButton.trailingAnchor.constraint(equalTo: mainDisplayRowView.trailingAnchor, constant: -FoveaSpace.x1),
+            setMainDisplayButton.centerYAnchor.constraint(equalTo: mainDisplayRowView.centerYAnchor)
+        ])
+
+        configureInsetDivider(dividerAfterMainDisplay)
 
         let notchIcon = makeSettingRowIcon("macbook.gen2", pointSize: 12)
         let notchLabel = makeSettingRowTitle("隐藏刘海区域")
@@ -850,9 +880,9 @@ final class DisplayCardView: NSView {
         configureInsetDivider(dividerAfterNotch)
 
         let hidpiIcon = makeSettingRowIcon("sparkles", pointSize: 12)
-        let hidpiLabel = makeSettingRowTitle("HiDPI")
+        let hidpiLabel = makeSettingRowTitle("HiDPI 增强")
 
-        nativeHiDPIButton.toolTip = "写入系统 Display Override 配置启用原生 HiDPI 平滑缩放（需要管理员密码）"
+        nativeHiDPIButton.toolTip = "写入系统 Display Override 配置以解锁更多原生 HiDPI 平滑缩放档位（需要管理员密码）"
         nativeHiDPIButton.onClick = { [weak self] in
             self?.handleNativeHiDPIClicked()
         }
@@ -895,6 +925,7 @@ final class DisplayCardView: NSView {
 
         hdrRowView.translatesAutoresizingMaskIntoConstraints = false
         hdrRowView.isHidden = true
+        hdrRowView.toolTip = "开启或关闭此外接显示器的高动态范围（HDR）输出"
         hdrRowView.addSubview(hdrIcon)
         hdrRowView.addSubview(hdrLabel)
         hdrRowView.addSubview(hdrSwitch)
@@ -920,7 +951,7 @@ final class DisplayCardView: NSView {
 
         extraBrightnessRowView.translatesAutoresizingMaskIntoConstraints = false
         extraBrightnessRowView.isHidden = true
-        extraBrightnessRowView.toolTip = "突破 100% 亮度上限，释放 XDR/HDR 屏幕的额外动态范围余量"
+        extraBrightnessRowView.toolTip = "在非 HDR 桌面下突破 SDR 100% 亮度上限，释放 XDR/HDR 屏幕的额外亮度余量"
         extraBrightnessRowView.addSubview(boostIcon)
         extraBrightnessRowView.addSubview(boostLabel)
         extraBrightnessRowView.addSubview(extraBrightnessSwitch)
@@ -975,6 +1006,8 @@ final class DisplayCardView: NSView {
             dividerAfterResolution,
             orientationRowView,
             dividerAfterOrientation,
+            mainDisplayRowView,
+            dividerAfterMainDisplay,
             notchRowView,
             dividerAfterNotch,
             hidpiRowView,
@@ -1136,7 +1169,19 @@ final class DisplayCardView: NSView {
             subtitleLabel.stringValue = info.isBuiltin ? "内置显示器" : "外接显示器"
         }
 
-        if let tag = info.spatialTag, !tag.isEmpty {
+        let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
+        let showMainBadge = !info.isVirtual && info.isMain && physicalCount > 1
+        if showMainBadge {
+            let combinedTag: String
+            if let tag = info.spatialTag, !tag.isEmpty {
+                combinedTag = "主屏 · \(tag)"
+            } else {
+                combinedTag = "主屏"
+            }
+            spatialTagBadge.set(text: combinedTag, style: .accent)
+            spatialTagBadge.isHidden = false
+            spatialTagTrailingConstraint?.isActive = true
+        } else if let tag = info.spatialTag, !tag.isEmpty {
             spatialTagBadge.set(text: tag, style: .neutral)
             spatialTagBadge.isHidden = false
             spatialTagTrailingConstraint?.isActive = true
@@ -1189,19 +1234,15 @@ final class DisplayCardView: NSView {
         }
 
         let canRotate = ResolutionService.shared.canRotate(info)
-        let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
         let canSetMain = !info.isVirtual && !info.isMain && physicalCount > 1
-        let showOrientationRow = canRotate || canSetMain
+        let showOrientationRow = canRotate
         orientationRowView.isHidden = !showOrientationRow
         if showOrientationRow {
-            orientationTitleLabel.stringValue = canRotate ? "方向" : "主显示器"
-            rotationPopUp.isHidden = !canRotate
-            setMainDisplayButton.isHidden = !canSetMain
-            orientationDivider.isHidden = !(canRotate && canSetMain)
-            if canRotate {
-                syncRotationPopUp(from: info)
-            }
+            orientationTitleLabel.stringValue = "方向"
+            syncRotationPopUp(from: info)
         }
+        let showMainDisplayRow = canSetMain
+        mainDisplayRowView.isHidden = !showMainDisplayRow
 
         let showNotchRow = NotchModeService.hasNotch(info)
         notchRowView.isHidden = !showNotchRow
@@ -1240,9 +1281,10 @@ final class DisplayCardView: NSView {
             colorModeSection.update(from: info)
         }
 
-        let hasAfterInput = hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterResolution = showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
-        let hasAfterOrientation = showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterInput = hasModes || showOrientationRow || showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterResolution = showOrientationRow || showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterOrientation = showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        let hasAfterMainDisplay = showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
         let hasAfterNotch = showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
         let hasAfterHiDPI = showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
         let hasAfterHDR = showBoostRow || showColorProfileRow || hasColorSection
@@ -1250,13 +1292,16 @@ final class DisplayCardView: NSView {
         dividerAfterInput.isHidden = !(shouldShowInputs && hasAfterInput)
         dividerAfterResolution.isHidden = !(hasModes && hasAfterResolution)
         dividerAfterOrientation.isHidden = !(showOrientationRow && hasAfterOrientation)
+        dividerAfterMainDisplay.isHidden = !(showMainDisplayRow && hasAfterMainDisplay)
         dividerAfterNotch.isHidden = !(showNotchRow && hasAfterNotch)
         dividerAfterHiDPI.isHidden = !(showHiDPIStrip && hasAfterHiDPI)
         dividerAfterHDR.isHidden = !(showHDRRow && hasAfterHDR)
         dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasAfterBoost)
         dividerAfterColorProfile.isHidden = !(showColorProfileRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showMainDisplayRow || showNotchRow || showHiDPIStrip || showHDRRow || showBoostRow || showColorProfileRow || hasColorSection
+        expandChevronButton.isHidden = !hasCollapsibleDetails
+        updateExpandChevronVisuals()
         settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
@@ -1309,6 +1354,7 @@ final class DisplayCardView: NSView {
         if !resolutionRowView.isHidden { mask |= 1 << 4 }
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
         if !orientationRowView.isHidden { mask |= 1 << 12 }
+        if !mainDisplayRowView.isHidden { mask |= 1 << 15 }
         if !notchRowView.isHidden { mask |= 1 << 13 }
         if !hidpiRowView.isHidden { mask |= 1 << 6 }
         if !hdrRowView.isHidden { mask |= 1 << 10 }
@@ -1435,7 +1481,7 @@ final class DisplayCardView: NSView {
                 colorProfilePopUp.selectItem(withTag: 0)
             }
         } else {
-            colorProfileTitleLabel.stringValue = "色彩描述"
+            colorProfileTitleLabel.stringValue = "颜色描述文件"
             displayedReferencePresets = []
             displayedColorProfiles = info.availableColorProfiles
             let currentPath = info.currentColorProfileURL?.standardizedFileURL.path
@@ -1526,7 +1572,7 @@ final class DisplayCardView: NSView {
         if let matchedIndex {
             inputPopUp.selectItem(withTag: matchedIndex)
         } else if let current {
-            inputPopUp.setCurrentStatusTitle(current.name)
+            inputPopUp.setCurrentStatusTitle(current.category.displayName ?? current.name)
         } else {
             inputPopUp.selectItem(withTag: -1)
         }
@@ -1658,23 +1704,30 @@ final class DisplayCardView: NSView {
         return label.isEmpty ? "默认" : label
     }
 
+    private func updateExpandChevronVisuals() {
+        let symbol = isExpanded ? "chevron.up" : "chevron.down"
+        expandChevronButton.setSymbol(symbol, pointSize: 10.5, weight: .semibold)
+        expandChevronButton.setAccessibilityLabel(isExpanded ? "收起显示器详情" : "展开显示器详情")
+        expandChevronButton.toolTip = isExpanded ? "收起更多设置" : "展开更多设置"
+    }
+
     private func syncHiDPIActionButtons(from info: DisplayInfo) {
         if info.isHiDPIOverrideEnabled {
             nativeHiDPIButton.configure(
-                title: "原生已开",
+                title: "已注入",
                 symbolName: "checkmark.circle.fill",
                 active: true,
                 accent: .controlAccentColor
             )
-            nativeHiDPIButton.toolTip = "已开启原生 HiDPI，点击可关闭或重建配置"
+            nativeHiDPIButton.toolTip = "已写入自定义 HiDPI 缩放配置，点击可关闭或重建"
         } else {
             nativeHiDPIButton.configure(
-                title: "开启原生",
+                title: "自定义注入",
                 symbolName: nil,
                 active: false,
                 accent: .controlAccentColor
             )
-            nativeHiDPIButton.toolTip = "写入系统 Display Override 配置启用原生 HiDPI 平滑缩放（需要管理员密码）"
+            nativeHiDPIButton.toolTip = "写入系统 Display Override 配置以解锁更多原生 HiDPI 平滑缩放档位（需要管理员密码）"
         }
 
         if info.isVirtualHiDPIMirrorActive {

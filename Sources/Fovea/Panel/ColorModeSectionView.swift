@@ -371,20 +371,20 @@ final class ColorModeSectionView: NSView {
             protectionSwitch.state = protectionEnabled ? .on : .off
             protectionResetButton.isHidden = !hasSavedOverride
 
-            let shieldName: String
-            let shieldTint: NSColor
+            let lockName: String
+            let lockTint: NSColor
             if isActivelyGuarding {
-                shieldName = "checkmark.shield.fill"
-                shieldTint = .controlAccentColor
+                lockName = "lock.fill"
+                lockTint = .controlAccentColor
             } else if protectionEnabled {
-                shieldName = "checkmark.shield"
-                shieldTint = .secondaryLabelColor
+                lockName = "lock"
+                lockTint = .secondaryLabelColor
             } else {
-                shieldName = "shield"
-                shieldTint = .tertiaryLabelColor
+                lockName = "lock.open"
+                lockTint = .tertiaryLabelColor
             }
-            protectionIconView.image = foveaCenteredSymbolImage(shieldName, pointSize: 11.5, weight: .semibold, boxSize: 14)
-            protectionIconView.contentTintColor = shieldTint
+            protectionIconView.image = foveaCenteredSymbolImage(lockName, pointSize: 11.5, weight: .semibold, boxSize: 14)
+            protectionIconView.contentTintColor = lockTint
 
             ditheringSeparator.isHidden = !hasDithering
             ditheringRow.isHidden = !hasDithering
@@ -653,12 +653,13 @@ private final class ColorModeDisclosureHeaderView: NSControl {
         titleLabel.textColor = .labelColor
 
         protectedDot.image = foveaCenteredSymbolImage(
-            "checkmark.shield.fill",
+            "lock.fill",
             pointSize: 10,
             weight: .semibold,
             boxSize: 12,
-            accessibilityDescription: "自动设定保护已生效"
+            accessibilityDescription: "色彩模式锁定保护已生效"
         )
+        protectedDot.toolTip = "已锁定当前色彩模式，防止系统重置"
         protectedDot.imageScaling = .scaleNone
         protectedDot.contentTintColor = NSColor.controlAccentColor.withAlphaComponent(0.86)
         protectedDot.isHidden = true

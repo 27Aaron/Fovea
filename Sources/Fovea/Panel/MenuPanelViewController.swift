@@ -62,7 +62,11 @@ final class MenuPanelViewController: NSViewController {
     private let combinedBrightnessCard = FoveaCardContainerView()
     private let combinedBrightnessSlider = FoveaPillSlider()
     private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 24, style: .compactPill)
+    private let footerContainer = NSView()
+    private let footerDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
     private let systemToolsCard = FoveaCardContainerView()
+    private var scrollBottomToFooterConstraint: NSLayoutConstraint?
+    private var scrollBottomToRootConstraint: NSLayoutConstraint?
     private let darkModeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色模式"), symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
     private let nightShiftToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.night_shift", default: "夜览"), symbolName: "sun.horizon.fill", height: FoveaGestalt.actionButtonHeight)
     private let trueToneToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.true_tone", default: "原彩"), symbolName: "circle.lefthalf.filled", height: FoveaGestalt.actionButtonHeight)
@@ -248,10 +252,6 @@ final class MenuPanelViewController: NSViewController {
             cardsStack.removeArrangedSubview(disabledDisplaysCard)
             disabledDisplaysCard.removeFromSuperview()
         }
-        if systemToolsCard.superview === cardsStack {
-            cardsStack.removeArrangedSubview(systemToolsCard)
-            systemToolsCard.removeFromSuperview()
-        }
 
         let shouldShowCombined = settings.showCombinedBrightnessSlider && visibleDisplays.count >= 2
         if shouldShowCombined {
@@ -321,11 +321,7 @@ final class MenuPanelViewController: NSViewController {
             disabledDisplaysCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
         }
 
-        if shouldShowSystemToolsCard() {
-            syncSystemToolsUI()
-            cardsStack.addArrangedSubview(systemToolsCard)
-            systemToolsCard.widthAnchor.constraint(equalTo: cardsStack.widthAnchor).isActive = true
-        }
+        updatePinnedFooterVisibility()
 
         orderedUUIDs = incomingUUIDs
         let hasAnyContent = !visibleDisplays.isEmpty || !disabledDisplays.isEmpty
@@ -356,6 +352,7 @@ final class MenuPanelViewController: NSViewController {
             cardsStack.removeArrangedSubview(combinedBrightnessCard)
             combinedBrightnessCard.removeFromSuperview()
         }
+        updatePinnedFooterVisibility()
         ensureValidActiveCard()
         notifyPreferredHeightChanged()
     }
@@ -407,12 +404,29 @@ final class MenuPanelViewController: NSViewController {
             : FoveaL10n.tr("panel.brightness.slider_sync_tooltip", default: "按比例同步调节所有显示器亮度")
     }
 
+    private var pinnedFooterHeight: CGFloat {
+        guard !footerContainer.isHidden else { return 0 }
+        footerContainer.layoutSubtreeIfNeeded()
+        return ceil(footerContainer.fittingSize.height)
+    }
+
+    private func updatePinnedFooterVisibility() {
+        let visible = shouldShowSystemToolsCard()
+        if visible {
+            syncSystemToolsUI()
+        }
+        footerContainer.isHidden = !visible
+        scrollBottomToRootConstraint?.isActive = !visible
+        scrollBottomToFooterConstraint?.isActive = visible
+    }
+
     func preferredPanelHeight() -> CGFloat {
         view.layoutSubtreeIfNeeded()
+        let footerH = pinnedFooterHeight
         if orderedUUIDs.isEmpty && lastDisabledDisplays.isEmpty {
-            return headerHeight + 132
+            return headerHeight + 132 + footerH
         }
-        return headerHeight + 1 + ceil(cardsStack.fittingSize.height) + verticalPadding
+        return headerHeight + 1 + ceil(cardsStack.fittingSize.height) + verticalPadding + footerH
     }
 
     private func buildGlassContainer(in root: NSView) {
@@ -559,15 +573,37 @@ final class MenuPanelViewController: NSViewController {
         scrollView.documentView = documentContainer
         visualEffectView.addSubview(scrollView)
 
+        footerContainer.translatesAutoresizingMaskIntoConstraints = false
+        footerContainer.addSubview(footerDivider)
+        footerContainer.addSubview(systemToolsCard)
+        visualEffectView.addSubview(footerContainer)
+
         bottomFadeView.translatesAutoresizingMaskIntoConstraints = false
         bottomFadeView.isHidden = true
         visualEffectView.addSubview(bottomFadeView)
+
+        let bottomToFooter = scrollView.bottomAnchor.constraint(equalTo: footerContainer.topAnchor)
+        let bottomToRoot = scrollView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor)
+        scrollBottomToFooterConstraint = bottomToFooter
+        scrollBottomToRootConstraint = bottomToRoot
 
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
             scrollView.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 1),
-            scrollView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+
+            footerContainer.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
+            footerContainer.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
+            footerContainer.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+
+            footerDivider.leadingAnchor.constraint(equalTo: footerContainer.leadingAnchor, constant: FoveaGestalt.panelPadding),
+            footerDivider.trailingAnchor.constraint(equalTo: footerContainer.trailingAnchor, constant: -FoveaGestalt.panelPadding),
+            footerDivider.topAnchor.constraint(equalTo: footerContainer.topAnchor),
+
+            systemToolsCard.leadingAnchor.constraint(equalTo: footerContainer.leadingAnchor, constant: FoveaGestalt.panelPadding),
+            systemToolsCard.trailingAnchor.constraint(equalTo: footerContainer.trailingAnchor, constant: -FoveaGestalt.panelPadding),
+            systemToolsCard.topAnchor.constraint(equalTo: footerDivider.bottomAnchor, constant: FoveaSpace.x2),
+            systemToolsCard.bottomAnchor.constraint(equalTo: footerContainer.bottomAnchor, constant: -FoveaGestalt.panelPadding),
 
             documentContainer.leadingAnchor.constraint(equalTo: clipView.leadingAnchor),
             documentContainer.trailingAnchor.constraint(equalTo: clipView.trailingAnchor),
@@ -581,9 +617,11 @@ final class MenuPanelViewController: NSViewController {
 
             bottomFadeView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             bottomFadeView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
-            bottomFadeView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+            bottomFadeView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
             bottomFadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x4)
         ])
+
+        updatePinnedFooterVisibility()
 
         let boundsToken = NotificationCenter.default.addObserver(
             forName: NSView.boundsDidChangeNotification,
@@ -1217,7 +1255,7 @@ final class MenuPanelViewController: NSViewController {
             emptyStateView.leadingAnchor.constraint(equalTo: visualEffectView.leadingAnchor),
             emptyStateView.trailingAnchor.constraint(equalTo: visualEffectView.trailingAnchor),
             emptyStateView.topAnchor.constraint(equalTo: headerView.bottomAnchor, constant: 1),
-            emptyStateView.bottomAnchor.constraint(equalTo: visualEffectView.bottomAnchor),
+            emptyStateView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
 
             stack.centerXAnchor.constraint(equalTo: emptyStateView.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: emptyStateView.centerYAnchor)
@@ -1389,7 +1427,7 @@ final class MenuPanelViewController: NSViewController {
             plans.append(plan)
         }
 
-        let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + totalDelta) + verticalPadding
+        let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + totalDelta) + verticalPadding + pinnedFooterHeight
         let newlyExpandedCard = desiredStates.first(where: { $0.expanded })?.card
         let focusDelta: CGFloat
         let deltaAboveFocus: CGFloat
@@ -1500,7 +1538,7 @@ final class MenuPanelViewController: NSViewController {
     ) {
         view.layoutSubtreeIfNeeded()
         let baseStackHeight = ceil(cardsStack.fittingSize.height)
-        let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + delta) + verticalPadding
+        let targetPanelHeight = headerHeight + 1 + max(0, baseStackHeight + delta) + verticalPadding + pinnedFooterHeight
         let predictedScrollY = predictedScrollOffsetY(
             focusCard: delta > 0.5 ? card : nil,
             focusCardDelta: delta,
@@ -1566,7 +1604,7 @@ final class MenuPanelViewController: NSViewController {
         let clipView = scrollView.contentView
         let currentY = clipView.bounds.origin.y
         let clampedPanelHeight = onResolveClampedPanelHeight?(targetPanelHeight) ?? targetPanelHeight
-        let finalVisibleHeight = max(0, clampedPanelHeight - headerHeight - 1)
+        let finalVisibleHeight = max(0, clampedPanelHeight - headerHeight - 1 - pinnedFooterHeight)
         let finalDocHeight = max(0, baseStackHeight + totalDelta) + verticalPadding
         let finalMaxOffsetY = max(0, finalDocHeight - finalVisibleHeight)
 

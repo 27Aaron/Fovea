@@ -149,14 +149,14 @@ final class ArchitectureGuardTests: XCTestCase {
             .joined()
 
         let fixedSizePattern = try NSRegularExpression(
-            pattern: #"NSSize\s*\(\s*width\s*:\s*560\s*,\s*height\s*:\s*416\s*\)"#
+            pattern: #"NSSize\s*\(\s*width\s*:\s*560\s*,\s*height\s*:\s*540\s*\)"#
         )
         let resizePattern = try NSRegularExpression(pattern: #"\bresizeWindow\b"#)
         let nsRange = NSRange(codeOnly.startIndex..<codeOnly.endIndex, in: codeOnly)
 
         XCTAssertNotNil(
             fixedSizePattern.firstMatch(in: codeOnly, range: nsRange),
-            "SettingsWindowController must declare fixed 560x416 content size"
+            "SettingsWindowController must declare fixed 560x540 content size"
         )
         XCTAssertNil(
             resizePattern.firstMatch(in: codeOnly, range: nsRange),

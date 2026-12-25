@@ -55,7 +55,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
     }
 
-    static let contentSize = NSSize(width: 560, height: 416)
+    static let contentSize = NSSize(width: 560, height: 540)
     static let windowWidth: CGFloat = contentSize.width
     static let windowHeight: CGFloat = contentSize.height
     private static let buttonHeight: CGFloat = FoveaGestalt.actionButtonHeight
@@ -69,6 +69,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     nonisolated(unsafe) private var copyResetWorkItem: DispatchWorkItem?
     nonisolated(unsafe) private var displaysObserverToken: NSObjectProtocol?
     nonisolated(unsafe) private var settingsObserverToken: NSObjectProtocol?
+    nonisolated(unsafe) private var tabScrollObservers: [NSObjectProtocol] = []
 
     private let contentContainer = NSView()
 
@@ -183,6 +184,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         if let token = settingsObserverToken {
             NotificationCenter.default.removeObserver(token)
         }
+        for token in tabScrollObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     func tearDown() {
@@ -205,6 +209,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             NotificationCenter.default.removeObserver(token)
             settingsObserverToken = nil
         }
+        for token in tabScrollObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        tabScrollObservers.removeAll()
         window?.close()
     }
 
@@ -331,6 +339,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     private func clearTabReferences() {
         stopRecordingHotkey()
+        for token in tabScrollObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        tabScrollObservers.removeAll()
         launchAtLoginSwitch = nil
         launchStatusLabel = nil
         showOSDSwitch = nil
@@ -393,16 +405,6 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         bodyStack.alignment = .leading
         bodyStack.spacing = FoveaGestalt.settingsCardGap
         bodyStack.translatesAutoresizingMaskIntoConstraints = false
-
-        let settingsCard = FoveaCardContainerView()
-        settingsCard.translatesAutoresizingMaskIntoConstraints = false
-
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = FoveaGestalt.groupGap
-        stack.detachesHiddenViews = true
-        stack.translatesAutoresizingMaskIntoConstraints = false
 
         let (launchRow, launchSwitch) = makeSettingRow(
             iconName: "power",
@@ -562,47 +564,39 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             control: languagePop
         )
 
-        stack.addArrangedSubview(launchRow)
-        stack.addArrangedSubview(launchHint)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(languageRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(osdRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(smoothRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(combinedRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(nitsRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(autoBrightRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(autoRelRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(subZeroRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(autoAlignRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(edgeCrossRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(kvmRow)
-        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
-        stack.addArrangedSubview(dockedRow)
-
-        for arranged in stack.arrangedSubviews {
-            arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-
-        settingsCard.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: settingsCard.leadingAnchor, constant: FoveaSpace.x4),
-            stack.trailingAnchor.constraint(equalTo: settingsCard.trailingAnchor, constant: -FoveaSpace.x4),
-            stack.topAnchor.constraint(equalTo: settingsCard.topAnchor, constant: FoveaSpace.x4),
-            stack.bottomAnchor.constraint(equalTo: settingsCard.bottomAnchor, constant: -FoveaSpace.x4)
-        ])
+        let generalSection = makeSettingsSectionCard(
+            title: "通用与外观",
+            rows: [
+                [launchRow, launchHint],
+                [languageRow],
+                [osdRow]
+            ]
+        )
+        let brightnessSection = makeSettingsSectionCard(
+            title: "亮度与调光",
+            rows: [
+                [smoothRow],
+                [combinedRow],
+                [nitsRow],
+                [autoBrightRow],
+                [autoRelRow],
+                [subZeroRow]
+            ]
+        )
+        let multiDisplaySection = makeSettingsSectionCard(
+            title: "多屏协作",
+            rows: [
+                [autoAlignRow],
+                [edgeCrossRow],
+                [kvmRow],
+                [dockedRow]
+            ]
+        )
 
         let aboutCard = buildAboutQuickLinkCard()
-        bodyStack.addArrangedSubview(settingsCard)
+        bodyStack.addArrangedSubview(generalSection)
+        bodyStack.addArrangedSubview(brightnessSection)
+        bodyStack.addArrangedSubview(multiDisplaySection)
         bodyStack.addArrangedSubview(aboutCard)
         for arranged in bodyStack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
@@ -618,6 +612,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             trailingControl: nil
         )
         root.addSubview(footer)
+        attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: footer.topAnchor)
 
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -961,6 +956,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             trailingControl: nil
         )
         root.addSubview(footer)
+        attachBottomOverflowFade(to: scrollView, documentView: docContainer, in: root, above: footer.topAnchor)
 
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -1287,6 +1283,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             trailingControl: footerActions
         )
         root.addSubview(footer)
+        attachBottomOverflowFade(to: cardScroll, documentView: cardHost, in: root, above: footer.topAnchor)
 
         NSLayoutConstraint.activate([
             selectorScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: FoveaGestalt.windowPadding),
@@ -1324,6 +1321,132 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         rebuildDisplaysSelectionUI(preserveScrollPosition: false)
         return root
+    }
+
+    private func makeSettingsSectionCard(title: String, rows: [[NSView]]) -> NSView {
+        let wrapper = NSStackView()
+        wrapper.orientation = .vertical
+        wrapper.alignment = .leading
+        wrapper.spacing = FoveaGestalt.siblingGap
+        wrapper.translatesAutoresizingMaskIntoConstraints = false
+
+        let headerLabel = NSTextField(labelWithString: title)
+        headerLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        headerLabel.textColor = FoveaColor.subtleSubtitle
+        headerLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let headerWrap = NSView()
+        headerWrap.translatesAutoresizingMaskIntoConstraints = false
+        headerWrap.addSubview(headerLabel)
+        NSLayoutConstraint.activate([
+            headerLabel.leadingAnchor.constraint(equalTo: headerWrap.leadingAnchor, constant: FoveaSpace.x1),
+            headerLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerWrap.trailingAnchor),
+            headerLabel.topAnchor.constraint(equalTo: headerWrap.topAnchor),
+            headerLabel.bottomAnchor.constraint(equalTo: headerWrap.bottomAnchor)
+        ])
+
+        let card = FoveaCardContainerView()
+        card.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = FoveaGestalt.groupGap
+        stack.detachesHiddenViews = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for (groupIdx, group) in rows.enumerated() {
+            if groupIdx > 0 {
+                stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+            }
+            for row in group {
+                stack.addArrangedSubview(row)
+            }
+        }
+        for arranged in stack.arrangedSubviews {
+            arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        card.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: FoveaSpace.x4),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -FoveaSpace.x4),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: FoveaSpace.x4),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -FoveaSpace.x4)
+        ])
+
+        wrapper.addArrangedSubview(headerWrap)
+        wrapper.addArrangedSubview(card)
+        headerWrap.widthAnchor.constraint(equalTo: wrapper.widthAnchor).isActive = true
+        card.widthAnchor.constraint(equalTo: wrapper.widthAnchor).isActive = true
+        return wrapper
+    }
+
+    private func attachBottomOverflowFade(
+        to scrollView: FoveaOverlayScrollView,
+        documentView: NSView,
+        in container: NSView,
+        above bottomAnchor: NSLayoutYAxisAnchor
+    ) {
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
+        documentView.postsFrameChangedNotifications = true
+
+        let fadeView = FoveaBottomOverflowFadeView(hairlineInset: 0)
+        fadeView.translatesAutoresizingMaskIntoConstraints = false
+        fadeView.isHidden = true
+        container.addSubview(fadeView)
+
+        NSLayoutConstraint.activate([
+            fadeView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            fadeView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            fadeView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            fadeView.heightAnchor.constraint(equalToConstant: FoveaSpace.x5)
+        ])
+
+        let updateFade: @MainActor () -> Void = { [weak scrollView, weak documentView, weak fadeView] in
+            guard let scrollView, let documentView, let fadeView else { return }
+            let visibleHeight = scrollView.contentView.bounds.height
+            guard visibleHeight > 0 else {
+                fadeView.isHidden = true
+                return
+            }
+            let docHeight = documentView.bounds.height
+            let visibleBottom = scrollView.contentView.bounds.origin.y + visibleHeight
+            fadeView.isHidden = !((docHeight - visibleBottom) > 6)
+        }
+
+        scrollView.onDidTile = {
+            MainActor.assumeIsolated {
+                updateFade()
+            }
+        }
+
+        let boundsToken = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: nil
+        ) { _ in
+            MainActor.assumeIsolated { updateFade() }
+        }
+        let clipFrameToken = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: scrollView.contentView,
+            queue: nil
+        ) { _ in
+            MainActor.assumeIsolated { updateFade() }
+        }
+        let docFrameToken = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification,
+            object: documentView,
+            queue: nil
+        ) { _ in
+            MainActor.assumeIsolated { updateFade() }
+        }
+        tabScrollObservers.append(contentsOf: [boundsToken, clipFrameToken, docFrameToken])
+        DispatchQueue.main.async {
+            updateFade()
+        }
     }
 
     private func makeUnifiedFooterBar(

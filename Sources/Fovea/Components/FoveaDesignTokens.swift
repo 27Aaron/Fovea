@@ -18,7 +18,7 @@ enum FoveaGestalt {
     static let settingsCardGap: CGFloat = FoveaSpace.x3
     static let sectionGap: CGFloat = FoveaSpace.x4
 
-    static let panelWidth: CGFloat = 328
+    static let panelWidth: CGFloat = 364
     static let panelPadding: CGFloat = 10
     static let panelRadius: CGFloat = FoveaSpace.x4
     static let cardPadding: CGFloat = 10

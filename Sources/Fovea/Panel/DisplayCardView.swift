@@ -1207,6 +1207,7 @@ final class DisplayCardView: NSView {
         } else {
             subtitleLabel.stringValue = info.isBuiltin ? "内置显示器" : "外接显示器"
         }
+        subtitleLabel.toolTip = subtitleLabel.stringValue
 
         let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
         let showMainBadge = !info.isVirtual && info.isMain && physicalCount > 1

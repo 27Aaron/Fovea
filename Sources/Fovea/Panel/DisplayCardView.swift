@@ -66,7 +66,7 @@ final class DisplayCardView: NSView {
         tooltip: "展开或收起更多设置",
         pointSize: 10.5,
         weight: .semibold,
-        dimension: 20
+        dimension: FoveaGestalt.iconButtonSize
     )
     private(set) var isExpanded: Bool = false
     private(set) var isHovered: Bool = false
@@ -837,7 +837,7 @@ final class DisplayCardView: NSView {
 
         configureInsetDivider(dividerAfterOrientation)
 
-        let mainIcon = makeSettingRowIcon("star.circle", pointSize: 12)
+        let mainIcon = makeSettingRowIcon("star", pointSize: 12)
         configureSettingRowTitleLabel(mainDisplayTitleLabel, text: FoveaL10n.tr("panel.card.main_display", default: "主显示器"))
         let mainLabel = mainDisplayTitleLabel
         setMainDisplayButton.toolTip = "将此显示器设为主显示器（平移菜单栏与程序坞原点，不破坏现有排布）"

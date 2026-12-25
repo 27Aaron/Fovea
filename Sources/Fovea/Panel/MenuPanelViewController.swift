@@ -381,6 +381,7 @@ final class MenuPanelViewController: NSViewController {
         guard physical.count >= 2 else { return }
         let controlVal = CombinedBrightnessService.shared.groupControlValue(for: physical)
         combinedBrightnessSlider.setExternalValue(controlVal)
+        combinedBrightnessSlider.symbolName = controlVal <= 1 ? "sun.min" : "sun.max.fill"
         let luminanceActive = CombinedBrightnessService.shared.isLuminanceMatchingActive(for: physical)
         combinedBrightnessModeButton.configure(
             title: luminanceActive
@@ -616,9 +617,11 @@ final class MenuPanelViewController: NSViewController {
         combinedBrightnessSlider.setAccessibilityLabel("全部显示器合并亮度")
         combinedBrightnessSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
         combinedBrightnessSlider.onValueChanged = { [weak self] value, _ in
+            self?.combinedBrightnessSlider.symbolName = value <= 1 ? "sun.min" : "sun.max.fill"
             self?.onCombinedBrightnessChanged?(value, false)
         }
         combinedBrightnessSlider.onClickValueSelected = { [weak self] value in
+            self?.combinedBrightnessSlider.symbolName = value <= 1 ? "sun.min" : "sun.max.fill"
             self?.onCombinedBrightnessChanged?(value, true)
         }
         combinedBrightnessSlider.onDragStateChanged = { [weak self] dragging in

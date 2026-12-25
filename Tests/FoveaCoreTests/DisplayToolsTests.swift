@@ -266,4 +266,39 @@ final class DisplayToolsTests: XCTestCase {
         XCTAssertEqual(recovered, [config])
         XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.appendingPathExtension("bad").path))
     }
+
+    func testDisplayPresetUpdatePreservesUnpluggedAndLossyStoreRecovers() throws {
+        let entryA = DisplayPresetEntry(displayUUID: "uuid-a", displayName: "Built-in", brightness: 70)
+        let entryB = DisplayPresetEntry(displayUUID: "uuid-b", displayName: "Office 4K", brightness: 85, hdrEnabled: true)
+        let preset = DisplayPreset(name: "Work", entries: [entryA, entryB], nightShiftEnabled: false)
+
+        // Updating while Office 4K is unplugged keeps entryB intact while updating entryA.
+        let updatedEntryA = DisplayPresetEntry(displayUUID: "uuid-a", displayName: "Built-in", brightness: 50)
+        let merged = preset.updatedEntries(with: [updatedEntryA])
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(merged[0].brightness, 50)
+        XCTAssertEqual(merged[1], entryB)
+
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fovea-preset-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let fileURL = tmpDir.appendingPathComponent("presets.json")
+
+        XCTAssertTrue(DisplayPresetStore.save([preset], to: fileURL))
+        let loaded = DisplayPresetStore.load(from: fileURL)
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded[0].name, "Work")
+        XCTAssertEqual(loaded[0].entries.count, 2)
+
+        // Corrupt second element triggers lossy recovery and `.bad` backup.
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let validJSON = String(data: try encoder.encode(preset), encoding: .utf8)!
+        try "[\(validJSON), {\"corrupt\": true}]".data(using: .utf8)!.write(to: fileURL)
+
+        let recovered = DisplayPresetStore.load(from: fileURL)
+        XCTAssertEqual(recovered.count, 1)
+        XCTAssertEqual(recovered[0].id, preset.id)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.appendingPathExtension("bad").path))
+    }
 }

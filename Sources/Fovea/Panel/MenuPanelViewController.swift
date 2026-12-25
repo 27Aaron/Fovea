@@ -46,6 +46,14 @@ final class MenuPanelViewController: NSViewController {
         weight: .medium,
         dimension: 24
     )
+    private let presetsButton = FoveaIconButton(
+        symbolName: "square.stack.3d.up",
+        accessibilityLabel: "多屏预设",
+        tooltip: "保存或一键切换多屏场景预设",
+        pointSize: 12,
+        weight: .medium,
+        dimension: 24
+    )
     private let refreshButton = FoveaIconButton(
         symbolName: "arrow.clockwise",
         accessibilityLabel: "刷新显示器",
@@ -212,6 +220,7 @@ final class MenuPanelViewController: NSViewController {
         identifyButton.resetInteractionState()
         alignButton.resetInteractionState()
         virtualDisplayButton.resetInteractionState()
+        presetsButton.resetInteractionState()
         refreshButton.resetInteractionState()
         settingsButton.resetInteractionState()
         quitButton.resetInteractionState()
@@ -463,6 +472,9 @@ final class MenuPanelViewController: NSViewController {
         virtualDisplayButton.target = self
         virtualDisplayButton.action = #selector(handleVirtualDisplayMenu)
 
+        presetsButton.target = self
+        presetsButton.action = #selector(handlePresetsMenu)
+
         refreshButton.target = self
         refreshButton.action = #selector(handleRefresh)
 
@@ -478,7 +490,7 @@ final class MenuPanelViewController: NSViewController {
         leftStack.spacing = 5
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let rightStack = NSStackView(views: [identifyButton, alignButton, virtualDisplayButton, refreshButton, settingsButton, quitButton])
+        let rightStack = NSStackView(views: [identifyButton, alignButton, presetsButton, virtualDisplayButton, refreshButton, settingsButton, quitButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.distribution = .gravityAreas
@@ -1006,6 +1018,125 @@ final class MenuPanelViewController: NSViewController {
         Task { @MainActor in
             _ = await StandaloneVirtualDisplayManager.shared.add(config, activate: true)
         }
+    }
+
+    @objc private func handlePresetsMenu() {
+        let service = PresetService.shared
+        let menu = NSMenu()
+
+        if !service.presets.isEmpty {
+            let header = NSMenuItem(title: "一键应用多屏预设", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+
+            for preset in service.presets {
+                let item = NSMenuItem(
+                    title: "\(preset.name)（\(preset.entries.count) 屏）",
+                    action: #selector(handleApplyPresetMenu(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = preset.id.uuidString
+                if service.activePresetID == preset.id {
+                    item.state = .on
+                }
+
+                let submenu = NSMenu()
+                let applySub = NSMenuItem(
+                    title: "应用此预设",
+                    action: #selector(handleApplyPresetMenu(_:)),
+                    keyEquivalent: ""
+                )
+                applySub.target = self
+                applySub.representedObject = preset.id.uuidString
+                submenu.addItem(applySub)
+
+                let updateSub = NSMenuItem(
+                    title: "更新为当前屏幕状态",
+                    action: #selector(handleUpdatePresetMenu(_:)),
+                    keyEquivalent: ""
+                )
+                updateSub.target = self
+                updateSub.representedObject = preset.id.uuidString
+                submenu.addItem(updateSub)
+
+                submenu.addItem(.separator())
+                let deleteSub = NSMenuItem(
+                    title: "删除此预设",
+                    action: #selector(handleDeletePresetMenu(_:)),
+                    keyEquivalent: ""
+                )
+                deleteSub.target = self
+                deleteSub.representedObject = preset.id.uuidString
+                submenu.addItem(deleteSub)
+
+                item.submenu = submenu
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+
+        let saveItem = NSMenuItem(
+            title: "保存当前多屏配置为新预设…",
+            action: #selector(handleSaveNewPresetMenu),
+            keyEquivalent: ""
+        )
+        saveItem.target = self
+        menu.addItem(saveItem)
+
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            presetsButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: presetsButton)
+    }
+
+    @objc private func handleApplyPresetMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let id = UUID(uuidString: raw),
+              let preset = PresetService.shared.presets.first(where: { $0.id == id }) else {
+            return
+        }
+        Task { @MainActor in
+            _ = await PresetService.shared.applyPreset(preset, to: DisplayManager.shared.displays)
+        }
+    }
+
+    @objc private func handleUpdatePresetMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw) else { return }
+        _ = PresetService.shared.updatePresetToCurrent(id: id, from: DisplayManager.shared.displays)
+    }
+
+    @objc private func handleDeletePresetMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw) else { return }
+        PresetService.shared.deletePreset(id: id)
+    }
+
+    @objc private func handleSaveNewPresetMenu() {
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer { PanelDismissSuppressor.shared.endSuppression(token, lingerNanoseconds: 350_000_000) }
+
+        let alert = NSAlert()
+        alert.messageText = "保存多屏场景预设"
+        alert.informativeText = "将记录当前所有物理显示器的分辨率、亮度、排布、HDR、色彩描述、旋转方向与夜览状态："
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "保存预设")
+        alert.addButton(withTitle: "取消")
+
+        let nameField = NSTextField(string: "工作模式")
+        nameField.placeholderString = "预设名称（例如：白天办公 / 夜间护眼）"
+        nameField.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = nameField
+        alert.window.initialFirstResponder = nameField
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        _ = PresetService.shared.saveNewPreset(
+            name: nameField.stringValue,
+            from: DisplayManager.shared.displays
+        )
     }
 
     private func buildEmptyState() {

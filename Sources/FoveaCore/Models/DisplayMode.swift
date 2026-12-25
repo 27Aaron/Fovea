@@ -11,6 +11,8 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
     public let isNative: Bool
     public let isVirtualMirrorStop: Bool
     public let isVariableRefresh: Bool
+    public let minVariableRefreshRate: Double?
+    public let isBuiltinProMotion: Bool
 
     public init(
         id: Int32,
@@ -22,7 +24,9 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
         isHiDPI: Bool,
         isNative: Bool,
         isVirtualMirrorStop: Bool = false,
-        isVariableRefresh: Bool = false
+        isVariableRefresh: Bool = false,
+        minVariableRefreshRate: Double? = nil,
+        isBuiltinProMotion: Bool = false
     ) {
         self.id = id
         self.width = width
@@ -34,6 +38,8 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
         self.isNative = isNative
         self.isVirtualMirrorStop = isVirtualMirrorStop
         self.isVariableRefresh = isVariableRefresh
+        self.minVariableRefreshRate = minVariableRefreshRate
+        self.isBuiltinProMotion = isBuiltinProMotion
     }
 
     public var displayLabel: String {
@@ -44,7 +50,11 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
     public var refreshLabel: String {
         guard let numberText = formattedRefreshNumber else { return "" }
         if isVariableRefresh {
-            return "可变 (最高 \(numberText) Hz)"
+            let prefix = isBuiltinProMotion ? "ProMotion" : "可变"
+            if let minRate = formattedMinRefreshNumber {
+                return "\(prefix) (\(minRate)–\(numberText) Hz)"
+            }
+            return "\(prefix) (最高 \(numberText) Hz)"
         }
         return "\(numberText) Hz"
     }
@@ -53,9 +63,26 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
     public var compactRefreshLabel: String {
         guard let numberText = formattedRefreshNumber else { return "" }
         if isVariableRefresh {
+            if isBuiltinProMotion {
+                return "ProMotion"
+            }
+            if let minRate = formattedMinRefreshNumber {
+                return "\(minRate)–\(numberText) Hz"
+            }
             return "可变 \(numberText) Hz"
         }
         return "\(numberText) Hz"
+    }
+
+    private var formattedMinRefreshNumber: String? {
+        guard let minRate = minVariableRefreshRate, minRate > 0, minRate < refreshRate - 0.5 else {
+            return nil
+        }
+        let rounded = minRate.rounded()
+        if abs(minRate - rounded) < 0.05 {
+            return "\(Int(rounded))"
+        }
+        return String(format: "%.1f", minRate)
     }
 
     private var formattedRefreshNumber: String? {

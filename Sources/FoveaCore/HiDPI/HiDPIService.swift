@@ -88,10 +88,7 @@ public final class HiDPIService {
         displayManager.onDisplaysDidWake = { displays in
             Task { @MainActor in
                 await ResolutionService.shared.restoreModesAfterWake(for: displays)
-                DisplayColorModeService.shared.scheduleProtectedRestore(
-                    using: liveDisplaysProvider,
-                    delays: [0.3, 1.5, 3.5]
-                )
+                ResolutionService.shared.scheduleMultiPassWakeRestore(using: liveDisplaysProvider)
                 DitherService.shared.scheduleReapply(
                     using: liveDisplaysProvider,
                     delays: [0.5, 2.5]

@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import IOKit
 import CFoveaBridge
 
 private let _slsSetDisplayRotation = privateSymbol(
@@ -97,11 +98,14 @@ public final class ResolutionService: @unchecked Sendable {
 
     private let snapshotLock = NSLock()
     private var sleepSnapshots: [String: DisplayModeSnapshot] = [:]
+    private var sleepTopologyUUIDs: Set<String>?
 
     @MainActor
     private var scheduledRefreshTasks: [CGDirectDisplayID: (token: UUID, task: Task<Void, Never>)] = [:]
     @MainActor
     private var refreshGenerationByDisplay: [CGDirectDisplayID: UInt64] = [:]
+    @MainActor
+    private var wakeRestoreTask: Task<Void, Never>?
 
     private init() {}
 
@@ -132,6 +136,8 @@ public final class ResolutionService: @unchecked Sendable {
             from: cgsRecords,
             isVRR: Self.slsIsDisplayModeVRR.map { fn in { id in fn(displayID, id) } }
         )
+        let isBuiltin = CGHelpers.isBuiltin(displayID)
+        let minVRRRate = variableIDs.isEmpty ? nil : Self.readMinVariableRefreshRate(for: displayID)
 
         var seenIDs = Set<Int32>()
         var modes: [DisplayMode] = []
@@ -147,6 +153,7 @@ public final class ResolutionService: @unchecked Sendable {
             let pw = raw.pixelWidth
             let ph = raw.pixelHeight
             guard w > 0, h > 0, pw > 0, ph > 0 else { continue }
+            let isVRR = variableIDs.contains(modeID)
 
             modes.append(DisplayMode(
                 id: modeID,
@@ -158,7 +165,9 @@ public final class ResolutionService: @unchecked Sendable {
                 isHiDPI: pw > w,
                 isNative: nativeW > 0 && pw >= nativeW && ph >= nativeH,
                 isVirtualMirrorStop: false,
-                isVariableRefresh: variableIDs.contains(modeID)
+                isVariableRefresh: isVRR,
+                minVariableRefreshRate: isVRR ? minVRRRate : nil,
+                isBuiltinProMotion: isVRR && isBuiltin && raw.refreshRate >= 100.0
             ))
         }
 
@@ -181,17 +190,21 @@ public final class ResolutionService: @unchecked Sendable {
             guard pw > record.width else { continue }
 
             seenIDs.insert(record.id)
+            let isVRR = variableIDs.contains(record.id)
+            let rate = Double(record.freq)
             modes.append(DisplayMode(
                 id: record.id,
                 width: record.width,
                 height: record.height,
                 pixelWidth: pw,
                 pixelHeight: ph,
-                refreshRate: Double(record.freq),
+                refreshRate: rate,
                 isHiDPI: true,
                 isNative: nativeW > 0 && pw >= nativeW && ph >= nativeH,
                 isVirtualMirrorStop: false,
-                isVariableRefresh: variableIDs.contains(record.id)
+                isVariableRefresh: isVRR,
+                minVariableRefreshRate: isVRR ? minVRRRate : nil,
+                isBuiltinProMotion: isVRR && isBuiltin && rate >= 100.0
             ))
         }
 
@@ -212,6 +225,10 @@ public final class ResolutionService: @unchecked Sendable {
             isVRR: Self.slsIsDisplayModeVRR.map { fn in { id in fn(displayID, id) } }
         )
 
+        let isVRR = variableIDs.contains(modeID)
+        let isBuiltin = CGHelpers.isBuiltin(displayID)
+        let minVRRRate = isVRR ? Self.readMinVariableRefreshRate(for: displayID) : nil
+
         return DisplayMode(
             id: modeID,
             width: mode.width,
@@ -222,7 +239,9 @@ public final class ResolutionService: @unchecked Sendable {
             isHiDPI: mode.pixelWidth > mode.width,
             isNative: nativeW > 0 && mode.pixelWidth >= nativeW && mode.pixelHeight >= nativeH,
             isVirtualMirrorStop: false,
-            isVariableRefresh: variableIDs.contains(modeID)
+            isVariableRefresh: isVRR,
+            minVariableRefreshRate: minVRRRate,
+            isBuiltinProMotion: isVRR && isBuiltin && mode.refreshRate >= 100.0
         )
     }
 
@@ -254,16 +273,19 @@ public final class ResolutionService: @unchecked Sendable {
         persistence: CGConfigureOption = .permanently
     ) async -> Bool {
         let modeID = mode.id
+        // Hardware-mirrored targets ignore direct mode switches; redirect to the mirror source display.
+        let mirrorSource = CGDisplayMirrorsDisplay(displayID)
+        let targetID = (mirrorSource != kCGNullDirectDisplay) ? mirrorSource : displayID
         return await CGHelpers.runWithTimeout(seconds: 10, fallback: false) {
             let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
-            if let allModes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode],
+            if let allModes = CGDisplayCopyAllDisplayModes(targetID, options) as? [CGDisplayMode],
                let target = allModes.first(where: { $0.ioDisplayModeID == modeID }) {
                 var config: CGDisplayConfigRef?
                 if CGBeginDisplayConfiguration(&config) == .success, let cfg = config {
-                    let setErr = CGConfigureDisplayWithDisplayMode(cfg, displayID, target, nil)
+                    let setErr = CGConfigureDisplayWithDisplayMode(cfg, targetID, target, nil)
                     if setErr == .success {
                         if CGCompleteDisplayConfiguration(cfg, persistence) == .success {
-                            return true
+                            return Self.verifyAppliedMode(mode, on: targetID)
                         }
                     } else {
                         CGCancelDisplayConfiguration(cfg)
@@ -275,13 +297,26 @@ public final class ResolutionService: @unchecked Sendable {
             guard CGBeginDisplayConfiguration(&cgsConfig) == .success, let cfg = cgsConfig else {
                 return false
             }
-            let cgsSetErr = CGSConfigureDisplayMode(cfg, displayID, modeID)
+            let cgsSetErr = CGSConfigureDisplayMode(cfg, targetID, modeID)
             guard cgsSetErr == .success else {
                 CGCancelDisplayConfiguration(cfg)
                 return false
             }
-            return CGCompleteDisplayConfiguration(cfg, persistence) == .success
+            guard CGCompleteDisplayConfiguration(cfg, persistence) == .success else {
+                return false
+            }
+            return Self.verifyAppliedMode(mode, on: targetID)
         }
+    }
+
+    private static func verifyAppliedMode(_ expected: DisplayMode, on displayID: CGDirectDisplayID) -> Bool {
+        guard let current = CGDisplayCopyDisplayMode(displayID) else { return true }
+        if current.ioDisplayModeID == expected.id {
+            return true
+        }
+        return current.width == expected.width
+            && current.height == expected.height
+            && (current.pixelWidth > current.width) == expected.isHiDPI
     }
 
     /// Tears down any active virtual mirror before switching to a physical mode.
@@ -304,9 +339,13 @@ public final class ResolutionService: @unchecked Sendable {
             }
         }
 
-        let applied = await applyPhysicalMode(mode, on: display.displayID)
+        let persistence: CGConfigureOption = display.isVirtual ? .forSession : .permanently
+        let applied = await applyPhysicalMode(mode, on: display.displayID, persistence: persistence)
         if applied {
             FoveaLog.hidpi.info("Applied mode \(mode.displayLabel, privacy: .public) (\(mode.isHiDPI ? "HiDPI" : "LoDPI", privacy: .public), \(mode.refreshRate, privacy: .public)Hz) on display \(display.displayID, privacy: .public)")
+            if !display.isVirtual {
+                recordSnapshot(DisplayModeSnapshot(mode: mode), for: display.displayUUID)
+            }
             await refreshModes(for: display)
             DisplayColorModeService.shared.refreshColorModes(for: display)
             _ = await DisplayColorModeService.shared.restoreProtectedModeIfNeeded(for: display)
@@ -412,7 +451,9 @@ public final class ResolutionService: @unchecked Sendable {
     @MainActor
     public func snapshotModes(for displays: [DisplayInfo]) {
         var captured: [String: DisplayModeSnapshot] = [:]
+        var physicalUUIDs = Set<String>()
         for display in displays where !display.isVirtual {
+            physicalUUIDs.insert(display.displayUUID)
             if let mirrorStop = MirroredModeService.shared.stopMode(for: display.displayID) {
                 captured[display.displayUUID] = DisplayModeSnapshot(mode: mirrorStop)
             } else if let current = currentMode(for: display.displayID) ?? display.currentMode {
@@ -420,6 +461,7 @@ public final class ResolutionService: @unchecked Sendable {
             }
         }
         snapshotLock.withLock {
+            sleepTopologyUUIDs = physicalUUIDs
             for (uuid, snap) in captured {
                 sleepSnapshots[uuid] = snap
             }
@@ -427,8 +469,47 @@ public final class ResolutionService: @unchecked Sendable {
         FoveaLog.hidpi.info("Captured sleep mode snapshots for \(captured.count, privacy: .public) display(s)")
     }
 
+    public static func shouldApplyWakeRestore(
+        savedTopologyUUIDs: Set<String>?,
+        currentPhysicalUUIDs: Set<String>
+    ) -> Bool {
+        guard !currentPhysicalUUIDs.isEmpty else { return false }
+        guard let saved = savedTopologyUUIDs, !saved.isEmpty else { return true }
+        return saved == currentPhysicalUUIDs
+    }
+
+    /// Runs three wake-recovery passes (2.5s / 6.5s / 14.5s), strictly serializing color mode restore after mode restore.
+    @MainActor
+    public func scheduleMultiPassWakeRestore(
+        using displaysProvider: @escaping @MainActor () -> [DisplayInfo]
+    ) {
+        wakeRestoreTask?.cancel()
+        wakeRestoreTask = Task { @MainActor [weak self] in
+            let intervalsNs: [UInt64] = [2_500_000_000, 4_000_000_000, 8_000_000_000]
+            for delayNs in intervalsNs {
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard !Task.isCancelled, let self else { return }
+                let liveDisplays = displaysProvider()
+                await self.restoreModesAfterWake(for: liveDisplays)
+                for display in liveDisplays where !Task.isCancelled {
+                    _ = await DisplayColorModeService.shared.restoreProtectedModeIfNeeded(for: display)
+                }
+            }
+        }
+    }
+
     @MainActor
     public func restoreModesAfterWake(for displays: [DisplayInfo]) async {
+        let currentPhysicalUUIDs = Set(displays.filter { !$0.isVirtual }.map(\.displayUUID))
+        let savedTopology = snapshotLock.withLock { sleepTopologyUUIDs }
+        guard Self.shouldApplyWakeRestore(
+            savedTopologyUUIDs: savedTopology,
+            currentPhysicalUUIDs: currentPhysicalUUIDs
+        ) else {
+            FoveaLog.hidpi.notice("Wake restore skipped: connected display topology changed during sleep")
+            return
+        }
+
         for display in displays where !display.isVirtual {
             guard let snap = snapshot(for: display.displayUUID) else { continue }
 
@@ -696,6 +777,72 @@ public final class ResolutionService: @unchecked Sendable {
             return (maxMode.pixelWidth, maxMode.pixelHeight)
         }
         return (0, 0)
+    }
+
+    public static func parseMinVariableRefreshRateQ16(_ rawFixed: Int64) -> Double? {
+        guard rawFixed > 0 else { return nil }
+        let hz = Double(rawFixed) / 65_536.0
+        guard hz >= 10.0 && hz <= 240.0 else { return nil }
+        return hz
+    }
+
+    /// Reads the panel minimum VRR frequency from IORegistry `TimingElements` (`MinimumVariableRefreshRate` Q16.16).
+    private static func readMinVariableRefreshRate(for displayID: CGDirectDisplayID) -> Double? {
+        #if arch(arm64)
+        let targetLocation = CGHelpers.ioDisplayLocation(for: displayID)
+        let targetUnit = targetLocation.flatMap(DDCServiceMatcher.displayUnitToken(from:))
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(
+            kIOMainPortDefault,
+            IOServiceMatching("IOMobileFramebufferShim"),
+            &iterator
+        ) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iterator) }
+
+        var fallbackMin: Double?
+        while case let entry = IOIteratorNext(iterator), entry != IO_OBJECT_NULL {
+            defer { IOObjectRelease(entry) }
+            guard let timingElements = IORegistryEntryCreateCFProperty(
+                entry,
+                "TimingElements" as CFString,
+                kCFAllocatorDefault,
+                0
+            )?.takeRetainedValue() as? [[String: Any]] else {
+                continue
+            }
+            var candidateMin: Double?
+            for elem in timingElements {
+                if let rawNum = elem["MinimumVariableRefreshRate"] as? NSNumber,
+                   let parsed = parseMinVariableRefreshRateQ16(rawNum.int64Value) {
+                    if let current = candidateMin {
+                        candidateMin = min(current, parsed)
+                    } else {
+                        candidateMin = parsed
+                    }
+                }
+            }
+            guard let candidateMin else { continue }
+            var pathBuf = [CChar](repeating: 0, count: 512)
+            if IORegistryEntryGetPath(entry, kIOServicePlane, &pathBuf) == KERN_SUCCESS {
+                let path = String(cString: pathBuf)
+                if let targetUnit, DDCServiceMatcher.displayUnitToken(from: path) == targetUnit {
+                    return candidateMin
+                }
+                if CGHelpers.isBuiltin(displayID) && path.lowercased().contains("disp0") {
+                    return candidateMin
+                }
+            }
+            if fallbackMin == nil {
+                fallbackMin = candidateMin
+            }
+        }
+        return fallbackMin
+        #else
+        _ = displayID
+        return nil
+        #endif
     }
 
     private static func readCGSModeRecords(for displayID: CGDirectDisplayID) -> [CGSModeRecord] {

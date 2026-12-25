@@ -150,4 +150,54 @@ final class ReliabilityEnhancementTests: XCTestCase {
         let writtenModes = try XCTUnwrap(dict["scale-resolutions"] as? [Data])
         XCTAssertEqual(Set(writtenModes), Set(modes))
     }
+
+    func testVRRRangeFormattingProMotionAndWakeTopologyGuard() {
+        let minHz = ResolutionService.parseMinVariableRefreshRateQ16(48 * 65_536)
+        XCTAssertEqual(minHz ?? 0, 48.0, accuracy: 0.01)
+
+        let extVRR = DisplayMode(
+            id: 1,
+            width: 2560,
+            height: 1440,
+            pixelWidth: 5120,
+            pixelHeight: 2880,
+            refreshRate: 180,
+            isHiDPI: true,
+            isNative: true,
+            isVariableRefresh: true,
+            minVariableRefreshRate: 48,
+            isBuiltinProMotion: false
+        )
+        XCTAssertEqual(extVRR.refreshLabel, "可变 (48–180 Hz)")
+        XCTAssertEqual(extVRR.compactRefreshLabel, "48–180 Hz")
+
+        let proMotion = DisplayMode(
+            id: 2,
+            width: 1728,
+            height: 1117,
+            pixelWidth: 3456,
+            pixelHeight: 2234,
+            refreshRate: 120,
+            isHiDPI: true,
+            isNative: true,
+            isVariableRefresh: true,
+            minVariableRefreshRate: 24,
+            isBuiltinProMotion: true
+        )
+        XCTAssertEqual(proMotion.refreshLabel, "ProMotion (24–120 Hz)")
+        XCTAssertEqual(proMotion.compactRefreshLabel, "ProMotion")
+
+        XCTAssertTrue(
+            ResolutionService.shouldApplyWakeRestore(
+                savedTopologyUUIDs: ["A", "B"],
+                currentPhysicalUUIDs: ["B", "A"]
+            )
+        )
+        XCTAssertFalse(
+            ResolutionService.shouldApplyWakeRestore(
+                savedTopologyUUIDs: ["A", "B"],
+                currentPhysicalUUIDs: ["A"]
+            )
+        )
+    }
 }

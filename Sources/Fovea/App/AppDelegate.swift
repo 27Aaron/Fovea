@@ -227,11 +227,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupMenuPanel() {
         let cardActions = DisplayCardActions(
-            onBrightnessChanged: { [weak self] display, hardwareBrightness, gammaFactor, _ in
+            onBrightnessChanged: { [weak self] display, hardwareBrightness, gammaFactor, _, smooth in
                 self?.handleBrightnessChange(
                     display: display,
                     hardwareBrightness: hardwareBrightness,
-                    gammaFactor: gammaFactor
+                    gammaFactor: gammaFactor,
+                    smooth: smooth
                 )
             },
             onVolumeChanged: { display, level, _ in
@@ -465,7 +466,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleBrightnessChange(
         display: DisplayInfo,
         hardwareBrightness: Int,
-        gammaFactor: Double
+        gammaFactor: Double,
+        smooth: Bool
     ) {
         if gammaFactor < 0.995 && display.brightnessControlMode != .software {
             if display.brightness != 0 {
@@ -476,7 +478,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if display.brightnessControlMode != .software && display.softwareDimmingFactor < 0.999 {
                 BrightnessService.shared.setSoftwareDimming(1.0, for: display)
             }
-            BrightnessService.shared.setBrightness(hardwareBrightness, for: display)
+            if smooth {
+                BrightnessService.shared.setBrightnessSmooth(Double(hardwareBrightness), for: display, duration: 0.20)
+            } else {
+                BrightnessService.shared.setBrightness(hardwareBrightness, for: display)
+            }
         }
     }
 

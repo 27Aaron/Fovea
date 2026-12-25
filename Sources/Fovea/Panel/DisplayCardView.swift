@@ -4,7 +4,7 @@ import FoveaCore
 
 @MainActor
 struct DisplayCardActions {
-    var onBrightnessChanged: (DisplayInfo, Int, Double, Bool) -> Void
+    var onBrightnessChanged: (DisplayInfo, Int, Double, Bool, Bool) -> Void
     var onVolumeChanged: (DisplayInfo, Int, Bool) -> Void
     var onToggleMute: (DisplayInfo) -> Void
     var onSelectInputSource: (DisplayInfo, DDCInputSource) -> Void
@@ -514,11 +514,16 @@ final class DisplayCardView: NSView {
         slidersGroup.translatesAutoresizingMaskIntoConstraints = false
 
         brightnessSlider.symbolName = "sun.max.fill"
+        brightnessSlider.prefersSmoothClick = true
         brightnessSlider.setAccessibilityLabel("显示器亮度")
-        brightnessSlider.toolTip = "拖动调节亮度（支持左右方向键微调）"
+        brightnessSlider.toolTip = "拖动或点击调节亮度（支持左右方向键微调）"
         brightnessSlider.onValueChanged = { [weak self] sliderValue, isContinuous in
             guard let self, !self.isUpdatingControls else { return }
-            self.handleBrightnessSliderInput(sliderValue, isContinuous: isContinuous)
+            self.handleBrightnessSliderInput(sliderValue, isContinuous: isContinuous, smooth: false)
+        }
+        brightnessSlider.onClickValueSelected = { [weak self] sliderValue in
+            guard let self, !self.isUpdatingControls else { return }
+            self.handleBrightnessSliderInput(sliderValue, isContinuous: false, smooth: true)
         }
         brightnessSlider.onDragStateChanged = { [weak self] dragging in
             guard let self else { return }
@@ -1296,7 +1301,7 @@ final class DisplayCardView: NSView {
         }
     }
 
-    private func handleBrightnessSliderInput(_ sliderValue: Double, isContinuous: Bool) {
+    private func handleBrightnessSliderInput(_ sliderValue: Double, isContinuous: Bool, smooth: Bool) {
         let subZeroAllowed = settings.allowSubZeroDimming && display.brightnessControlMode != .software
         let hardwareBrightness: Int
         let gammaFactor: Double
@@ -1311,7 +1316,7 @@ final class DisplayCardView: NSView {
         }
 
         updateBrightnessVisuals(sliderValue: sliderValue, mode: display.brightnessControlMode)
-        actions.onBrightnessChanged(display, hardwareBrightness, gammaFactor, isContinuous)
+        actions.onBrightnessChanged(display, hardwareBrightness, gammaFactor, isContinuous, smooth)
     }
 
     private func handleDisableDisplay() {

@@ -181,6 +181,12 @@ public final class BrightnessService: @unchecked Sendable {
     private var observedNativeDisplayIDs: Set<CGDirectDisplayID> = []
 
     @MainActor
+    private var animators: [CGDirectDisplayID: BrightnessAnimator] = [:]
+
+    @MainActor
+    private var liveAnimationValue: [CGDirectDisplayID: Double] = [:]
+
+    @MainActor
     internal var displayLookup: ((CGDirectDisplayID) -> DisplayInfo?)?
 
     private init() {}
@@ -309,8 +315,91 @@ public final class BrightnessService: @unchecked Sendable {
     }
 
     @MainActor
+    public func inFlightTarget(for displayID: CGDirectDisplayID) -> Double? {
+        animators[displayID]?.pendingTarget
+    }
+
+    @MainActor
+    public func cancelAnimation(for displayID: CGDirectDisplayID) {
+        animators[displayID]?.cancel()
+        liveAnimationValue.removeValue(forKey: displayID)
+    }
+
+    @MainActor
     public func setBrightness(_ percent: Int, for display: DisplayInfo) {
-        let clamped = min(100, max(0, percent))
+        cancelAnimation(for: display.displayID)
+        applyBrightnessStep(Double(percent), for: display, persistSoftware: true)
+    }
+
+    /// Glides brightness smoothly when enabled; falls back to an immediate write when disabled.
+    @MainActor
+    public func setBrightnessSmooth(
+        _ percent: Double,
+        for display: DisplayInfo,
+        duration: TimeInterval = 0.22
+    ) {
+        let clampedTarget = min(100.0, max(0.0, percent))
+        let displayID = display.displayID
+        let start = liveAnimationValue[displayID] ?? Double(display.brightness)
+
+        guard AppSettings.shared.smoothBrightnessChanges,
+              abs(clampedTarget - start) > 0.5,
+              duration > 0 else {
+            setBrightness(Int(clampedTarget.rounded()), for: display)
+            return
+        }
+
+        let animator = animators[displayID] ?? BrightnessAnimator()
+        animators[displayID] = animator
+        let steps = max(8, Int((duration / 0.012).rounded()))
+        var lastDDCWritten: Int? = nil
+
+        animator.animate(
+            from: start,
+            to: clampedTarget,
+            reportedTarget: clampedTarget,
+            steps: steps,
+            duration: duration
+        ) { [weak self, weak display] current, isLast in
+            guard let self, let display else { return }
+            if isLast {
+                self.liveAnimationValue.removeValue(forKey: displayID)
+            } else {
+                self.liveAnimationValue[displayID] = current
+            }
+            self.applyBrightnessStep(
+                current,
+                for: display,
+                persistSoftware: isLast,
+                skipDuplicateDDC: &lastDDCWritten
+            )
+        }
+    }
+
+    @MainActor
+    private func applyBrightnessStep(
+        _ rawPercent: Double,
+        for display: DisplayInfo,
+        persistSoftware: Bool
+    ) {
+        var unusedLastDDC: Int? = nil
+        applyBrightnessStep(
+            rawPercent,
+            for: display,
+            persistSoftware: persistSoftware,
+            skipDuplicateDDC: &unusedLastDDC
+        )
+    }
+
+    @MainActor
+    private func applyBrightnessStep(
+        _ rawPercent: Double,
+        for display: DisplayInfo,
+        persistSoftware: Bool,
+        skipDuplicateDDC: inout Int?
+    ) {
+        let clampedDouble = min(100.0, max(0.0, rawPercent))
+        let clamped = Int(clampedDouble.rounded())
         let displayID = display.displayID
         display.brightness = clamped
         if clamped > 0 {
@@ -324,9 +413,9 @@ public final class BrightnessService: @unchecked Sendable {
             display.brightnessControlMode = .native
             _ = ddcLock.withLock { operationGeneration.nextRequest(for: displayID) }
             if clamped > 0 && display.softwareDimmingFactor < 0.999 {
-                GammaService.shared.setDimmingFactor(1.0, for: display, persist: true)
+                GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
             }
-            let normalized = Float(clamped) / 100.0
+            let normalized = Float(clampedDouble / 100.0)
             ioQueue.async { [weak self] in
                 self?.writeNativeBrightnessSync(normalized, for: displayID)
             }
@@ -335,24 +424,27 @@ public final class BrightnessService: @unchecked Sendable {
 
         if display.isVirtual || display.ddcDisabledByUser {
             display.brightnessControlMode = .software
-            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(clamped))
-            GammaService.shared.setDimmingFactor(factor, for: display, persist: true)
+            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
+            GammaService.shared.setDimmingFactor(factor, for: display, persist: persistSoftware)
             return
         }
 
         let status = ddcLock.withLock { ddcAvailable[displayID] }
         if status == false {
             display.brightnessControlMode = .software
-            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: Double(clamped))
-            GammaService.shared.setDimmingFactor(factor, for: display, persist: true)
+            let factor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: clampedDouble)
+            GammaService.shared.setDimmingFactor(factor, for: display, persist: persistSoftware)
             return
         }
 
         if clamped > 0 && display.softwareDimmingFactor < 0.999 {
-            GammaService.shared.setDimmingFactor(1.0, for: display, persist: true)
+            GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
         }
         display.brightnessControlMode = .ddc
-        writeDDCBrightnessCoalesced(percent: clamped, for: display)
+        if skipDuplicateDDC != clamped {
+            skipDuplicateDDC = clamped
+            writeDDCBrightnessCoalesced(percent: clamped, for: display)
+        }
     }
 
     @MainActor
@@ -369,8 +461,10 @@ public final class BrightnessService: @unchecked Sendable {
     ) -> OSDEvent {
         let allowSubZero = AppSettings.shared.allowSubZeroDimming
             && display.brightnessControlMode != .software
+        let effectiveBrightness = inFlightTarget(for: display.displayID)
+            .map { Int($0.rounded()) } ?? display.brightness
         let stepped = BrightnessMath.stepCombined(
-            brightness: display.brightness,
+            brightness: effectiveBrightness,
             softwareDimmingFactor: display.softwareDimmingFactor,
             up: up,
             fine: fine,
@@ -397,7 +491,7 @@ public final class BrightnessService: @unchecked Sendable {
         if display.softwareDimmingFactor < 0.999 && display.brightnessControlMode != .software {
             setSoftwareDimming(1.0, for: display)
         }
-        setBrightness(stepped.brightness, for: display)
+        setBrightnessSmooth(Double(stepped.brightness), for: display, duration: 0.18)
         return OSDEvent(
             kind: .brightness,
             displayID: display.displayID,
@@ -440,6 +534,9 @@ public final class BrightnessService: @unchecked Sendable {
     /// Clears volatile DDC state on topology change while keeping persisted preferences.
     @MainActor
     public func invalidateTopology(for displayIDs: Set<CGDirectDisplayID>) {
+        for id in displayIDs {
+            cancelAnimation(for: id)
+        }
         ddcLock.withLock {
             for id in displayIDs {
                 operationGeneration.invalidate(displayID: id)
@@ -456,6 +553,7 @@ public final class BrightnessService: @unchecked Sendable {
     @MainActor
     public func invalidateState(for displayID: CGDirectDisplayID) {
         invalidateTopology(for: [displayID])
+        animators.removeValue(forKey: displayID)
         if observedNativeDisplayIDs.remove(displayID) != nil {
             _ = _dsUnregisterBrightnessChange?(displayID, displayID)
         }

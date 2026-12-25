@@ -72,6 +72,8 @@ final class FoveaPillSlider: NSControl {
     }
 
     var onValueChanged: ((Double, Bool) -> Void)?
+    var onClickValueSelected: ((Double) -> Void)?
+    var prefersSmoothClick: Bool = false
     var onDragStateChanged: ((Bool) -> Void)?
 
     private var currentValue: Double = 50
@@ -245,16 +247,43 @@ final class FoveaPillSlider: NSControl {
 
         isDragging = true
         onDragStateChanged?(true)
-        updateValue(forWindowPoint: event.locationInWindow, continuous: true)
+
+        let downPoint = event.locationInWindow
+        let deferUntilDrag = prefersSmoothClick && onClickValueSelected != nil
+        var dragConfirmed = !deferUntilDrag
+
+        if dragConfirmed {
+            updateValue(forWindowPoint: downPoint, continuous: true)
+        }
 
         while window.isVisible {
             guard let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) else {
                 break
             }
             if next.type == .leftMouseDragged {
-                updateValue(forWindowPoint: next.locationInWindow, continuous: true)
+                if !dragConfirmed {
+                    let dx = next.locationInWindow.x - downPoint.x
+                    let dy = next.locationInWindow.y - downPoint.y
+                    if hypot(dx, dy) > 3.0 {
+                        dragConfirmed = true
+                    }
+                }
+                if dragConfirmed {
+                    updateValue(forWindowPoint: next.locationInWindow, continuous: true)
+                }
             } else {
-                updateValue(forWindowPoint: next.locationInWindow, continuous: false)
+                if dragConfirmed {
+                    updateValue(forWindowPoint: next.locationInWindow, continuous: false)
+                } else {
+                    let target = valueForWindowPoint(next.locationInWindow)
+                    currentValue = clamp(target)
+                    setAccessibilityValue(formattedValueText())
+                    needsDisplay = true
+                    onClickValueSelected?(currentValue)
+                    if let action {
+                        sendAction(action, to: target)
+                    }
+                }
                 break
             }
         }
@@ -314,13 +343,16 @@ final class FoveaPillSlider: NSControl {
         }
     }
 
-    private func updateValue(forWindowPoint point: NSPoint, continuous: Bool) {
+    private func valueForWindowPoint(_ point: NSPoint) -> Double {
         let local = convert(point, from: nil)
         let knobDiameter = bounds.height
         let travelWidth = max(1, bounds.width - knobDiameter)
         let normalized = min(1.0, max(0.0, Double((local.x - knobDiameter * 0.5) / travelWidth)))
-        let newVal = minimumValue + normalized * (maximumValue - minimumValue)
-        setUserValue(newVal, continuous: continuous)
+        return minimumValue + normalized * (maximumValue - minimumValue)
+    }
+
+    private func updateValue(forWindowPoint point: NSPoint, continuous: Bool) {
+        setUserValue(valueForWindowPoint(point), continuous: continuous)
     }
 
     private func setUserValue(_ raw: Double, continuous: Bool) {

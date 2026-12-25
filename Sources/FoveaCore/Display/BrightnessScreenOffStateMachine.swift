@@ -247,16 +247,18 @@ public final class BrightnessScreenOffController {
         }
 
         let wasBlanked = softBlankedDisplayIDs.contains(id)
+        let effectiveBrightness = BrightnessService.shared.inFlightTarget(for: id)
+            .map { Int($0.rounded()) } ?? display.brightness
         let action = machine.handle(
             smEvent,
-            currentBrightness: display.brightness,
+            currentBrightness: effectiveBrightness,
             isSoftBlanked: wasBlanked
         ) { direction, _ in
             if fine {
                 return BrightnessMath.fineStepPercent
             }
-            let next = BrightnessMath.nextStep(from: display.brightness, up: direction > 0, fine: false)
-            return max(1, abs(next - display.brightness))
+            let next = BrightnessMath.nextStep(from: effectiveBrightness, up: direction > 0, fine: false)
+            return max(1, abs(next - effectiveBrightness))
         }
         machines[id] = machine
 
@@ -316,7 +318,7 @@ public final class BrightnessScreenOffController {
                 softBlankedDisplayIDs.remove(id)
                 GammaService.shared.setDimmingFactor(1.0, for: display, persist: true)
             }
-            BrightnessService.shared.setBrightness(level, for: display)
+            BrightnessService.shared.setBrightnessSmooth(Double(level), for: display, duration: 0.18)
             if showHUD {
                 DisplayNotifications.postOSD(
                     OSDEvent(

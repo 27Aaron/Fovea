@@ -75,6 +75,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var launchStatusLabel: NSTextField?
     private var launchTransientError: String?
     private var showOSDSwitch: NSSwitch?
+    private var smoothBrightnessSwitch: NSSwitch?
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
 
@@ -310,6 +311,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         launchAtLoginSwitch = nil
         launchStatusLabel = nil
         showOSDSwitch = nil
+        smoothBrightnessSwitch = nil
         subZeroDimmingSwitch = nil
         autoRestoreAlignmentSwitch = nil
         brightnessKeySwitch = nil
@@ -390,6 +392,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         showOSDSwitch = osdSwitch
 
+        let (smoothRow, smoothSwitch) = makeSettingRow(
+            iconName: "sun.max.fill",
+            iconTint: .systemOrange,
+            title: "平滑亮度过渡动画",
+            subtitle: "点击滑轨或使用快捷键调节亮度时以缓动曲线平滑过渡",
+            isOn: settings.smoothBrightnessChanges,
+            action: #selector(handleSmoothBrightnessToggled(_:))
+        )
+        smoothBrightnessSwitch = smoothSwitch
+
         let (subZeroRow, subZeroSwitch) = makeSettingRow(
             iconName: "moon.stars.fill",
             iconTint: .systemPurple,
@@ -414,6 +426,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.addArrangedSubview(launchHint)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(osdRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(smoothRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(subZeroRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -1460,6 +1474,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         }
 
         showOSDSwitch?.state = settings.showOSD ? .on : .off
+        smoothBrightnessSwitch?.state = settings.smoothBrightnessChanges ? .on : .off
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
@@ -1530,6 +1545,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleShowOSDToggled(_ sender: NSSwitch) {
         settings.showOSD = (sender.state == .on)
+    }
+
+    @objc private func handleSmoothBrightnessToggled(_ sender: NSSwitch) {
+        settings.smoothBrightnessChanges = (sender.state == .on)
     }
 
     @objc private func handleSubZeroDimmingToggled(_ sender: NSSwitch) {

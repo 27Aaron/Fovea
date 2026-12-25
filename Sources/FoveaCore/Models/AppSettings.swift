@@ -11,6 +11,7 @@ public final class AppSettings {
         static let interceptBrightnessKeys = "fovea.interceptBrightnessKeys"
         static let interceptVolumeKeys = "fovea.interceptVolumeKeys"
         static let allowSubZeroDimming = "fovea.allowSubZeroDimming"
+        static let smoothBrightnessChanges = "fovea.smoothBrightnessChanges"
         static let holdBrightnessDownToBlank = "fovea.holdBrightnessDownToBlank"
         static let launchAtLogin = "fovea.launchAtLogin"
         static let showOSD = "fovea.showOSD"
@@ -66,6 +67,15 @@ public final class AppSettings {
         set {
             guard newValue != allowSubZeroDimming else { return }
             defaults.set(newValue, forKey: Keys.allowSubZeroDimming)
+            postChanged()
+        }
+    }
+
+    public var smoothBrightnessChanges: Bool {
+        get { defaults.object(forKey: Keys.smoothBrightnessChanges) as? Bool ?? true }
+        set {
+            guard newValue != smoothBrightnessChanges else { return }
+            defaults.set(newValue, forKey: Keys.smoothBrightnessChanges)
             postChanged()
         }
     }

@@ -294,7 +294,7 @@ public final class DisplayColorModeService {
         compatible.sort(by: DisplayColorMode.menuOrder)
 
         let currentFormatKeys = Set(compatible.map(\.formatKey))
-        var otherRefreshFormats = Set<String>()
+        var otherRefreshBuckets: [String: [DisplayColorMode]] = [:]
         for raw in availableModes {
             guard raw.width == current.width,
                   raw.height == current.height,
@@ -303,14 +303,37 @@ public final class DisplayColorModeService {
             }
             let key = raw.formatKey
             if !currentFormatKeys.contains(key) {
-                otherRefreshFormats.insert(key)
+                otherRefreshBuckets[key, default: []].append(raw)
             }
         }
+
+        let otherRefreshModes: [OtherRefreshColorMode] = otherRefreshBuckets.values.compactMap { modesForFormat in
+            let sortedByRate = modesForFormat.sorted { lhs, rhs in
+                if abs(lhs.refreshRate - rhs.refreshRate) >= 0.02 {
+                    return lhs.refreshRate > rhs.refreshRate
+                }
+                if lhs.isVRR != rhs.isVRR {
+                    return !lhs.isVRR
+                }
+                return DisplayColorMode.menuOrder(lhs, rhs)
+            }
+            guard let representative = sortedByRate.first else { return nil }
+            var distinctRates: [Double] = []
+            for mode in sortedByRate {
+                if !distinctRates.contains(where: { abs($0 - mode.refreshRate) < 0.1 }) {
+                    distinctRates.append(mode.refreshRate)
+                }
+            }
+            return OtherRefreshColorMode(
+                mode: representative.withPreferred(isPreferredMatch(representative)),
+                refreshRates: distinctRates
+            )
+        }.sorted { DisplayColorMode.menuOrder($0.mode, $1.mode) }
 
         return DisplayColorModeSnapshot(
             current: annotatedCurrent,
             compatibleModes: compatible,
-            otherRefreshModeCount: otherRefreshFormats.count
+            otherRefreshModes: otherRefreshModes
         )
     }
 

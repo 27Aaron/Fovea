@@ -541,6 +541,8 @@ final class HiDPITests: XCTestCase {
         XCTAssertEqual(snapshot.current.id, 13)
         XCTAssertTrue(snapshot.canSet)
         XCTAssertEqual(snapshot.otherRefreshModeCount, 2)
+        XCTAssertEqual(snapshot.otherRefreshModes.map(\.mode.id), [20, 22])
+        XCTAssertEqual(snapshot.otherRefreshModes.first?.compactRefreshLabel, "60Hz")
 
         let single = DisplayColorModeService.buildSnapshot(
             current: rgb8Full120,
@@ -550,6 +552,7 @@ final class HiDPITests: XCTestCase {
         XCTAssertFalse(single.canSet)
         XCTAssertTrue(single.current.isPreferred)
         XCTAssertEqual(single.otherRefreshModeCount, 0)
+        XCTAssertTrue(single.otherRefreshModes.isEmpty)
     }
 
     func testSavedColorModeRestoresAcrossResolutionRefreshAndBitDepthFallback() {

@@ -200,10 +200,43 @@ public struct DisplayColorMode: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+public struct OtherRefreshColorMode: Equatable, Hashable, Sendable {
+    public let mode: DisplayColorMode
+    public let refreshRates: [Double]
+
+    public init(mode: DisplayColorMode, refreshRates: [Double]) {
+        self.mode = mode
+        self.refreshRates = refreshRates
+    }
+
+    public var highestRefreshRate: Double {
+        refreshRates.first ?? mode.refreshRate
+    }
+
+    public var compactRefreshLabel: String {
+        let formatted = Self.formatHz(highestRefreshRate)
+        return refreshRates.count > 1 ? "≤\(formatted)" : formatted
+    }
+
+    public var allRefreshRatesSummary: String {
+        let rates = refreshRates.isEmpty ? [mode.refreshRate] : refreshRates
+        return rates.map(Self.formatHz).joined(separator: " / ")
+    }
+
+    private static func formatHz(_ hz: Double) -> String {
+        let rounded = hz.rounded()
+        if abs(hz - rounded) < 0.05 {
+            return "\(Int(rounded))Hz"
+        }
+        return String(format: "%.2fHz", hz)
+    }
+}
+
 public struct DisplayColorModeSnapshot: Equatable, Sendable {
     public let current: DisplayColorMode
     public let compatibleModes: [DisplayColorMode]
     public let otherRefreshModeCount: Int
+    public let otherRefreshModes: [OtherRefreshColorMode]
 
     public var canSet: Bool {
         compatibleModes.contains { $0.id != current.id }
@@ -212,11 +245,13 @@ public struct DisplayColorModeSnapshot: Equatable, Sendable {
     public init(
         current: DisplayColorMode,
         compatibleModes: [DisplayColorMode],
-        otherRefreshModeCount: Int = 0
+        otherRefreshModeCount: Int? = nil,
+        otherRefreshModes: [OtherRefreshColorMode] = []
     ) {
         self.current = current
         self.compatibleModes = compatibleModes
-        self.otherRefreshModeCount = max(0, otherRefreshModeCount)
+        self.otherRefreshModes = otherRefreshModes
+        self.otherRefreshModeCount = max(0, otherRefreshModeCount ?? otherRefreshModes.count)
     }
 }
 

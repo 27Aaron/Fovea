@@ -15059,67 +15059,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d weitere Bildwiederholraten"
+            "value": "%d weitere bei anderer Bildrate"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d more refresh rate modes"
+            "value": "%d more at other refresh rates"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d frecuencias más disponibles"
+            "value": "%d más en otras frecuencias"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d autres fréquences disponibles"
+            "value": "%d autres à d’autres fréquences"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Altre %d frequenze disponibili"
+            "value": "Altri %d a frequenze diverse"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "他 %d 件のリフレッシュレートモード"
+            "value": "他のリフレッシュレートで %d 件"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다른 주사율 모드 %d개"
+            "value": "다른 주사율에서 %d개 더 있음"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mais %d taxas de atualização"
+            "value": "Mais %d em outras taxas"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ещё %d частот обновления"
+            "value": "Ещё %d при другой частоте"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "另有 %d 种刷新率模式"
+            "value": "其他刷新率另有 %d 种"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "另有 %d 種更新率模式"
+            "value": "其他更新率另有 %d 種"
           }
         }
       }

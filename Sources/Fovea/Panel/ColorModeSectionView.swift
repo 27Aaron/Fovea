@@ -44,8 +44,9 @@ final class ColorModeSectionView: NSView {
     private let inlineDitheringSwitch = NSSwitch()
 
     private let modesStack = NSStackView()
-    private let otherRefreshRow = NSStackView()
-    private let otherRefreshLabel = NSTextField(labelWithString: "")
+    private let otherRefreshHeader = ColorModeOtherRefreshHeaderView()
+    private let otherRefreshModesStack = NSStackView()
+    private var isOtherRefreshExpanded = false
 
     private let protectionSeparator = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
     private let protectionRow = NSStackView()
@@ -141,33 +142,23 @@ final class ColorModeSectionView: NSView {
         bodyStack.addArrangedSubview(modesStack)
         modesStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
 
-        let infoIcon = NSImageView()
-        infoIcon.image = foveaCenteredSymbolImage("info.circle", pointSize: 10.5, weight: .medium, boxSize: 13)
-        infoIcon.imageScaling = .scaleNone
-        infoIcon.contentTintColor = FoveaColor.subtleIcon
-        infoIcon.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            infoIcon.widthAnchor.constraint(equalToConstant: 13),
-            infoIcon.heightAnchor.constraint(equalToConstant: 13)
-        ])
+        otherRefreshHeader.onToggle = { [weak self] in
+            self?.toggleOtherRefreshExpanded()
+        }
+        otherRefreshHeader.isHidden = true
 
-        otherRefreshLabel.font = FoveaTypography.microCaption
-        otherRefreshLabel.textColor = .secondaryLabelColor
-        otherRefreshLabel.lineBreakMode = .byTruncatingTail
-        otherRefreshLabel.maximumNumberOfLines = 1
-        otherRefreshLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        bodyStack.addArrangedSubview(otherRefreshHeader)
+        otherRefreshHeader.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        bodyStack.setCustomSpacing(FoveaGestalt.atomicGap, after: otherRefreshHeader)
 
-        otherRefreshRow.orientation = .horizontal
-        otherRefreshRow.alignment = .centerY
-        otherRefreshRow.spacing = FoveaGestalt.atomicGap
-        otherRefreshRow.edgeInsets = NSEdgeInsets(top: 0, left: FoveaSpace.x1, bottom: 0, right: FoveaSpace.x1)
-        otherRefreshRow.translatesAutoresizingMaskIntoConstraints = false
-        otherRefreshRow.addArrangedSubview(infoIcon)
-        otherRefreshRow.addArrangedSubview(otherRefreshLabel)
-        otherRefreshRow.isHidden = true
+        otherRefreshModesStack.orientation = .vertical
+        otherRefreshModesStack.alignment = .leading
+        otherRefreshModesStack.spacing = FoveaGestalt.atomicGap
+        otherRefreshModesStack.translatesAutoresizingMaskIntoConstraints = false
+        otherRefreshModesStack.isHidden = true
 
-        bodyStack.addArrangedSubview(otherRefreshRow)
-        otherRefreshRow.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
+        bodyStack.addArrangedSubview(otherRefreshModesStack)
+        otherRefreshModesStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor).isActive = true
     }
 
     private func buildProtectionBlock() {
@@ -362,10 +353,26 @@ final class ColorModeSectionView: NSView {
             }
 
             if snapshot.otherRefreshModeCount > 0 {
-                otherRefreshLabel.stringValue = FoveaL10n.trFormat("panel.color.other_refresh_modes", default: "另有 %d 种刷新率模式", snapshot.otherRefreshModeCount)
-                otherRefreshRow.isHidden = false
+                let canExpandOther = !snapshot.otherRefreshModes.isEmpty
+                if !canExpandOther {
+                    isOtherRefreshExpanded = false
+                }
+                let text = FoveaL10n.trFormat(
+                    "panel.color.other_refresh_modes",
+                    default: "其他刷新率另有 %d 种",
+                    snapshot.otherRefreshModeCount
+                )
+                otherRefreshHeader.update(
+                    title: text,
+                    expandable: canExpandOther,
+                    expanded: isOtherRefreshExpanded
+                )
+                otherRefreshHeader.isHidden = false
+                otherRefreshModesStack.isHidden = !(canExpandOther && isOtherRefreshExpanded)
             } else {
-                otherRefreshRow.isHidden = true
+                isOtherRefreshExpanded = false
+                otherRefreshHeader.isHidden = true
+                otherRefreshModesStack.isHidden = true
             }
 
             protectionSwitch.state = protectionEnabled ? .on : .off
@@ -424,6 +431,7 @@ final class ColorModeSectionView: NSView {
 
     func resetInteractionStates() {
         headerControl.resetInteractionState()
+        otherRefreshHeader.resetInteractionState()
         protectionResetButton.resetInteractionState()
         for case let row as ColorModeOptionRowView in modesStack.arrangedSubviews {
             row.resetInteractionState()
@@ -432,6 +440,7 @@ final class ColorModeSectionView: NSView {
 
     func reconcileHoverStates() {
         headerControl.reconcileHoverWithPointer()
+        otherRefreshHeader.reconcileHoverWithPointer()
         protectionResetButton.reconcileHoverWithPointer()
         for case let row as ColorModeOptionRowView in modesStack.arrangedSubviews {
             row.reconcileHoverWithPointer()
@@ -566,19 +575,40 @@ final class ColorModeSectionView: NSView {
         return ceil(bodyContainer.fittingSize.height) + FoveaSpace.x1
     }
 
+    private func toggleOtherRefreshExpanded() {
+        guard !otherRefreshModesStack.arrangedSubviews.isEmpty else { return }
+        isOtherRefreshExpanded.toggle()
+        otherRefreshHeader.setExpanded(isOtherRefreshExpanded)
+        otherRefreshModesStack.isHidden = !isOtherRefreshExpanded
+        if isExpanded && !isAnimatingExpansion {
+            bodyHeightConstraint.constant = measuredBodyHeight()
+        }
+        onLayoutHeightChanged?()
+    }
+
     private func rebuildModeRows(from snapshot: DisplayColorModeSnapshot) {
         modesStack.arrangedSubviews.forEach {
             modesStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
+        otherRefreshModesStack.arrangedSubviews.forEach {
+            otherRefreshModesStack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
 
         let modes = snapshot.compatibleModes.isEmpty ? [snapshot.current] : snapshot.compatibleModes
+        let metrics = ColorModeColumnMetrics.measure(
+            compatibleModes: modes,
+            otherRefreshModes: snapshot.otherRefreshModes
+        )
+
         for mode in modes {
             let isSelected = (mode.id == snapshot.current.id)
             let row = ColorModeOptionRowView(
                 mode: mode,
                 isSelected: isSelected,
-                isSelectable: snapshot.canSet || !isSelected
+                isSelectable: snapshot.canSet || !isSelected,
+                metrics: metrics
             )
             row.isEnabled = !isBusy
             row.onClick = { [weak self] in
@@ -588,6 +618,18 @@ final class ColorModeSectionView: NSView {
             modesStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: modesStack.widthAnchor).isActive = true
         }
+
+        for entry in snapshot.otherRefreshModes {
+            let row = ColorModeOptionRowView(
+                mode: entry.mode,
+                isSelected: false,
+                isSelectable: false,
+                metrics: metrics,
+                otherRefreshEntry: entry
+            )
+            otherRefreshModesStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: otherRefreshModesStack.widthAnchor).isActive = true
+        }
     }
 
     private func layoutSignature() -> Int {
@@ -596,7 +638,8 @@ final class ColorModeSectionView: NSView {
         sig = sig * 31 + (bodyClipView.isHidden ? 0 : 1)
         sig = sig * 31 + (inlineDitheringContainer.isHidden ? 0 : 1)
         sig = sig * 31 + modesStack.arrangedSubviews.count
-        sig = sig * 31 + (otherRefreshRow.isHidden ? 0 : 1)
+        sig = sig * 31 + (otherRefreshHeader.isHidden ? 0 : 1)
+        sig = sig * 31 + (otherRefreshModesStack.isHidden ? 0 : otherRefreshModesStack.arrangedSubviews.count + 1)
         sig = sig * 31 + (protectionRow.isHidden ? 0 : 1)
         sig = sig * 31 + (ditheringRow.isHidden ? 0 : 1)
         sig = sig * 31 + (ditheringNoteContainer.isHidden ? 0 : 1)
@@ -979,20 +1022,77 @@ private final class ColorModeBodyContainerView: NSView {
 }
 
 @MainActor
-private final class ColorModeOptionRowView: NSControl {
-    var onClick: (() -> Void)?
+private struct ColorModeColumnMetrics {
+    let bitDepthWidth: CGFloat
+    let dynamicRangeWidth: CGFloat
+    let trailingSlotWidth: CGFloat
 
-    private let isSelectedMode: Bool
-    private let isSelectableMode: Bool
+    static func measure(
+        compatibleModes: [DisplayColorMode],
+        otherRefreshModes: [OtherRefreshColorMode]
+    ) -> ColorModeColumnMetrics {
+        let bitFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        let captionFont = FoveaTypography.microCaption
+        let monoCaptionFont = NSFont.monospacedDigitSystemFont(ofSize: captionFont.pointSize, weight: .regular)
+        let limitedText = FoveaL10n.tr("panel.color.limited", default: "有限")
+
+        var maxBitW: CGFloat = 0
+        var maxDRW: CGFloat = 0
+        var maxTrailingW: CGFloat = 0
+
+        let allModes = compatibleModes + otherRefreshModes.map(\.mode)
+        for mode in allModes {
+            let bw = ceil(NSAttributedString(string: mode.bitDepthLabel, attributes: [.font: bitFont]).size().width)
+            if bw > maxBitW { maxBitW = bw }
+
+            let drW: CGFloat
+            if mode.isHDR {
+                drW = ceil(FoveaBadgeView(text: mode.dynamicRangeLabel, style: .teal, compact: true).fittingSize.width)
+            } else {
+                drW = ceil(NSAttributedString(string: mode.dynamicRangeLabel, attributes: [.font: captionFont]).size().width)
+            }
+            if drW > maxDRW { maxDRW = drW }
+        }
+
+        for mode in compatibleModes {
+            if mode.isFullRange == false {
+                let w = ceil(FoveaBadgeView(text: limitedText, style: .orange, compact: true).fittingSize.width)
+                if w > maxTrailingW { maxTrailingW = w }
+            } else if mode.isFullRange == true, let rangeLabel = mode.rangeLabel {
+                let w = ceil(NSAttributedString(string: rangeLabel, attributes: [.font: captionFont]).size().width)
+                if w > maxTrailingW { maxTrailingW = w }
+            }
+        }
+
+        for entry in otherRefreshModes {
+            let w = ceil(NSAttributedString(string: entry.compactRefreshLabel, attributes: [.font: monoCaptionFont]).size().width)
+            if w > maxTrailingW { maxTrailingW = w }
+        }
+
+        return ColorModeColumnMetrics(
+            bitDepthWidth: maxBitW,
+            dynamicRangeWidth: maxDRW,
+            trailingSlotWidth: maxTrailingW
+        )
+    }
+}
+
+@MainActor
+private final class ColorModeOtherRefreshHeaderView: NSControl {
+    var onToggle: (() -> Void)?
+
+    private let infoIcon = NSImageView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let chevronView = NSImageView()
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false
     private var isPressed = false
+    private var isExpandable = false
+    private var expandedState = false
 
-    init(mode: DisplayColorMode, isSelected: Bool, isSelectable: Bool) {
-        self.isSelectedMode = isSelected
-        self.isSelectableMode = isSelectable
-        super.init(frame: .zero)
-        buildUI(mode: mode)
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configure()
     }
 
     @available(*, unavailable)
@@ -1000,45 +1100,281 @@ private final class ColorModeOptionRowView: NSControl {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func buildUI(mode: DisplayColorMode) {
+    private func configure() {
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
         layer?.cornerRadius = FoveaGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(mode.fullSummary)
+        setAccessibilityRole(.disclosureTriangle)
 
-        let indicator = NSImageView()
-        indicator.image = foveaCenteredSymbolImage(
-            isSelectedMode ? "checkmark.circle.fill" : "circle",
-            pointSize: 11.5,
-            weight: .semibold,
-            boxSize: 13,
-            accessibilityDescription: isSelectedMode ? FoveaL10n.tr("panel.card.current_badge", default: "当前") : nil
-        )
-        indicator.imageScaling = .scaleNone
-        indicator.contentTintColor = isSelectedMode ? .controlAccentColor : .secondaryLabelColor
-        indicator.translatesAutoresizingMaskIntoConstraints = false
+        infoIcon.image = foveaCenteredSymbolImage("info.circle", pointSize: 10.5, weight: .medium, boxSize: 13)
+        infoIcon.imageScaling = .scaleNone
+        infoIcon.contentTintColor = FoveaColor.subtleIcon
+        infoIcon.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            indicator.widthAnchor.constraint(equalToConstant: 13),
-            indicator.heightAnchor.constraint(equalToConstant: 13)
+            infoIcon.widthAnchor.constraint(equalToConstant: 13),
+            infoIcon.heightAnchor.constraint(equalToConstant: 13)
         ])
 
-        let primaryText: String
-        if let chroma = mode.chromaSubsampling {
-            primaryText = "\(mode.bitDepthLabel) · \(mode.baseEncoding) \(chroma)"
+        titleLabel.font = FoveaTypography.microCaption
+        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        chevronView.image = foveaCenteredSymbolImage("chevron.right", pointSize: 8.5, weight: .semibold, boxSize: 10)
+        chevronView.imageScaling = .scaleNone
+        chevronView.contentTintColor = FoveaColor.subtleIcon
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            chevronView.widthAnchor.constraint(equalToConstant: 10),
+            chevronView.heightAnchor.constraint(equalToConstant: 10)
+        ])
+
+        let row = NSStackView(views: [infoIcon, titleLabel, NSView(), chevronView])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 22),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: FoveaSpace.x1),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -FoveaSpace.x1),
+            row.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    func update(title: String, expandable: Bool, expanded: Bool) {
+        titleLabel.stringValue = title
+        isExpandable = expandable
+        chevronView.isHidden = !expandable
+        setAccessibilityLabel(title)
+        setExpanded(expanded)
+    }
+
+    func setExpanded(_ expanded: Bool) {
+        expandedState = expanded
+        setAccessibilityExpanded(expanded)
+        let symbol = expanded ? "chevron.down" : "chevron.right"
+        chevronView.image = foveaCenteredSymbolImage(symbol, pointSize: 8.5, weight: .semibold, boxSize: 10)
+        updateAppearance()
+    }
+
+    func resetInteractionState() {
+        if isHovered || isPressed {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    func reconcileHoverWithPointer() {
+        let shouldHover = isExpandable && foveaIsPointerInsideVisibleRect
+        if !shouldHover && (isHovered || isPressed) {
+            isHovered = false
+            isPressed = false
+            updateAppearance()
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        resetInteractionState()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        resetInteractionState()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+        if isHovered && !foveaIsPointerInsideVisibleRect {
+            resetInteractionState()
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard isExpandable, foveaContainsEventLocation(event) else { return }
+        isHovered = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        updateAppearance()
+    }
+
+    override var acceptsFirstResponder: Bool { isExpandable }
+
+    override func keyDown(with event: NSEvent) {
+        guard isExpandable else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
+            onToggle?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isExpandable else { return false }
+        onToggle?()
+        return true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isExpandable else { return }
+        isPressed = true
+        updateAppearance()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let wasPressed = isPressed
+        isPressed = false
+        updateAppearance()
+        guard isExpandable, wasPressed else { return }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onToggle?()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = self.foveaIsDarkAppearance
+            let base: NSColor = isDark ? .white : .black
+            foveaWithoutImplicitLayerActions {
+                if self.isPressed {
+                    self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.11 : 0.08).cgColor
+                } else if self.isHovered {
+                    self.layer?.backgroundColor = base.withAlphaComponent(isDark ? 0.06 : 0.045).cgColor
+                } else {
+                    self.layer?.backgroundColor = NSColor.clear.cgColor
+                }
+            }
+            self.titleLabel.textColor = (self.isHovered || self.expandedState) ? .labelColor : .secondaryLabelColor
+            self.chevronView.contentTintColor = (self.isHovered || self.expandedState)
+                ? base.withAlphaComponent(isDark ? 0.78 : 0.68)
+                : FoveaColor.subtleIcon
+        }
+    }
+}
+
+@MainActor
+private final class ColorModeOptionRowView: NSControl {
+    var onClick: (() -> Void)?
+
+    private let isSelectedMode: Bool
+    private let isSelectableMode: Bool
+    private let isOtherRefreshMode: Bool
+    private var trackingAreaRef: NSTrackingArea?
+    private var isHovered = false
+    private var isPressed = false
+
+    init(
+        mode: DisplayColorMode,
+        isSelected: Bool,
+        isSelectable: Bool,
+        metrics: ColorModeColumnMetrics,
+        otherRefreshEntry: OtherRefreshColorMode? = nil
+    ) {
+        self.isSelectedMode = isSelected
+        self.isSelectableMode = isSelectable
+        self.isOtherRefreshMode = (otherRefreshEntry != nil)
+        super.init(frame: .zero)
+        buildUI(mode: mode, metrics: metrics, otherRefreshEntry: otherRefreshEntry)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func buildUI(
+        mode: DisplayColorMode,
+        metrics: ColorModeColumnMetrics,
+        otherRefreshEntry: OtherRefreshColorMode?
+    ) {
+        translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.cornerRadius = FoveaGestalt.controlRadius
+        layer?.cornerCurve = .continuous
+        setAccessibilityRole(isOtherRefreshMode ? .staticText : .button)
+        if let otherRefreshEntry {
+            let summary = "\(mode.fullSummary) · \(otherRefreshEntry.allRefreshRatesSummary)"
+            setAccessibilityLabel(summary)
+            toolTip = summary
+            alphaValue = 0.74
         } else {
-            primaryText = "\(mode.bitDepthLabel) · \(mode.baseEncoding)"
+            setAccessibilityLabel(mode.fullSummary)
         }
 
-        let bitDepthLabel = NSTextField(labelWithString: primaryText)
-        bitDepthLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: isSelectedMode ? .semibold : .regular)
-        bitDepthLabel.textColor = isSelectedMode ? .labelColor : .secondaryLabelColor
-        bitDepthLabel.setContentHuggingPriority(.required, for: .horizontal)
-        bitDepthLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let leadingSlot = NSView()
+        leadingSlot.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            leadingSlot.widthAnchor.constraint(equalToConstant: 13),
+            leadingSlot.heightAnchor.constraint(equalToConstant: 13)
+        ])
 
-        var leftViews: [NSView] = [indicator, bitDepthLabel]
-        if mode.isPreferred {
+        if !isOtherRefreshMode {
+            let indicator = NSImageView()
+            indicator.image = foveaCenteredSymbolImage(
+                isSelectedMode ? "checkmark.circle.fill" : "circle",
+                pointSize: 11.5,
+                weight: .semibold,
+                boxSize: 13,
+                accessibilityDescription: isSelectedMode ? FoveaL10n.tr("panel.card.current_badge", default: "当前") : nil
+            )
+            indicator.imageScaling = .scaleNone
+            indicator.contentTintColor = isSelectedMode ? .controlAccentColor : .secondaryLabelColor
+            indicator.translatesAutoresizingMaskIntoConstraints = false
+            leadingSlot.addSubview(indicator)
+            NSLayoutConstraint.activate([
+                indicator.centerXAnchor.constraint(equalTo: leadingSlot.centerXAnchor),
+                indicator.centerYAnchor.constraint(equalTo: leadingSlot.centerYAnchor)
+            ])
+        }
+
+        let primaryFont = NSFont.monospacedDigitSystemFont(
+            ofSize: 11.5,
+            weight: isSelectedMode ? .semibold : .regular
+        )
+        let primaryColor: NSColor = isSelectedMode ? .labelColor : .secondaryLabelColor
+
+        let bitDepthLabel = NSTextField(labelWithString: mode.bitDepthLabel)
+        bitDepthLabel.font = primaryFont
+        bitDepthLabel.textColor = primaryColor
+        bitDepthLabel.alignment = .left
+        bitDepthLabel.translatesAutoresizingMaskIntoConstraints = false
+        bitDepthLabel.widthAnchor.constraint(equalToConstant: metrics.bitDepthWidth).isActive = true
+
+        let encodingLabel = NSTextField(labelWithString: mode.colorEncoding)
+        encodingLabel.font = primaryFont
+        encodingLabel.textColor = primaryColor
+        encodingLabel.setContentHuggingPriority(.required, for: .horizontal)
+        encodingLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        var leftViews: [NSView] = [leadingSlot, bitDepthLabel, encodingLabel]
+        if !isOtherRefreshMode && mode.isPreferred {
             let starIcon = NSImageView()
             starIcon.image = foveaCenteredSymbolImage(
                 "star.fill",
@@ -1061,52 +1397,92 @@ private final class ColorModeOptionRowView: NSControl {
         let leftStack = NSStackView(views: leftViews)
         leftStack.orientation = .horizontal
         leftStack.alignment = .centerY
-        leftStack.spacing = 4
+        leftStack.spacing = 6
+        if !isOtherRefreshMode && mode.isPreferred {
+            leftStack.setCustomSpacing(4, after: encodingLabel)
+        }
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        var trailingViews: [NSView] = []
+        let drView: NSView
         if mode.isHDR {
-            trailingViews.append(
-                FoveaBadgeView(
-                    text: mode.dynamicRangeLabel,
-                    style: .teal,
+            drView = FoveaBadgeView(
+                text: mode.dynamicRangeLabel,
+                style: .teal,
+                compact: true
+            )
+        } else {
+            let sdrLabel = NSTextField(labelWithString: mode.dynamicRangeLabel)
+            sdrLabel.font = FoveaTypography.microCaption
+            sdrLabel.textColor = .tertiaryLabelColor
+            sdrLabel.setContentHuggingPriority(.required, for: .horizontal)
+            drView = sdrLabel
+        }
+        drView.translatesAutoresizingMaskIntoConstraints = false
+
+        let drSlot = NSView()
+        drSlot.translatesAutoresizingMaskIntoConstraints = false
+        drSlot.addSubview(drView)
+        NSLayoutConstraint.activate([
+            drSlot.widthAnchor.constraint(equalToConstant: metrics.dynamicRangeWidth),
+            drView.trailingAnchor.constraint(equalTo: drSlot.trailingAnchor),
+            drView.centerYAnchor.constraint(equalTo: drSlot.centerYAnchor),
+            drSlot.heightAnchor.constraint(greaterThanOrEqualTo: drView.heightAnchor)
+        ])
+
+        var trailingViews: [NSView] = [drSlot]
+        if metrics.trailingSlotWidth > 0 {
+            let trailingSlot = NSView()
+            trailingSlot.translatesAutoresizingMaskIntoConstraints = false
+            trailingSlot.widthAnchor.constraint(equalToConstant: metrics.trailingSlotWidth).isActive = true
+
+            let trailingContent: NSView?
+            if let otherRefreshEntry {
+                let hzLabel = NSTextField(labelWithString: otherRefreshEntry.compactRefreshLabel)
+                hzLabel.font = NSFont.monospacedDigitSystemFont(ofSize: FoveaTypography.microCaption.pointSize, weight: .regular)
+                hzLabel.textColor = .secondaryLabelColor
+                hzLabel.setContentHuggingPriority(.required, for: .horizontal)
+                trailingContent = hzLabel
+            } else if mode.isFullRange == false {
+                let rangeBadge = FoveaBadgeView(
+                    text: FoveaL10n.tr("panel.color.limited", default: "有限"),
+                    style: .orange,
                     compact: true
                 )
-            )
-            if mode.isFullRange == false {
-                let rangeBadge = FoveaBadgeView(text: FoveaL10n.tr("panel.color.limited", default: "有限"), style: .orange, compact: true)
                 rangeBadge.toolTip = mode.rangeLabel
-                trailingViews.append(rangeBadge)
+                trailingContent = rangeBadge
+            } else if mode.isFullRange == true, let rangeLabel = mode.rangeLabel {
+                let label = NSTextField(labelWithString: rangeLabel)
+                label.font = FoveaTypography.microCaption
+                label.textColor = .tertiaryLabelColor
+                label.setContentHuggingPriority(.required, for: .horizontal)
+                trailingContent = label
+            } else {
+                trailingContent = nil
             }
-        } else {
-            var metaParts = [mode.dynamicRangeLabel]
-            if mode.isFullRange == true, let rangeLabel = mode.rangeLabel {
-                metaParts.append(rangeLabel)
-            }
-            let metaLabel = NSTextField(labelWithString: metaParts.joined(separator: " · "))
-            metaLabel.font = FoveaTypography.microCaption
-            metaLabel.textColor = .tertiaryLabelColor
-            metaLabel.setContentHuggingPriority(.required, for: .horizontal)
-            trailingViews.append(metaLabel)
 
-            if mode.isFullRange == false {
-                let rangeBadge = FoveaBadgeView(text: FoveaL10n.tr("panel.color.limited", default: "有限"), style: .orange, compact: true)
-                rangeBadge.toolTip = mode.rangeLabel
-                trailingViews.append(rangeBadge)
+            if let trailingContent {
+                trailingContent.translatesAutoresizingMaskIntoConstraints = false
+                trailingSlot.addSubview(trailingContent)
+                NSLayoutConstraint.activate([
+                    trailingContent.trailingAnchor.constraint(equalTo: trailingSlot.trailingAnchor),
+                    trailingContent.centerYAnchor.constraint(equalTo: trailingSlot.centerYAnchor),
+                    trailingSlot.heightAnchor.constraint(greaterThanOrEqualTo: trailingContent.heightAnchor)
+                ])
             }
+            trailingViews.append(trailingSlot)
         }
 
         let badgesStack = NSStackView(views: trailingViews)
         badgesStack.orientation = .horizontal
         badgesStack.alignment = .centerY
-        badgesStack.spacing = 4
+        badgesStack.spacing = 6
         badgesStack.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(leftStack)
         addSubview(badgesStack)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            heightAnchor.constraint(equalToConstant: isOtherRefreshMode ? 24 : FoveaGestalt.controlHeight),
             leftStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: FoveaSpace.x1),
             leftStack.centerYAnchor.constraint(equalTo: centerYAnchor),
             badgesStack.leadingAnchor.constraint(greaterThanOrEqualTo: leftStack.trailingAnchor, constant: FoveaSpace.x1),

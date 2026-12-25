@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var notificationTokens: [NSObjectProtocol] = []
     private var workspaceWakeTokens: [NSObjectProtocol] = []
+    private var statusScrollMonitor: Any?
+    private var statusScrollAccumulator: CGFloat = 0
     private var capabilitiesProbeInFlight: Set<String> = []
     private var colorModeInFlightUUIDs: Set<String> = []
     private var lastAutoRestoredTopologyKey: String?
@@ -71,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver(token)
         }
         workspaceWakeTokens.removeAll()
+        if let monitor = statusScrollMonitor {
+            NSEvent.removeMonitor(monitor)
+            statusScrollMonitor = nil
+        }
 
         osdController?.tearDown()
         menuPanel?.tearDown()
@@ -126,12 +132,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )?.withSymbolConfiguration(symbolConfig)
             image?.isTemplate = true
             button.image = image
-            button.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea 显示器控制（左键打开面板，右键快捷菜单）")
+            button.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea 显示器控制（左键面板 · 滚轮调亮度 · 右键菜单）")
             button.target = self
             button.action = #selector(handleStatusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         statusItem = item
+        installStatusBarScrollMonitor()
+    }
+
+    private func installStatusBarScrollMonitor() {
+        if let existing = statusScrollMonitor {
+            NSEvent.removeMonitor(existing)
+            statusScrollMonitor = nil
+        }
+        statusScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+            guard let self,
+                  let button = self.statusItem?.button,
+                  let statusWindow = button.window,
+                  event.window === statusWindow else {
+                return event
+            }
+            self.handleStatusBarScroll(event)
+            return nil
+        }
+    }
+
+    private func handleStatusBarScroll(_ event: NSEvent) {
+        if event.phase == .ended || event.phase == .cancelled {
+            statusScrollAccumulator = 0
+            return
+        }
+        // Ignore inertial momentum tail so trackpad flicks settle cleanly.
+        guard event.momentumPhase.isEmpty else { return }
+
+        let dy = event.scrollingDeltaY
+        guard abs(dy) > 0.05 else { return }
+        let fine = event.modifierFlags.contains(.option)
+
+        if event.hasPreciseScrollingDeltas {
+            statusScrollAccumulator += dy
+            let threshold: CGFloat = fine ? 10.0 : 14.0
+            while abs(statusScrollAccumulator) >= threshold {
+                let up = statusScrollAccumulator > 0
+                statusScrollAccumulator += up ? -threshold : threshold
+                _ = MediaKeyService.shared.triggerBrightnessStep(up: up, fine: fine)
+            }
+        } else {
+            statusScrollAccumulator = 0
+            _ = MediaKeyService.shared.triggerBrightnessStep(up: dy > 0, fine: fine)
+        }
     }
 
     @objc private func handleStatusItemClicked(_ sender: NSStatusBarButton) {
@@ -152,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleOpenPanelFromMenu),
             keyEquivalent: ""
         )
+        toggleItem.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
         toggleItem.target = self
         menu.addItem(toggleItem)
 
@@ -161,8 +212,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 action: #selector(handleRestoreAllDisabledDisplays),
                 keyEquivalent: ""
             )
+            restorePowerItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
             restorePowerItem.target = self
             menu.addItem(restorePowerItem)
+        }
+
+        menu.addItem(.separator())
+
+        let darkItem = NSMenuItem(
+            title: FoveaL10n.tr("hud.toast.dark_mode", default: "深色模式"),
+            action: #selector(handleToggleDarkModeFromMenu),
+            keyEquivalent: ""
+        )
+        darkItem.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: nil)
+        darkItem.state = CoreBrightnessService.shared.darkModeEnabled ? .on : .off
+        darkItem.target = self
+        menu.addItem(darkItem)
+
+        if CoreBrightnessService.shared.nightShiftAvailable {
+            let nightItem = NSMenuItem(
+                title: FoveaL10n.tr("hud.toast.night_shift", default: "夜览"),
+                action: #selector(handleToggleNightShiftFromMenu),
+                keyEquivalent: ""
+            )
+            nightItem.image = NSImage(systemSymbolName: "sun.horizon.fill", accessibilityDescription: nil)
+            nightItem.state = CoreBrightnessService.shared.nightShiftEnabled ? .on : .off
+            nightItem.target = self
+            menu.addItem(nightItem)
+        }
+
+        let awakeItem = NSMenuItem(
+            title: FoveaL10n.tr("hud.toast.keep_awake", default: "防休眠"),
+            action: #selector(handleToggleKeepAwakeFromMenu),
+            keyEquivalent: ""
+        )
+        awakeItem.image = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: nil)
+        awakeItem.state = KeepAwakeService.shared.isActive ? .on : .off
+        awakeItem.target = self
+        menu.addItem(awakeItem)
+
+        let presets = PresetService.shared.presets
+        if !presets.isEmpty {
+            let presetParent = NSMenuItem(
+                title: FoveaL10n.tr("app.status.presets", default: "显示预设"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            presetParent.image = NSImage(systemSymbolName: "square.stack.3d.up", accessibilityDescription: nil)
+            let presetSubmenu = NSMenu()
+            for preset in presets {
+                let item = NSMenuItem(
+                    title: preset.name,
+                    action: #selector(handleApplyPresetFromMenu(_:)),
+                    keyEquivalent: ""
+                )
+                item.representedObject = preset.id
+                item.target = self
+                presetSubmenu.addItem(item)
+            }
+            presetParent.submenu = presetSubmenu
+            menu.addItem(presetParent)
         }
 
         menu.addItem(.separator())
@@ -172,6 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleIdentifyScreens),
             keyEquivalent: ""
         )
+        identifyItem.image = NSImage(systemSymbolName: "number.square", accessibilityDescription: nil)
         identifyItem.target = self
         menu.addItem(identifyItem)
 
@@ -180,6 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleStartScreenAlignment),
             keyEquivalent: ""
         )
+        alignItem.image = NSImage(systemSymbolName: "align.vertical.center", accessibilityDescription: nil)
         alignItem.target = self
         menu.addItem(alignItem)
 
@@ -188,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleRefreshDisplays),
             keyEquivalent: "r"
         )
+        refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
         refreshItem.target = self
         menu.addItem(refreshItem)
 
@@ -196,6 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(handleOpenSettings),
             keyEquivalent: ","
         )
+        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settingsItem.target = self
         menu.addItem(settingsItem)
 
@@ -1134,6 +1247,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = await DisplayPowerService.shared.restoreAllTrackedDisabled()
             self?.panelViewController?.updateDisplays(DisplayManager.shared.displays)
         }
+    }
+
+    @objc private func handleToggleDarkModeFromMenu() {
+        handleGlobalActionHotkey(.toggleDarkMode)
+    }
+
+    @objc private func handleToggleNightShiftFromMenu() {
+        handleGlobalActionHotkey(.toggleNightShift)
+    }
+
+    @objc private func handleToggleKeepAwakeFromMenu() {
+        handleGlobalActionHotkey(.toggleKeepAwake)
+    }
+
+    @objc private func handleApplyPresetFromMenu(_ sender: NSMenuItem) {
+        guard let presetID = sender.representedObject as? UUID else { return }
+        handlePresetHotkey(presetID)
     }
 
     @objc private func handleOpenPanelFromMenu() {

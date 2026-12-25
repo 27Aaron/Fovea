@@ -309,6 +309,29 @@
         }
       }
     },
+    "app.status.presets": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display Presets"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示预设"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示預設"
+          }
+        }
+      }
+    },
     "app.status.refresh": {
       "localizations": {
         "en": {
@@ -354,23 +377,24 @@
       }
     },
     "app.status.tooltip": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fovea Display Manager (Click to open panel, right-click for quick menu)"
+            "value": "Fovea Display Control (Click panel · Scroll brightness · Right-click menu)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fovea 显示器控制（左键打开面板，右键快捷菜单）"
+            "value": "Fovea 显示器控制（左键面板 · 滚轮调亮度 · 右键菜单）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fovea 顯示器控制（左鍵開啟面板，右鍵捷徑選單）"
+            "value": "Fovea 顯示器控制（左鍵面板 · 滾輪調亮度 · 右鍵選單）"
           }
         }
       }

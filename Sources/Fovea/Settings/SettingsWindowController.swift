@@ -1223,7 +1223,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         selectorDoc.translatesAutoresizingMaskIntoConstraints = false
 
         let segmented = NSSegmentedControl()
-        segmented.segmentStyle = .automatic
+        segmented.segmentStyle = .rounded
         segmented.trackingMode = .selectOne
         segmented.controlSize = .regular
         segmented.target = self
@@ -1237,7 +1237,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
         let identifyButton = FoveaNativeActionButton(
             title: FoveaL10n.tr("settings.displays.identify", default: "识别屏幕"),
-            controlSize: .small
+            controlSize: .regular
         )
         identifyButton.onClick = { [weak self] in
             self?.actions.onIdentifyScreensRequested()
@@ -1290,8 +1290,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             selectorDoc.bottomAnchor.constraint(equalTo: selectorScroll.contentView.bottomAnchor),
             selectorDoc.heightAnchor.constraint(equalTo: selectorScroll.heightAnchor),
 
-            segmented.leadingAnchor.constraint(equalTo: selectorDoc.leadingAnchor),
-            segmented.trailingAnchor.constraint(equalTo: selectorDoc.trailingAnchor),
+            segmented.leadingAnchor.constraint(equalTo: selectorDoc.leadingAnchor, constant: 2),
+            segmented.trailingAnchor.constraint(equalTo: selectorDoc.trailingAnchor, constant: -2),
             segmented.centerYAnchor.constraint(equalTo: selectorDoc.centerYAnchor),
 
             sectionsHost.leadingAnchor.constraint(equalTo: docContainer.leadingAnchor),
@@ -1639,7 +1639,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         titleLabel.maximumNumberOfLines = 1
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let metaText = FoveaL10n.trFormat(
+        let fullMetaText = FoveaL10n.trFormat(
             "settings.displays.meta_format",
             default: "原生 %d×%d · Vendor 0x%04X · Product 0x%04X",
             display.nativeWidth,
@@ -1647,7 +1647,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             display.vendorID,
             display.productID
         )
-        let metaLabel = NSTextField(labelWithString: metaText)
+        let compactMetaText = fullMetaText.components(separatedBy: " · ").first ?? fullMetaText
+        let metaLabel = NSTextField(labelWithString: compactMetaText)
+        metaLabel.toolTip = fullMetaText
         metaLabel.font = FoveaTypography.cardSubtitle
         metaLabel.textColor = FoveaColor.subtleSubtitle
         metaLabel.lineBreakMode = .byTruncatingTail
@@ -2204,10 +2206,9 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                     Int(autoPeak.rounded())
                 )
             } else {
-                statusText = FoveaL10n.trFormat(
-                    "settings.displays.nits_manual_only",
-                    default: "手动 %d nit",
-                    manualInt
+                statusText = FoveaL10n.tr(
+                    "settings.displays.custom_tag",
+                    default: "自定义"
                 )
             }
         } else if let autoPeak, let autoAvg {
@@ -2217,11 +2218,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
                 Int(autoPeak.rounded()),
                 Int(autoAvg.rounded())
             )
-        } else if let autoPeak {
-            statusText = FoveaL10n.trFormat(
-                "settings.displays.nits_auto_peak",
-                default: "自动 %d nit",
-                Int(autoPeak.rounded())
+        } else if autoPeak != nil {
+            statusText = FoveaL10n.tr(
+                "settings.displays.diagonal_auto",
+                default: "自动读取 EDID"
             )
         } else {
             statusText = FoveaL10n.tr(
@@ -2323,17 +2323,24 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private func buildManualDiagonalRow(for display: DisplayInfo) -> NSView {
         let uuid = display.displayUUID
         let currentInches = settings.manualDiagonalInches(for: uuid)
-        let statusText = currentInches.map { FoveaL10n.trFormat("settings.displays.diagonal_current", default: "手动 %.1f 英寸", $0) }
-            ?? FoveaL10n.tr("settings.displays.diagonal_auto", default: "自动读取 EDID")
-        let valueText = currentInches.map { FoveaL10n.trFormat("settings.displays.diagonal_value", default: "%.1f 英寸", $0) }
+        let edidMM = CGDisplayScreenSize(display.displayID)
+        let edidInches: Double? = (edidMM.width > 0 && edidMM.height > 0)
+            ? hypot(Double(edidMM.width), Double(edidMM.height)) / 25.4
+            : nil
+        let effectiveInches = currentInches ?? edidInches
+
+        let statusText = currentInches != nil
+            ? FoveaL10n.tr("settings.displays.custom_tag", default: "自定义")
+            : FoveaL10n.tr("settings.displays.diagonal_auto", default: "自动读取 EDID")
+        let valueText = effectiveInches.map { FoveaL10n.trFormat("settings.displays.diagonal_value", default: "%.1f 英寸", $0) }
             ?? FoveaL10n.tr("settings.displays.value_auto", default: "自动")
-        let buttonTitle = currentInches != nil
+        let buttonTitle = effectiveInches != nil
             ? FoveaL10n.tr("settings.displays.edit_action", default: "编辑")
             : FoveaL10n.tr("settings.displays.set_action", default: "设置")
 
         let valueLabel = NSTextField(labelWithString: valueText)
         valueLabel.font = FoveaTypography.controlMono
-        valueLabel.textColor = currentInches != nil ? .secondaryLabelColor : .tertiaryLabelColor
+        valueLabel.textColor = effectiveInches != nil ? .secondaryLabelColor : .tertiaryLabelColor
         valueLabel.setContentHuggingPriority(.required, for: .horizontal)
         valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -2734,6 +2741,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
             let codeField = NSTextField(labelWithString: codeText)
             codeField.font = FoveaTypography.monoMeta
             codeField.textColor = .tertiaryLabelColor
+            codeField.alphaValue = 0.65
             codeField.alignment = .right
             codeField.setContentHuggingPriority(.required, for: .horizontal)
             codeField.setContentCompressionResistancePriority(.required, for: .horizontal)

@@ -2,6 +2,12 @@ import Foundation
 import CoreGraphics
 import CFoveaBridge
 
+private let _slsSetDisplayRotation = privateSymbol(
+    PrivateFramework.skyLight,
+    "SLSSetDisplayRotation",
+    as: (@convention(c) (CGDirectDisplayID, Int32) -> CGError).self
+)
+
 public struct LogicalResolution: Equatable, Hashable, Sendable {
     public let width: Int
     public let height: Int
@@ -364,6 +370,43 @@ public final class ResolutionService: @unchecked Sendable {
             }
         }
         scheduledRefreshTasks[displayID] = (token: token, task: task)
+    }
+
+    @MainActor
+    public func canRotate(_ display: DisplayInfo) -> Bool {
+        #if arch(arm64)
+        guard !display.isVirtual,
+              !display.isVirtualHiDPIMirrorActive,
+              CGHelpers.isOnline(display.displayID) else {
+            return false
+        }
+        return _slsSetDisplayRotation != nil
+        #else
+        _ = display
+        return false
+        #endif
+    }
+
+    /// Rotates a physical Apple Silicon display outside any CGDisplayConfig transaction.
+    @MainActor
+    @discardableResult
+    public func setRotation(_ rotation: DisplayRotation, for display: DisplayInfo) async -> Bool {
+        guard canRotate(display), let setRotationFn = _slsSetDisplayRotation else {
+            return false
+        }
+        let displayID = display.displayID
+        let degrees = Int32(rotation.rawValue)
+        let ok = await CGHelpers.runWithTimeout(seconds: 10.0, fallback: false) {
+            setRotationFn(displayID, degrees) == .success
+        }
+        if ok {
+            display.rotation = rotation
+            FoveaLog.hidpi.notice(
+                "display \(displayID, privacy: .public): rotated to \(rotation.rawValue, privacy: .public)°"
+            )
+            DisplayManager.shared.refreshDisplays()
+        }
+        return ok
     }
 
     @MainActor

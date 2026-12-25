@@ -284,6 +284,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onToggleExtraBrightness: { [weak self] display, enabled in
                 self?.handleToggleExtraBrightness(display: display, enabled: enabled)
             },
+            onSelectRotation: { [weak self] display, rotation in
+                self?.handleSelectRotation(display: display, rotation: rotation)
+            },
+            onSetAsMainDisplay: { [weak self] display in
+                self?.handleSetAsMainDisplay(display)
+            },
             onDisableDisplay: { [weak self] display in
                 self?.handleDisableDisplay(display)
             },
@@ -837,6 +843,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             card?.syncUI(from: display)
             if !ok {
                 card?.showTransientMessage("当前显示器暂无可用 EDR 超亮余量", isError: true)
+            }
+        }
+    }
+
+    private func handleSelectRotation(display: DisplayInfo, rotation: DisplayRotation) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await ResolutionService.shared.setRotation(rotation, for: display)
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            card?.syncUI(from: display)
+            if ok {
+                card?.showTransientMessage("已旋转方向至 \(rotation.label)")
+            } else {
+                card?.showTransientMessage("旋转显示器方向失败", isError: true)
+            }
+        }
+    }
+
+    private func handleSetAsMainDisplay(_ display: DisplayInfo) {
+        let uuid = display.displayUUID
+        Task { @MainActor [weak self] in
+            let ok = await ArrangementService.shared.setAsMainDisplay(
+                display.displayID,
+                among: DisplayManager.shared.displays
+            )
+            let card = self?.panelViewController?.cardView(forDisplayUUID: uuid)
+            if ok {
+                card?.showTransientMessage("已将「\(display.name)」设为主显示器")
+            } else {
+                card?.showTransientMessage("切换主显示器失败", isError: true)
             }
         }
     }

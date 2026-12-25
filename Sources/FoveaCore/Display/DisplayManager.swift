@@ -202,6 +202,8 @@ public final class DisplayManager {
             let isVirtual = isVirtualDisplay?(displayID) ?? false
             let isAppleNative = BrightnessService.hasNativeBrightness(for: displayID)
             let isMirrored = CGDisplayMirrorsDisplay(displayID) != kCGNullDirectDisplay
+            let isMain = CGHelpers.isMain(displayID)
+            let rotation = DisplayRotation(degrees: CGDisplayRotation(displayID))
             let name = CGHelpers.displayName(for: displayID)
             let (nativeW, nativeH) = Self.detectNativeResolution(for: displayID)
             let ddcDisabled = settings.isDDCDisabled(for: uuid)
@@ -217,6 +219,8 @@ public final class DisplayManager {
                 info.performBatchUpdate { d in
                     d.name = name
                     d.isMirrored = isMirrored
+                    d.isMain = isMain
+                    d.rotation = rotation
                     d.isAppleNativeDisplay = isAppleNative
                     if nativeW > 0 { d.nativeWidth = nativeW }
                     if nativeH > 0 { d.nativeHeight = nativeH }
@@ -279,6 +283,8 @@ public final class DisplayManager {
                     isBuiltin: isBuiltin,
                     isVirtual: isVirtual,
                     isMirrored: isMirrored,
+                    isMain: isMain,
+                    rotation: rotation,
                     isAppleNativeDisplay: isAppleNative,
                     nativeWidth: nativeW,
                     nativeHeight: nativeH,

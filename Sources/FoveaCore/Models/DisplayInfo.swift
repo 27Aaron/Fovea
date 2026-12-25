@@ -27,6 +27,14 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != isMirrored { emitChange() } }
     }
 
+    public var isMain: Bool {
+        didSet { if oldValue != isMain { emitChange() } }
+    }
+
+    public var rotation: DisplayRotation {
+        didSet { if oldValue != rotation { emitChange() } }
+    }
+
     public var isAppleNativeDisplay: Bool {
         didSet { if oldValue != isAppleNativeDisplay { emitChange() } }
     }
@@ -201,6 +209,8 @@ public final class DisplayInfo: Identifiable {
         isBuiltin: Bool,
         isVirtual: Bool = false,
         isMirrored: Bool = false,
+        isMain: Bool = false,
+        rotation: DisplayRotation = .standard,
         isAppleNativeDisplay: Bool = false,
         nativeWidth: Int = 0,
         nativeHeight: Int = 0,
@@ -242,6 +252,8 @@ public final class DisplayInfo: Identifiable {
         self.isBuiltin = isBuiltin
         self.isVirtual = isVirtual
         self.isMirrored = isMirrored
+        self.isMain = isMain
+        self.rotation = rotation
         self.isAppleNativeDisplay = isAppleNativeDisplay
         self.nativeWidth = nativeWidth
         self.nativeHeight = nativeHeight

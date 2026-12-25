@@ -19,6 +19,8 @@ struct DisplayCardActions {
     var onToggleGPUDithering: (DisplayInfo, Bool) -> Void
     var onToggleHDR: (DisplayInfo, Bool) -> Void
     var onToggleExtraBrightness: (DisplayInfo, Bool) -> Void
+    var onSelectRotation: (DisplayInfo, DisplayRotation) -> Void
+    var onSetAsMainDisplay: (DisplayInfo) -> Void
     var onDisableDisplay: (DisplayInfo) -> Void
     var onOpenDisplaySettings: (DisplayInfo) -> Void
 }
@@ -97,6 +99,12 @@ final class DisplayCardView: NSView {
     private var currentRefreshModes: [DisplayMode] = []
 
     private let dividerAfterResolution = NSView()
+    private let orientationRowView = NSView()
+    private let orientationTitleLabel = NSTextField(labelWithString: "方向")
+    private let rotationPopUp = FoveaPopUpButton(monospacedDigits: true, expandsToFill: false, style: .inline)
+    private let orientationDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
+    private let setMainDisplayButton = FoveaActionPillButton(title: "设为主屏", symbolName: nil, style: .inline)
+    private let dividerAfterOrientation = NSView()
     private let hidpiRowView = NSView()
     private let nativeHiDPIButton = FoveaActionPillButton(title: "开启原生", symbolName: nil, style: .inline)
     private let hidpiDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.14, horizontal: false, length: 12)
@@ -324,6 +332,8 @@ final class DisplayCardView: NSView {
         inputPopUp.resetInteractionState()
         resolutionPopUp.resetInteractionState()
         refreshPopUp.resetInteractionState()
+        rotationPopUp.resetInteractionState()
+        setMainDisplayButton.resetInteractionState()
         nativeHiDPIButton.resetInteractionState()
         virtualHiDPIButton.resetInteractionState()
         colorModeSection.resetInteractionStates()
@@ -337,6 +347,8 @@ final class DisplayCardView: NSView {
         inputPopUp.reconcileHoverWithPointer()
         resolutionPopUp.reconcileHoverWithPointer()
         refreshPopUp.reconcileHoverWithPointer()
+        rotationPopUp.reconcileHoverWithPointer()
+        setMainDisplayButton.reconcileHoverWithPointer()
         nativeHiDPIButton.reconcileHoverWithPointer()
         virtualHiDPIButton.reconcileHoverWithPointer()
         colorModeSection.reconcileHoverStates()
@@ -700,6 +712,50 @@ final class DisplayCardView: NSView {
 
         configureInsetDivider(dividerAfterResolution)
 
+        let orientIcon = makeSettingRowIcon("rotate.right", pointSize: 12)
+        orientationTitleLabel.font = FoveaTypography.control
+        orientationTitleLabel.textColor = .labelColor
+        orientationTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        orientationTitleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        orientationTitleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        rotationPopUp.onSelectTag = { [weak self] degrees in
+            guard let self, let rotation = DisplayRotation(rawValue: degrees) else { return }
+            self.actions.onSelectRotation(self.display, rotation)
+        }
+        rotationPopUp.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+
+        setMainDisplayButton.toolTip = "将此显示器设为主显示器（平移菜单栏与程序坞原点，不破坏现有排布）"
+        setMainDisplayButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.actions.onSetAsMainDisplay(self.display)
+        }
+
+        let orientControlsStack = NSStackView(views: [rotationPopUp, orientationDivider, setMainDisplayButton])
+        orientControlsStack.orientation = .horizontal
+        orientControlsStack.alignment = .centerY
+        orientControlsStack.spacing = 3
+        orientControlsStack.detachesHiddenViews = true
+        orientControlsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        orientationRowView.translatesAutoresizingMaskIntoConstraints = false
+        orientationRowView.isHidden = true
+        orientationRowView.addSubview(orientIcon)
+        orientationRowView.addSubview(orientationTitleLabel)
+        orientationRowView.addSubview(orientControlsStack)
+        NSLayoutConstraint.activate([
+            orientationRowView.heightAnchor.constraint(equalToConstant: FoveaGestalt.controlHeight),
+            orientIcon.leadingAnchor.constraint(equalTo: orientationRowView.leadingAnchor, constant: FoveaSpace.x2),
+            orientIcon.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor),
+            orientationTitleLabel.leadingAnchor.constraint(equalTo: orientIcon.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            orientationTitleLabel.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor),
+            orientControlsStack.leadingAnchor.constraint(greaterThanOrEqualTo: orientationTitleLabel.trailingAnchor, constant: FoveaGestalt.siblingGap),
+            orientControlsStack.trailingAnchor.constraint(equalTo: orientationRowView.trailingAnchor, constant: -FoveaSpace.x1),
+            orientControlsStack.centerYAnchor.constraint(equalTo: orientationRowView.centerYAnchor)
+        ])
+
+        configureInsetDivider(dividerAfterOrientation)
+
         let hidpiIcon = makeSettingRowIcon("sparkles", pointSize: 12)
         let hidpiLabel = makeSettingRowTitle("HiDPI")
 
@@ -793,6 +849,8 @@ final class DisplayCardView: NSView {
             dividerAfterInput,
             resolutionRowView,
             dividerAfterResolution,
+            orientationRowView,
+            dividerAfterOrientation,
             hidpiRowView,
             dividerAfterHiDPI,
             hdrRowView,
@@ -1002,6 +1060,21 @@ final class DisplayCardView: NSView {
             syncResolutionPopUps(from: info)
         }
 
+        let canRotate = ResolutionService.shared.canRotate(info)
+        let physicalCount = DisplayManager.shared.displays.filter { !$0.isVirtual }.count
+        let canSetMain = !info.isVirtual && !info.isMain && physicalCount > 1
+        let showOrientationRow = canRotate || canSetMain
+        orientationRowView.isHidden = !showOrientationRow
+        if showOrientationRow {
+            orientationTitleLabel.stringValue = canRotate ? "方向" : "主显示器"
+            rotationPopUp.isHidden = !canRotate
+            setMainDisplayButton.isHidden = !canSetMain
+            orientationDivider.isHidden = !(canRotate && canSetMain)
+            if canRotate {
+                syncRotationPopUp(from: info)
+            }
+        }
+
         let showHiDPIStrip = !info.isBuiltin && !info.isVirtual
         hidpiRowView.isHidden = !showHiDPIStrip
         if showHiDPIStrip {
@@ -1026,13 +1099,17 @@ final class DisplayCardView: NSView {
             colorModeSection.update(from: info)
         }
 
-        dividerAfterInput.isHidden = !(shouldShowInputs && (hasModes || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection))
-        dividerAfterResolution.isHidden = !(hasModes && (showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection))
+        let hasAfterInput = hasModes || showOrientationRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterResolution = showOrientationRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        let hasAfterOrientation = showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        dividerAfterInput.isHidden = !(shouldShowInputs && hasAfterInput)
+        dividerAfterResolution.isHidden = !(hasModes && hasAfterResolution)
+        dividerAfterOrientation.isHidden = !(showOrientationRow && hasAfterOrientation)
         dividerAfterHiDPI.isHidden = !(showHiDPIStrip && (showHDRRow || showBoostRow || hasColorSection))
         dividerAfterHDR.isHidden = !(showHDRRow && (showBoostRow || hasColorSection))
         dividerAfterExtraBrightness.isHidden = !(showBoostRow && hasColorSection)
 
-        hasCollapsibleDetails = shouldShowInputs || hasModes || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
+        hasCollapsibleDetails = shouldShowInputs || hasModes || showOrientationRow || showHiDPIStrip || showHDRRow || showBoostRow || hasColorSection
         settingsGroupCard.isHidden = !hasCollapsibleDetails
 
         detailsContentView.edgeInsets = NSEdgeInsets(
@@ -1084,6 +1161,7 @@ final class DisplayCardView: NSView {
         if !inputRowView.isHidden { mask |= 1 << 3 }
         if !resolutionRowView.isHidden { mask |= 1 << 4 }
         if !refreshPopUp.isHidden { mask |= 1 << 5 }
+        if !orientationRowView.isHidden { mask |= 1 << 12 }
         if !hidpiRowView.isHidden { mask |= 1 << 6 }
         if !hdrRowView.isHidden { mask |= 1 << 10 }
         if !extraBrightnessRowView.isHidden { mask |= 1 << 11 }
@@ -1185,6 +1263,20 @@ final class DisplayCardView: NSView {
             volumeSlider.valueFormatter = { val in "\(Int(val.rounded()))%" }
             volumeSlider.toolTip = "拖动调节音量，点击左侧喇叭图标切换静音"
         }
+    }
+
+    private func syncRotationPopUp(from info: DisplayInfo) {
+        let menu = NSMenu()
+        for rotation in DisplayRotation.allCases {
+            let item = NSMenuItem(title: rotation.label, action: nil, keyEquivalent: "")
+            item.tag = rotation.rawValue
+            if rotation == info.rotation {
+                item.state = .on
+            }
+            menu.addItem(item)
+        }
+        rotationPopUp.setMenu(menu)
+        rotationPopUp.selectItem(withTag: info.rotation.rawValue)
     }
 
     private func syncInputSources(from info: DisplayInfo) {

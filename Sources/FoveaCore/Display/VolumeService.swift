@@ -301,6 +301,7 @@ public final class VolumeService {
                 self.unansweredProbes.remove(displayID)
                 AppSettings.shared.setVolumeMaxValue(normalizedMax, for: uuid)
                 AppSettings.shared.setVolumeCapable(true, for: uuid)
+                AppSettings.shared.setSavedLastVolume(percent, for: uuid)
 
                 display.performBatchUpdate { d in
                     d.ddcSupported = true
@@ -358,6 +359,7 @@ public final class VolumeService {
             d.volume = clamped
             d.isMuted = (clamped == 0)
         }
+        AppSettings.shared.setSavedLastVolume(clamped, for: display.displayUUID)
         if clamped > 0 {
             AppSettings.shared.setPreMuteVolume(clamped, for: display.displayUUID)
             if wasMuted && usesMuteVCP {

@@ -49,6 +49,7 @@ public final class DisplayManager {
     private var wakeFreezeGate = WakeTopologyFreezeGate()
     private var reconfigDebounceTask: Task<Void, Never>?
     private var wakeRecoveryTask: Task<Void, Never>?
+    private var hotplugRereadTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
     private var workspaceObservers: [NSObjectProtocol] = []
     private var terminationObserver: NSObjectProtocol?
 
@@ -287,6 +288,14 @@ public final class DisplayManager {
                     )
                 }
 
+                let initialBrightness: Int
+                if isVirtual {
+                    initialBrightness = GammaService.softwareBrightnessPercent(forDimmingFactor: savedDimming)
+                } else {
+                    initialBrightness = settings.savedLastBrightness(for: uuid) ?? 50
+                }
+                let initialVolume = settings.savedLastVolume(for: uuid) ?? 50
+
                 info = DisplayInfo(
                     displayID: displayID,
                     displayUUID: uuid,
@@ -302,9 +311,10 @@ public final class DisplayManager {
                     isAppleNativeDisplay: isAppleNative,
                     nativeWidth: nativeW,
                     nativeHeight: nativeH,
-                    brightness: isVirtual ? GammaService.softwareBrightnessPercent(forDimmingFactor: savedDimming) : 50,
+                    brightness: initialBrightness,
                     softwareDimmingFactor: savedDimming,
                     brightnessControlMode: initialMode,
+                    volume: initialVolume,
                     volumeSupported: !isBuiltin && !isVirtual && !ddcDisabled && !volumeDisabled
                         && (settings.isVolumeCapable(for: uuid) || volumeForced),
                     volumeForced: volumeForced,
@@ -315,6 +325,9 @@ public final class DisplayManager {
                     currentInputSource: savedInput,
                     supportedInputSources: resolvedInputs.isEmpty ? DDCInputSource.standardSources : resolvedInputs
                 )
+                if !isBuiltin && !isVirtual && !isAppleNative {
+                    scheduleHotplugReread(for: info)
+                }
             }
 
             updatedList.append(info)
@@ -460,7 +473,24 @@ public final class DisplayManager {
         onDisplaysWillSleep?(displays)
     }
 
+    private func scheduleHotplugReread(for display: DisplayInfo) {
+        let displayID = display.displayID
+        hotplugRereadTasks[displayID]?.cancel()
+        hotplugRereadTasks[displayID] = Task { @MainActor [weak self, weak display] in
+            // Many monitors take ~2-3s after hotplug before their DDC MCU answers reads reliably.
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled, let self, let display,
+                  self.displays.contains(where: { $0.displayID == displayID }) else {
+                return
+            }
+            self.hotplugRereadTasks.removeValue(forKey: displayID)
+            BrightnessService.shared.refreshBrightness(for: display)
+            VolumeService.shared.refreshVolume(for: display)
+        }
+    }
+
     private func invalidatePerDisplayServices(for displayID: CGDirectDisplayID) {
+        hotplugRereadTasks.removeValue(forKey: displayID)?.cancel()
         DDCService.shared.clearCache(for: displayID)
         DisplayHDRService.shared.invalidate(for: displayID)
         BrightnessBoostService.shared.invalidate(for: displayID)

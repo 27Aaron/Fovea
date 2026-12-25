@@ -45,6 +45,8 @@ public final class AppSettings {
         static let volumeCapableUUIDs = "fovea.perDisplay.volumeCapableUUIDs"
         static let volumeMaxValues = "fovea.perDisplay.volumeMaxValues"
         static let preMuteVolumes = "fovea.perDisplay.preMuteVolumes"
+        static let savedLastBrightness = "fovea.perDisplay.savedLastBrightness"
+        static let savedLastVolume = "fovea.perDisplay.savedLastVolume"
         static let softwareDimmingFactors = "fovea.perDisplay.softwareDimmingFactors"
         static let virtualMirrorSizes = "fovea.perDisplay.virtualMirrorSizes"
         static let savedInputSources = "fovea.perDisplay.savedInputSources"
@@ -593,6 +595,34 @@ public final class AppSettings {
         var dict = defaults.dictionary(forKey: Keys.preMuteVolumes) as? [String: Int] ?? [:]
         dict[uuid] = volume
         defaults.set(dict, forKey: Keys.preMuteVolumes)
+    }
+
+    public func savedLastBrightness(for uuid: String) -> Int? {
+        let dict = defaults.dictionary(forKey: Keys.savedLastBrightness) as? [String: Int] ?? [:]
+        guard let value = dict[uuid] else { return nil }
+        return min(100, max(0, value))
+    }
+
+    public func setSavedLastBrightness(_ brightness: Int, for uuid: String) {
+        let clamped = min(100, max(0, brightness))
+        var dict = defaults.dictionary(forKey: Keys.savedLastBrightness) as? [String: Int] ?? [:]
+        guard dict[uuid] != clamped else { return }
+        dict[uuid] = clamped
+        defaults.set(dict, forKey: Keys.savedLastBrightness)
+    }
+
+    public func savedLastVolume(for uuid: String) -> Int? {
+        let dict = defaults.dictionary(forKey: Keys.savedLastVolume) as? [String: Int] ?? [:]
+        guard let value = dict[uuid] else { return nil }
+        return min(100, max(0, value))
+    }
+
+    public func setSavedLastVolume(_ volume: Int, for uuid: String) {
+        let clamped = min(100, max(0, volume))
+        var dict = defaults.dictionary(forKey: Keys.savedLastVolume) as? [String: Int] ?? [:]
+        guard dict[uuid] != clamped else { return }
+        dict[uuid] = clamped
+        defaults.set(dict, forKey: Keys.savedLastVolume)
     }
 
     public func softwareDimmingFactor(for uuid: String) -> Double {

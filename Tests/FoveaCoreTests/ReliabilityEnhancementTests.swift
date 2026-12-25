@@ -39,4 +39,25 @@ final class ReliabilityEnhancementTests: XCTestCase {
             ["uuid-1", "uuid-2"]
         )
     }
+
+    @MainActor
+    func testLowEndGammaBlendAndLastBrightnessVolumePersistence() {
+        XCTAssertEqual(BrightnessMath.lowEndBlendGammaFactor(forHardwarePercent: 15.0), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(BrightnessMath.lowEndBlendGammaFactor(forHardwarePercent: 80.0), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(BrightnessMath.lowEndBlendGammaFactor(forHardwarePercent: 0.0), 0.65, accuracy: 0.0001)
+        let mid = BrightnessMath.lowEndBlendGammaFactor(forHardwarePercent: 7.5)
+        XCTAssertGreaterThan(mid, 0.65)
+        XCTAssertLessThan(mid, 1.0)
+
+        let suiteName = "com.fovea.tests.lastBV.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults, notificationCenter: NotificationCenter())
+
+        XCTAssertNil(settings.savedLastBrightness(for: "EXT-1"))
+        settings.setSavedLastBrightness(73, for: "EXT-1")
+        settings.setSavedLastVolume(42, for: "EXT-1")
+        XCTAssertEqual(settings.savedLastBrightness(for: "EXT-1"), 73)
+        XCTAssertEqual(settings.savedLastVolume(for: "EXT-1"), 42)
+    }
 }

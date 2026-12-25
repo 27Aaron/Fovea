@@ -167,6 +167,14 @@ public enum BrightnessMath {
         )
     }
 
+    /// Smoothly blends software gamma below 15% DDC brightness so 0% hardware output feels genuinely dim.
+    public static func lowEndBlendGammaFactor(forHardwarePercent percent: Double) -> Double {
+        let threshold = 15.0
+        guard percent < threshold else { return 1.0 }
+        let ratio = min(1.0, max(0.0, percent / threshold))
+        return 0.65 + (0.35 * ratio)
+    }
+
     public static func combinedLuminance(
         hardwarePercent: Int,
         softwareDimmingFactor: Double
@@ -208,6 +216,9 @@ public final class BrightnessService: @unchecked Sendable {
 
     @MainActor
     private var hdrNativeDisplays: Set<CGDirectDisplayID> = []
+
+    @MainActor
+    private var ddcPreviewDisplays: Set<CGDirectDisplayID> = []
 
     @MainActor
     private var animators: [CGDirectDisplayID: BrightnessAnimator] = [:]
@@ -544,6 +555,7 @@ public final class BrightnessService: @unchecked Sendable {
                         d.brightnessControlMode = .ddc
                         if isLatest {
                             d.brightness = percent
+                            AppSettings.shared.setSavedLastBrightness(percent, for: d.displayUUID)
                         }
                     }
                 }
@@ -723,10 +735,22 @@ public final class BrightnessService: @unchecked Sendable {
             return
 
         case .ddc:
-            if clamped > 0 && display.softwareDimmingFactor < 0.999 {
+            display.brightnessControlMode = .ddc
+            if persistSoftware {
+                AppSettings.shared.setSavedLastBrightness(hardwareInt, for: display.displayUUID)
+            }
+            let ddcKnown = ddcLock.withLock { ddcAvailable[displayID] }
+            if ddcKnown == nil {
+                // Immediate visual feedback via temporary gamma until the first DDC ACK settles.
+                ddcPreviewDisplays.insert(displayID)
+                let previewFactor = GammaService.dimmingFactor(forSoftwareBrightnessPercent: hardwareDouble)
+                GammaService.shared.setDimmingFactor(previewFactor, for: display, persist: false)
+            } else if hardwareDouble < 15.0 && display.softwareDimmingFactor >= 0.64 {
+                let blendFactor = BrightnessMath.lowEndBlendGammaFactor(forHardwarePercent: hardwareDouble)
+                GammaService.shared.setDimmingFactor(blendFactor, for: display, persist: false)
+            } else if clamped > 0 && display.softwareDimmingFactor < 0.999 {
                 GammaService.shared.setDimmingFactor(1.0, for: display, persist: persistSoftware)
             }
-            display.brightnessControlMode = .ddc
             if skipDuplicateDDC != hardwareInt {
                 skipDuplicateDDC = hardwareInt
                 writeDDCBrightnessCoalesced(percent: hardwareInt, for: display)
@@ -857,6 +881,7 @@ public final class BrightnessService: @unchecked Sendable {
         animators.removeValue(forKey: displayID)
         hdrDimmedDisplays.remove(displayID)
         hdrNativeDisplays.remove(displayID)
+        ddcPreviewDisplays.remove(displayID)
         if observedNativeDisplayIDs.remove(displayID) != nil {
             _ = _dsUnregisterBrightnessChange?(displayID, displayID)
         }
@@ -955,6 +980,13 @@ public final class BrightnessService: @unchecked Sendable {
             FoveaLog.brightness.notice("display \(displayID, privacy: .public): DDC brightness confirmed")
             Task { @MainActor in
                 if let display = self.displayLookup?(displayID) {
+                    let wasPreviewing = self.ddcPreviewDisplays.remove(displayID) != nil
+                    if wasPreviewing {
+                        let targetFactor = BrightnessMath.lowEndBlendGammaFactor(
+                            forHardwarePercent: Double(min(100, display.brightness))
+                        )
+                        GammaService.shared.setDimmingFactor(targetFactor, for: display, persist: false)
+                    }
                     display.performBatchUpdate { d in
                         d.ddcSupported = true
                         if !d.ddcDisabledByUser {
@@ -1037,7 +1069,7 @@ public final class BrightnessService: @unchecked Sendable {
                 return min(100, max(0, Int((Double(value) * 100.0).rounded())))
             }
         }
-        return nil
+        return readBuiltinBrightnessViaIODisplayConnect()
     }
 
     private func writeNativeBrightnessSync(_ normalized: Float, for displayID: CGDirectDisplayID) {
@@ -1047,8 +1079,56 @@ public final class BrightnessService: @unchecked Sendable {
         }
         guard CGHelpers.isBuiltin(displayID) else { return }
         let port = FoveaCGDisplayIOServicePort(displayID)
-        if port != MACH_PORT_NULL && port != 0 {
-            _ = IODisplaySetFloatParameter(port, 0, Self.ioDisplayBrightnessKey, clamped)
+        if port != MACH_PORT_NULL && port != 0,
+           IODisplaySetFloatParameter(port, 0, Self.ioDisplayBrightnessKey, clamped) == KERN_SUCCESS {
+            return
         }
+        writeBuiltinBrightnessViaIODisplayConnect(clamped)
+    }
+
+    /// Third-tier IOKit fallback for legacy Intel Mac built-in panels when DisplayServices and CGDisplayIOServicePort fail.
+    private func readBuiltinBrightnessViaIODisplayConnect() -> Int? {
+        var iterator: io_iterator_t = 0
+        guard let matching = IOServiceMatching("IODisplayConnect"),
+              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iterator) }
+        while case let service = IOIteratorNext(iterator), service != IO_OBJECT_NULL {
+            defer { IOObjectRelease(service) }
+            guard isInternalIODisplayConnect(service) else { continue }
+            var value: Float = 0
+            if IODisplayGetFloatParameter(service, 0, Self.ioDisplayBrightnessKey, &value) == KERN_SUCCESS {
+                return min(100, max(0, Int((Double(value) * 100.0).rounded())))
+            }
+        }
+        return nil
+    }
+
+    private func writeBuiltinBrightnessViaIODisplayConnect(_ normalized: Float) {
+        var iterator: io_iterator_t = 0
+        guard let matching = IOServiceMatching("IODisplayConnect"),
+              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
+            return
+        }
+        defer { IOObjectRelease(iterator) }
+        while case let service = IOIteratorNext(iterator), service != IO_OBJECT_NULL {
+            defer { IOObjectRelease(service) }
+            guard isInternalIODisplayConnect(service) else { continue }
+            if IODisplaySetFloatParameter(service, 0, Self.ioDisplayBrightnessKey, normalized) == KERN_SUCCESS {
+                return
+            }
+        }
+    }
+
+    private func isInternalIODisplayConnect(_ service: io_service_t) -> Bool {
+        var pathBuf = [CChar](repeating: 0, count: 512)
+        if IORegistryEntryGetPath(service, kIOServicePlane, &pathBuf) == KERN_SUCCESS {
+            let path = String(cString: pathBuf).lowercased()
+            if path.contains("external") || path.contains("dispext") || path.contains("hdmi") || path.contains("dp") {
+                return false
+            }
+        }
+        return true
     }
 }

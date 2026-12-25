@@ -124,8 +124,16 @@ public enum HiDPIOverrideCommand {
         let productFileName = String(format: "DisplayProductID-%x", product)
 
         let quotedRoot = shellSingleQuote(root)
-        let chownFileCmd = owner.map { "/usr/sbin/chown -h \(shellSingleQuote($0)) \"$TMP_MERGED\"" } ?? ":"
+        let chownFileCmd = owner.map { "/usr/sbin/chown -h \(shellSingleQuote($0)) \"$TMP_COMMIT\"" } ?? ":"
         let chownDirCmd = owner.map { "/usr/sbin/chown -h \(shellSingleQuote($0)) \"$VENDOR_DIR\"" } ?? ":"
+        let verifyDirTrustCmd = owner != nil
+            ? """
+            if [ -z "$(/usr/bin/find "$VENDOR_DIR" -maxdepth 0 -user 0 ! -perm +022 2>/dev/null)" ]; then
+                echo "Refusing untrusted vendor directory permissions: $VENDOR_DIR" >&2
+                exit 1
+            fi
+            """
+            : ":"
 
         return """
         set -euo pipefail
@@ -162,6 +170,7 @@ public enum HiDPIOverrideCommand {
         if [ "$CREATED_DIR" -eq 1 ]; then
             \(chownDirCmd)
         fi
+        \(verifyDirTrustCmd)
 
         if [ -L "$TARGET" ] || [ -d "$TARGET" ]; then
             echo "Refusing non-regular target path: $TARGET" >&2
@@ -169,7 +178,8 @@ public enum HiDPIOverrideCommand {
         fi
 
         STAGE_DIR="$(/usr/bin/mktemp -d /tmp/fovea-hidpi-stage.XXXXXX)"
-        trap '[ -n "$STAGE_DIR" ] && /bin/rm -rf "$STAGE_DIR"' EXIT
+        TMP_COMMIT="$(/usr/bin/mktemp "$VENDOR_DIR/.fovea-hidpi-commit.XXXXXX")"
+        trap '[ -n "$STAGE_DIR" ] && /bin/rm -rf "$STAGE_DIR"; [ -n "$TMP_COMMIT" ] && /bin/rm -f "$TMP_COMMIT"' EXIT
         /bin/chmod 0700 "$STAGE_DIR"
         TMP_INCOMING="$STAGE_DIR/incoming.plist"
         TMP_MERGED="$STAGE_DIR/merged.plist"
@@ -177,8 +187,7 @@ public enum HiDPIOverrideCommand {
         printf '%s' '\(base64Plist)' | /usr/bin/base64 -d > "$TMP_INCOMING"
         /usr/bin/plutil -lint -s "$TMP_INCOMING"
 
-        if [ -f "$TARGET" ] && [ ! -L "$TARGET" ]; then
-            /usr/bin/plutil -lint -s "$TARGET"
+        if [ -f "$TARGET" ] && [ ! -L "$TARGET" ] && /usr/bin/plutil -lint -s "$TARGET" >/dev/null 2>&1; then
             /bin/cp -P "$TARGET" "$TMP_MERGED"
             /usr/bin/plutil -convert xml1 "$TMP_MERGED"
             /usr/libexec/PlistBuddy -c 'Delete :scale-resolutions' "$TMP_MERGED" >/dev/null 2>&1 || true
@@ -189,14 +198,16 @@ public enum HiDPIOverrideCommand {
         fi
 
         /usr/bin/plutil -lint -s "$TMP_MERGED"
-        /bin/chmod 0644 "$TMP_MERGED"
+        /bin/cp -P "$TMP_MERGED" "$TMP_COMMIT"
+        /bin/chmod 0644 "$TMP_COMMIT"
         \(chownFileCmd)
 
         if [ -L "$TARGET" ] || [ -d "$TARGET" ]; then
             echo "Refusing symlink or directory target before commit: $TARGET" >&2
             exit 1
         fi
-        /bin/mv -f "$TMP_MERGED" "$TARGET"
+        /bin/mv -f "$TMP_COMMIT" "$TARGET"
+        TMP_COMMIT=""
         """
     }
 

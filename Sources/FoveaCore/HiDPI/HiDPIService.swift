@@ -14,6 +14,7 @@ public final class HiDPIService {
 
     private static let scriptQueue = DispatchQueue(label: "com.fovea.app.privileged-command")
     private static var screenParametersObserver: NSObjectProtocol?
+    private static let softReconnectDeadmanKey = "fovea.hidpi.softReconnectPendingID"
     private var isSoftReconnectInFlight = false
 
     public init(
@@ -26,6 +27,7 @@ public final class HiDPIService {
 
     public static func wire(displayManager: DisplayManager) {
         MirroredModeService.shared.recoverStrandedMirrors()
+        recoverDeadmanSoftReconnectIfNeeded()
 
         displayManager.shouldExcludeDisplay = { displayID in
             MirroredModeService.isMirrorVirtual(displayID)
@@ -157,22 +159,36 @@ public final class HiDPIService {
         return !overridePlistMatches(vendor: vendor, product: product, scaledModes: target)
     }
 
+    /// Restores unrotated panel scan dimensions for 90°/270° rotated displays before generating `scale-resolutions`.
+    public nonisolated static func panelNativeResolution(
+        nativeWidth: Int,
+        nativeHeight: Int,
+        rotation: DisplayRotation
+    ) -> (width: Int, height: Int) {
+        guard nativeWidth > 0, nativeHeight > 0 else { return (nativeWidth, nativeHeight) }
+        if rotation == .degrees90 || rotation == .degrees270 {
+            return (width: nativeHeight, height: nativeWidth)
+        }
+        return (width: nativeWidth, height: nativeHeight)
+    }
+
     /// Returns `nil` on success or an error message.
     public func enableSmoothScaling(for display: DisplayInfo, softReconnect shouldReconnect: Bool = false) async -> String? {
         guard !display.isBuiltin else {
             return "内置显示器无需安装 HiDPI 配置文件。"
         }
-        let nativeW = display.nativeWidth > 0 ? display.nativeWidth : (display.currentMode?.pixelWidth ?? 0)
-        let nativeH = display.nativeHeight > 0 ? display.nativeHeight : (display.currentMode?.pixelHeight ?? 0)
-        guard nativeW > 0, nativeH > 0 else {
+        let rawW = display.nativeWidth > 0 ? display.nativeWidth : (display.currentMode?.pixelWidth ?? 0)
+        let rawH = display.nativeHeight > 0 ? display.nativeHeight : (display.currentMode?.pixelHeight ?? 0)
+        let panel = Self.panelNativeResolution(nativeWidth: rawW, nativeHeight: rawH, rotation: display.rotation)
+        guard panel.width > 0, panel.height > 0 else {
             return "无法读取该显示器的原生分辨率。"
         }
 
         let err = await enableSmoothScaling(
             vendor: display.vendorID,
             product: display.productID,
-            nativeWidth: nativeW,
-            nativeHeight: nativeH
+            nativeWidth: panel.width,
+            nativeHeight: panel.height
         )
         if let err {
             return err
@@ -323,17 +339,44 @@ public final class HiDPIService {
         }
     }
 
+    private static func recoverDeadmanSoftReconnectIfNeeded() {
+        let pending = UserDefaults.standard.integer(forKey: softReconnectDeadmanKey)
+        guard pending > 0 else { return }
+        UserDefaults.standard.removeObject(forKey: softReconnectDeadmanKey)
+        let displayID = CGDirectDisplayID(pending)
+        guard !CGHelpers.isActive(displayID) else { return }
+        FoveaLog.hidpi.notice("Dead-man marker detected for display \(displayID, privacy: .public); re-enabling")
+        Task { @MainActor in
+            _ = await configureDisplayEnabled(displayID, enabled: true)
+            DisplayManager.shared.refreshDisplays()
+        }
+    }
+
     @discardableResult
     public func softReconnect(display: DisplayInfo) async -> Bool {
         guard !display.isBuiltin, !display.isVirtual else { return false }
+        let savedMode = display.currentMode
         let ok = await softReconnect(displayID: display.displayID)
         if ok {
             await ResolutionService.shared.refreshModes(for: display)
+            if let savedMode {
+                let sameSize = display.availableModes.filter {
+                    !$0.isVirtualMirrorStop
+                        && $0.width == savedMode.width
+                        && $0.height == savedMode.height
+                }
+                let sameScale = sameSize.filter { $0.isHiDPI == savedMode.isHiDPI }
+                let pool = sameScale.isEmpty ? sameSize : sameScale
+                if let match = pool.min(by: { abs($0.refreshRate - savedMode.refreshRate) < abs($1.refreshRate - savedMode.refreshRate) }),
+                   display.currentMode?.id != match.id {
+                    _ = await ResolutionService.shared.applyMode(match, to: display)
+                }
+            }
         }
         return ok
     }
 
-    /// Refuses built-in or single-display setups.
+    /// Supports both multi-display and single-display/clamshell setups (using a temporary virtual display shield).
     @discardableResult
     public func softReconnect(displayID: CGDirectDisplayID) async -> Bool {
         guard !isSoftReconnectInFlight else {
@@ -342,11 +385,6 @@ public final class HiDPIService {
         }
         guard displayID != kCGNullDirectDisplay,
               !CGHelpers.isBuiltin(displayID) else {
-            return false
-        }
-        let active = CGHelpers.activeDisplays()
-        guard active.count > 1 else {
-            FoveaLog.hidpi.notice("Skipping soft-reconnect for display \(displayID, privacy: .public): only active display")
             return false
         }
 
@@ -361,9 +399,39 @@ public final class HiDPIService {
         DisplayPowerService.shared.setTopologyBusy(true)
         defer { DisplayPowerService.shared.setTopologyBusy(false) }
 
+        // If this is the sole active display (e.g. clamshell MacBook), create a temporary virtual shield
+        // so disabling the physical panel does not immediately trigger system clamshell sleep.
+        var tempShield: CGVirtualDisplay?
+        let active = CGHelpers.activeDisplays()
+        if active.count <= 1 {
+            let shieldSpec = VirtualDisplaySpec(
+                name: "Fovea Reconnect Shield",
+                maxPixelsWide: 1280,
+                maxPixelsHigh: 720,
+                sizeInMillimeters: CGSize(width: 300, height: 170),
+                productID: 0x5644_FFFE,
+                serialNumber: VirtualDisplayService.standaloneSerialMarker,
+                hiDPI: false,
+                modes: [VirtualDisplaySpec.ModeSpec(width: 1280, height: 720, refreshRate: 60)]
+            )
+            tempShield = await VirtualDisplayService.shared.createVirtualDisplay(spec: shieldSpec)
+            guard tempShield != nil else {
+                FoveaLog.hidpi.notice("Skipping single-display soft-reconnect for display \(displayID, privacy: .public): virtual shield unavailable")
+                return false
+            }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        defer {
+            _ = tempShield
+            tempShield = nil
+        }
+
         // Hold DDC queues across disable/re-enable to avoid WindowServer deadlocking behind an Apple Silicon I2C call.
         let releaseDDC = await DDCService.shared.hold()
         defer { releaseDDC() }
+
+        UserDefaults.standard.set(Int(displayID), forKey: Self.softReconnectDeadmanKey)
+        defer { UserDefaults.standard.removeObject(forKey: Self.softReconnectDeadmanKey) }
 
         let disabled = await Self.configureDisplayEnabled(displayID, enabled: false)
         guard disabled else {

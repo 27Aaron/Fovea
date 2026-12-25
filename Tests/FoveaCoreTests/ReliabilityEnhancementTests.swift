@@ -101,4 +101,53 @@ final class ReliabilityEnhancementTests: XCTestCase {
 
         XCTAssertEqual(BrightnessMath.exactStepDouble(from: 50.0, up: false, fine: false), 43.75, accuracy: 0.0001)
     }
+
+    func testPortraitHiDPIPanelNativeResolutionSwapsBack() {
+        let landscape = HiDPIService.panelNativeResolution(nativeWidth: 3840, nativeHeight: 2160, rotation: .standard)
+        XCTAssertEqual(landscape.width, 3840)
+        XCTAssertEqual(landscape.height, 2160)
+
+        let portrait90 = HiDPIService.panelNativeResolution(nativeWidth: 2160, nativeHeight: 3840, rotation: .degrees90)
+        XCTAssertEqual(portrait90.width, 3840)
+        XCTAssertEqual(portrait90.height, 2160)
+
+        let portrait270 = HiDPIService.panelNativeResolution(nativeWidth: 1440, nativeHeight: 2560, rotation: .degrees270)
+        XCTAssertEqual(portrait270.width, 2560)
+        XCTAssertEqual(portrait270.height, 1440)
+    }
+
+    func testHiDPIOverrideScriptRecoversCorruptExistingPlistAndUsesSameDirRename() throws {
+        let tmpRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fovea-hidpi-corrupt-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+
+        let vendorDir = HiDPIOverrideCommand.overrideDirectoryURL(vendor: 0x10AC, root: tmpRoot.path)
+        let targetFile = HiDPIOverrideCommand.overrideFileURL(vendor: 0x10AC, product: 0xA001, root: tmpRoot.path)
+        try FileManager.default.createDirectory(at: vendorDir, withIntermediateDirectories: true)
+        try Data("not-a-valid-plist{{{".utf8).write(to: targetFile)
+
+        let modes = HiDPIService.generateSmoothScaledModes(nativeWidth: 2560, nativeHeight: 1440)
+        let script = try HiDPIOverrideCommand.install(
+            vendor: 0x10AC,
+            product: 0xA001,
+            scaledModes: modes,
+            root: tmpRoot.path,
+            owner: nil
+        )
+        XCTAssertTrue(script.contains(".fovea-hidpi-commit."))
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        proc.arguments = ["-c", script]
+        try proc.run()
+        proc.waitUntilExit()
+        XCTAssertEqual(proc.terminationStatus, 0)
+
+        let written = try Data(contentsOf: targetFile)
+        let dict = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: written, format: nil) as? [String: Any]
+        )
+        let writtenModes = try XCTUnwrap(dict["scale-resolutions"] as? [Data])
+        XCTAssertEqual(Set(writtenModes), Set(modes))
+    }
 }

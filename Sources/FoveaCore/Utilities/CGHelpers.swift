@@ -194,11 +194,15 @@ public enum CGHelpers {
         if isBuiltin {
             let lowered = trimmed.lowercased()
             if trimmed.isEmpty || lowered == "color lcd" || lowered == "built-in display" {
-                return isRetina ? "内建视网膜显示屏" : "内置显示屏"
+                return isRetina
+                    ? FoveaL10n.tr("display.name.builtin_retina", default: "内建视网膜显示屏")
+                    : FoveaL10n.tr("display.name.builtin", default: "内置显示屏")
             }
             return trimmed
         }
-        return trimmed.isEmpty ? "外接显示器 #\(displayID)" : trimmed
+        return trimmed.isEmpty
+            ? FoveaL10n.trFormat("display.name.external_id", default: "外接显示器 #%u", displayID)
+            : trimmed
     }
 
     private static func hasRetinaSupport(for displayID: CGDirectDisplayID) -> Bool {

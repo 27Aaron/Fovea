@@ -406,7 +406,9 @@ public final class DisplayPowerService {
                 continue
             }
             let isOnline = CGHelpers.isOnline(id)
-            let name = cachedNames[id] ?? (isBuiltin ? "内建显示屏" : "外接显示器 #\(id)")
+            let name = cachedNames[id] ?? (isBuiltin
+                ? FoveaL10n.tr("display.name.builtin_short", default: "内建显示屏")
+                : FoveaL10n.trFormat("display.name.external_id", default: "外接显示器 #%u", id))
             result.append(
                 SoftDisabledDisplaySummary(
                     displayID: id,
@@ -547,7 +549,9 @@ public final class DisplayPowerService {
                 cachedNames[id] = liveName
                 name = liveName
             } else {
-                name = cachedNames[id] ?? (isBuiltin ? "内建显示屏" : "外接显示器 #\(id)")
+                name = cachedNames[id] ?? (isBuiltin
+                    ? FoveaL10n.tr("display.name.builtin_short", default: "内建显示屏")
+                    : FoveaL10n.trFormat("display.name.external_id", default: "外接显示器 #%u", id))
             }
 
             snapshots.append(

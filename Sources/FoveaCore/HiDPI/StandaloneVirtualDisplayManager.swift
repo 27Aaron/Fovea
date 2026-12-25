@@ -14,13 +14,15 @@ public struct VirtualDisplayConfig: Identifiable, Codable, Equatable, Sendable {
 
     public static let availableRefreshRates: [Double] = [60, 90, 120, 144]
 
-    public static let commonPresets: [(label: String, width: Int, height: Int)] = [
-        ("1080p (1920×1080)", 1920, 1080),
-        ("2K (2560×1440)", 2560, 1440),
-        ("4K (3840×2160)", 3840, 2160),
-        ("16:10 (2560×1600)", 2560, 1600),
-        ("iPad 比例 (1366×1024)", 1366, 1024)
-    ]
+    public static var commonPresets: [(label: String, width: Int, height: Int)] {
+        [
+            ("1080p (1920×1080)", 1920, 1080),
+            ("2K (2560×1440)", 2560, 1440),
+            ("4K (3840×2160)", 3840, 2160),
+            ("16:10 (2560×1600)", 2560, 1600),
+            (FoveaL10n.tr("virtual.preset_ipad", default: "iPad 比例 (1366×1024)"), 1366, 1024)
+        ]
+    }
 
     public init(
         id: UUID = UUID(),
@@ -33,7 +35,7 @@ public struct VirtualDisplayConfig: Identifiable, Codable, Equatable, Sendable {
     ) {
         self.id = id
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.name = trimmed.isEmpty ? "Fovea 虚拟屏" : trimmed
+        self.name = trimmed.isEmpty ? FoveaL10n.tr("panel.virtual.default_name", default: "Fovea 虚拟屏") : trimmed
         self.width = min(7680, max(640, width))
         self.height = min(4320, max(480, height))
         self.refreshRate = min(240, max(30, refreshRate.isFinite ? refreshRate : 60))

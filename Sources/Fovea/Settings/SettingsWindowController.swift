@@ -572,6 +572,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         languagePop.onSelectTag = { [weak self] idx in
             guard let self, idx >= 0, idx < FoveaLanguage.allCases.count else { return }
             self.settings.preferredLanguage = FoveaLanguage.allCases[idx].localeCode
+            DisplayManager.shared.refreshSpatialTags()
             self.refreshToolbarLocalization()
             self.selectTab(self.activeTab, animated: false)
         }

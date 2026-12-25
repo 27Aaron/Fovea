@@ -406,8 +406,9 @@ private final class DisplayIdentifierCardView: NSView {
     private func buildSpecLine() -> String {
         var line = descriptor.subtitle
         // Role badge already conveys main display status on the title row.
-        if descriptor.isMain, line.hasPrefix("主屏 · ") {
-            line = String(line.dropFirst("主屏 · ".count))
+        let mainPrefix = FoveaL10n.tr("panel.card.main_badge", default: "主屏") + " · "
+        if descriptor.isMain, line.hasPrefix(mainPrefix) {
+            line = String(line.dropFirst(mainPrefix.count))
         }
         if let native = descriptor.nativeResolutionLabel {
             let nativePart = FoveaL10n.trFormat("hud.identifier.native_res", default: "原生 %@", native)

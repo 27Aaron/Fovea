@@ -99,9 +99,9 @@ public enum DDCVendorPreset: String, Equatable, Sendable {
             return vendor == .lg ? "USB-C 2" : "USB-C (0xD1)"
         default:
             if code <= 0xFF {
-                return String(format: "输入源 0x%02X", code)
+                return FoveaL10n.trFormat("input.unknown_hex2", default: "输入源 0x%02X", code)
             }
-            return String(format: "输入源 0x%04X", code)
+            return FoveaL10n.trFormat("input.unknown_hex4", default: "输入源 0x%04X", code)
         }
     }
 
@@ -236,10 +236,12 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
         if let known = catalogByCode[code] {
             return known
         }
-        let format = code > 0xFF ? "输入源 0x%04X" : "输入源 0x%02X"
+        let name = code > 0xFF
+            ? FoveaL10n.trFormat("input.unknown_hex4", default: "输入源 0x%04X", code)
+            : FoveaL10n.trFormat("input.unknown_hex2", default: "输入源 0x%02X", code)
         return DDCInputSource(
             code: code,
-            name: String(format: format, code),
+            name: name,
             category: DDCVendorPreset.category(for: code)
         )
     }
@@ -386,7 +388,7 @@ public struct DDCInputSource: Identifiable, Equatable, Hashable, Sendable {
             if let transportName = transportCategory.displayName {
                 return DDCInputSource(
                     code: rawCode,
-                    name: "\(transportName)（当前）",
+                    name: FoveaL10n.trFormat("input.current_suffix", default: "%@（当前）", transportName),
                     category: transportCategory,
                     isStatusOnly: true
                 )

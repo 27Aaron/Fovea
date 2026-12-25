@@ -50,11 +50,11 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
     public var refreshLabel: String {
         guard let numberText = formattedRefreshNumber else { return "" }
         if isVariableRefresh {
-            let prefix = isBuiltinProMotion ? "ProMotion" : "可变"
+            let prefix = isBuiltinProMotion ? "ProMotion" : FoveaL10n.tr("mode.vrr", default: "可变")
             if let minRate = formattedMinRefreshNumber {
                 return "\(prefix) (\(minRate)–\(numberText) Hz)"
             }
-            return "\(prefix) (最高 \(numberText) Hz)"
+            return FoveaL10n.trFormat("mode.vrr_up_to", default: "%@ (最高 %@ Hz)", prefix, numberText)
         }
         return "\(numberText) Hz"
     }
@@ -69,7 +69,7 @@ public struct DisplayMode: Identifiable, Equatable, Hashable, Sendable {
             if let minRate = formattedMinRefreshNumber {
                 return "\(minRate)–\(numberText) Hz"
             }
-            return "可变 \(numberText) Hz"
+            return FoveaL10n.trFormat("mode.vrr_compact", default: "可变 %@ Hz", numberText)
         }
         return "\(numberText) Hz"
     }

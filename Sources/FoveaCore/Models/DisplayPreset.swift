@@ -11,13 +11,13 @@ public enum PresetCaptureAttribute: String, CaseIterable, Codable, Hashable, Sen
 
     public var label: String {
         switch self {
-        case .resolution: return "分辨率与刷新率"
-        case .brightness: return "亮度与调光"
-        case .arrangement: return "多屏排布坐标"
-        case .hdr: return "HDR 开关"
-        case .colorProfile: return "色彩描述与参考预设"
-        case .rotation: return "屏幕旋转"
-        case .nightShift: return "系统夜览"
+        case .resolution: return FoveaL10n.tr("preset.attr.resolution", default: "分辨率与刷新率")
+        case .brightness: return FoveaL10n.tr("preset.attr.brightness", default: "亮度与调光")
+        case .arrangement: return FoveaL10n.tr("preset.attr.arrangement", default: "多屏排布坐标")
+        case .hdr: return FoveaL10n.tr("preset.attr.hdr", default: "HDR 开关")
+        case .colorProfile: return FoveaL10n.tr("preset.attr.color_profile", default: "色彩描述与参考预设")
+        case .rotation: return FoveaL10n.tr("preset.attr.rotation", default: "屏幕旋转")
+        case .nightShift: return FoveaL10n.tr("preset.attr.night_shift", default: "系统夜览")
         }
     }
 
@@ -93,7 +93,7 @@ public struct DisplayPreset: Identifiable, Codable, Equatable, Sendable {
     ) {
         self.id = id
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.name = trimmed.isEmpty ? "未命名预设" : trimmed
+        self.name = trimmed.isEmpty ? FoveaL10n.tr("preset.unnamed", default: "未命名预设") : trimmed
         self.iconName = iconName.isEmpty ? "display.2" : iconName
         self.capture = capture.isEmpty ? PresetCaptureAttribute.defaultAll : capture
         self.entries = entries

@@ -69,8 +69,8 @@ public struct DisplayColorMode: Identifiable, Equatable, Hashable, Sendable {
 
     public var rangeLabel: String? {
         switch isFullRange {
-        case .some(true): return "全范围"
-        case .some(false): return "有限范围"
+        case .some(true): return FoveaL10n.tr("color.range.full", default: "全范围")
+        case .some(false): return FoveaL10n.tr("color.range.limited", default: "有限范围")
         case .none: return nil
         }
     }

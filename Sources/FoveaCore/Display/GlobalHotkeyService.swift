@@ -372,13 +372,11 @@ public enum DisplaySpatialTagging {
             var result = LayoutResult()
             var nextRank = 0
             for (rowIndex, rowItems) in rows.enumerated() {
-                let vLabel = axisLabel(index: rowIndex, count: rows.count, first: "上", middle: "中", last: "下")
+                let vSlot = axisSlot(index: rowIndex, count: rows.count)
                 let rowCols = partitionIntoColumns(rowItems)
                 for (colIndex, cellItems) in rowCols.enumerated() {
-                    let hLabel = rowCols.count >= 2
-                        ? axisLabel(index: colIndex, count: rowCols.count, first: "左", middle: "中", last: "右")
-                        : nil
-                    let tag = combineTag(horizontal: hLabel, vertical: vLabel)
+                    let hSlot = rowCols.count >= 2 ? axisSlot(index: colIndex, count: rowCols.count) : nil
+                    let tag = combineTag(horizontal: hSlot, vertical: vSlot)
                     for item in cellItems {
                         if let tag { result.tags[item.displayID] = tag }
                         result.ranks[item.displayID] = nextRank
@@ -393,13 +391,11 @@ public enum DisplaySpatialTagging {
             var result = LayoutResult()
             var nextRank = 0
             for (colIndex, colItems) in cols.enumerated() {
-                let hLabel = axisLabel(index: colIndex, count: cols.count, first: "左", middle: "中", last: "右")
+                let hSlot = axisSlot(index: colIndex, count: cols.count)
                 let colRows = partitionIntoRows(colItems)
                 for (rowIndex, cellItems) in colRows.enumerated() {
-                    let vLabel = colRows.count >= 2
-                        ? axisLabel(index: rowIndex, count: colRows.count, first: "上", middle: "中", last: "下")
-                        : nil
-                    let tag = combineTag(horizontal: hLabel, vertical: vLabel)
+                    let vSlot = colRows.count >= 2 ? axisSlot(index: rowIndex, count: colRows.count) : nil
+                    let tag = combineTag(horizontal: hSlot, vertical: vSlot)
                     for item in cellItems {
                         if let tag { result.tags[item.displayID] = tag }
                         result.ranks[item.displayID] = nextRank
@@ -438,11 +434,12 @@ public enum DisplaySpatialTagging {
 
         var result = LayoutResult()
         for (index, item) in ordered.enumerated() {
-            let label = isHorizontal
-                ? axisLabel(index: index, count: ordered.count, first: "左", middle: "中", last: "右")
-                : axisLabel(index: index, count: ordered.count, first: "上", middle: "中", last: "下")
-            if let label {
-                result.tags[item.displayID] = "\(label)屏"
+            let slot = axisSlot(index: index, count: ordered.count)
+            let tag = isHorizontal
+                ? combineTag(horizontal: slot, vertical: nil)
+                : combineTag(horizontal: nil, vertical: slot)
+            if let tag {
+                result.tags[item.displayID] = tag
             }
             result.ranks[item.displayID] = index
         }
@@ -522,24 +519,52 @@ public enum DisplaySpatialTagging {
         }
     }
 
-    private static func axisLabel(index: Int, count: Int, first: String, middle: String, last: String) -> String? {
+    private enum AxisSlot {
+        case first
+        case middle
+        case last
+    }
+
+    private static func axisSlot(index: Int, count: Int) -> AxisSlot? {
         guard count >= 2 else { return nil }
-        if index == 0 { return first }
-        if index == count - 1 { return last }
-        if count == 3 && index == 1 { return middle }
+        if index == 0 { return .first }
+        if index == count - 1 { return .last }
+        if count == 3 && index == 1 { return .middle }
         return nil
     }
 
-    private static func combineTag(horizontal: String?, vertical: String?) -> String? {
+    private static func combineTag(horizontal: AxisSlot?, vertical: AxisSlot?) -> String? {
         switch (horizontal, vertical) {
-        case (let h?, nil):
-            return "\(h)屏"
-        case (nil, let v?):
-            return "\(v)屏"
-        case (let h?, let v?):
-            if h == "中" && v == "中" { return "中屏" }
-            if h == "中" { return "\(v)中屏" }
-            return "\(h)\(v)屏"
+        case (.first, nil):
+            return FoveaL10n.tr("spatial.left", default: "左屏")
+        case (.middle, nil):
+            return FoveaL10n.tr("spatial.center", default: "中屏")
+        case (.last, nil):
+            return FoveaL10n.tr("spatial.right", default: "右屏")
+        case (nil, .first):
+            return FoveaL10n.tr("spatial.top", default: "上屏")
+        case (nil, .middle):
+            return FoveaL10n.tr("spatial.center", default: "中屏")
+        case (nil, .last):
+            return FoveaL10n.tr("spatial.bottom", default: "下屏")
+        case (.first, .first):
+            return FoveaL10n.tr("spatial.top_left", default: "左上屏")
+        case (.middle, .first):
+            return FoveaL10n.tr("spatial.top_center", default: "上中屏")
+        case (.last, .first):
+            return FoveaL10n.tr("spatial.top_right", default: "右上屏")
+        case (.first, .middle):
+            return FoveaL10n.tr("spatial.middle_left", default: "左中屏")
+        case (.middle, .middle):
+            return FoveaL10n.tr("spatial.center", default: "中屏")
+        case (.last, .middle):
+            return FoveaL10n.tr("spatial.middle_right", default: "右中屏")
+        case (.first, .last):
+            return FoveaL10n.tr("spatial.bottom_left", default: "左下屏")
+        case (.middle, .last):
+            return FoveaL10n.tr("spatial.bottom_center", default: "下中屏")
+        case (.last, .last):
+            return FoveaL10n.tr("spatial.bottom_right", default: "右下屏")
         case (nil, nil):
             return nil
         }

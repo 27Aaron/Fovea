@@ -375,12 +375,12 @@ public enum DisplayAlignmentMath {
 
         if snapEnabled, snapThreshold > 0 {
             var candidates: [(target: Double, label: String)] = [
-                (Double(anchorStart), seam.isVerticalSeam ? "顶对齐" : "左对齐"),
-                (Double(anchorStart) + (Double(anchorSize) - Double(movingSize)) / 2.0, "居中对齐"),
-                (Double(anchorStart + anchorSize - movingSize), seam.isVerticalSeam ? "底对齐" : "右对齐")
+                (Double(anchorStart), seam.isVerticalSeam ? FoveaL10n.tr("align.top", default: "顶对齐") : FoveaL10n.tr("align.left", default: "左对齐")),
+                (Double(anchorStart) + (Double(anchorSize) - Double(movingSize)) / 2.0, FoveaL10n.tr("align.snap_center", default: "居中对齐")),
+                (Double(anchorStart + anchorSize - movingSize), seam.isVerticalSeam ? FoveaL10n.tr("align.bottom", default: "底对齐") : FoveaL10n.tr("align.right", default: "右对齐"))
             ]
             for contact in bounds.thirdPartyContacts {
-                candidates.append((contact, "贴合屏幕"))
+                candidates.append((contact, FoveaL10n.tr("align.snap_contact", default: "贴合屏幕")))
             }
 
             var best: (target: Double, label: String, distance: Double)?

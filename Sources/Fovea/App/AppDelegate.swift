@@ -580,6 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 EdgeCrossingService.shared.syncWithSettings()
                 GlobalHotkeyService.shared.syncWithSettings()
                 DisplayPowerService.shared.reconcileDockedBuiltin(displays: DisplayManager.shared.displays)
+                DisplayManager.shared.refreshSpatialTags()
                 self?.setupMainMenu()
                 self?.statusItem?.button?.toolTip = FoveaL10n.tr("app.status.tooltip", default: "Fovea")
                 self?.panelViewController?.refreshAllCards()

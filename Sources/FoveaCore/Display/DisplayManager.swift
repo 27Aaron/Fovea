@@ -594,6 +594,23 @@ public final class DisplayManager {
         return lines.joined(separator: "\n")
     }
 
+    public func refreshSpatialTags() {
+        let spatialEntries = displays.filter { !$0.isVirtual }.map {
+            DisplaySpatialTagging.DisplayBoundsEntry(
+                displayID: $0.displayID,
+                isBuiltin: $0.isBuiltin,
+                bounds: CGDisplayBounds($0.displayID)
+            )
+        }
+        let spatialTags = DisplaySpatialTagging.computeTags(for: spatialEntries)
+        for info in displays {
+            let tag = spatialTags[info.displayID]
+            if info.spatialTag != tag {
+                info.spatialTag = tag
+            }
+        }
+    }
+
     private static func detectNativeResolution(for displayID: CGDirectDisplayID) -> (width: Int, height: Int) {
         let options: CFDictionary = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
         if let rawModes = CGDisplayCopyAllDisplayModes(displayID, options) as? [CGDisplayMode],

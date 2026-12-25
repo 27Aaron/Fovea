@@ -171,13 +171,13 @@ public final class HiDPIService {
     /// Returns `nil` on success or an error message.
     public func enableSmoothScaling(for display: DisplayInfo, softReconnect shouldReconnect: Bool = false) async -> String? {
         guard !display.isBuiltin else {
-            return "内置显示器无需安装 HiDPI 配置文件。"
+            return FoveaL10n.tr("hidpi.error.builtin", default: "内置显示器无需安装 HiDPI 配置")
         }
         let rawW = display.nativeWidth > 0 ? display.nativeWidth : (display.currentMode?.pixelWidth ?? 0)
         let rawH = display.nativeHeight > 0 ? display.nativeHeight : (display.currentMode?.pixelHeight ?? 0)
         let panel = Self.panelNativeResolution(nativeWidth: rawW, nativeHeight: rawH, rotation: display.rotation)
         guard panel.width > 0, panel.height > 0 else {
-            return "无法读取该显示器的原生分辨率。"
+            return FoveaL10n.tr("hidpi.error.no_native_res", default: "无法读取原生分辨率")
         }
 
         let err = await enableSmoothScaling(
@@ -208,7 +208,7 @@ public final class HiDPIService {
     ) async -> String? {
         let target = Self.generateSmoothScaledModes(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
         guard !target.isEmpty else {
-            return "无法为当前分辨率生成有效的 HiDPI 档位。"
+            return FoveaL10n.tr("hidpi.error.no_modes", default: "无法生成有效的 HiDPI 档位")
         }
 
         if overridePlistMatches(vendor: vendor, product: product, scaledModes: target) {
@@ -226,7 +226,7 @@ public final class HiDPIService {
                 owner: owner
             )
         } catch {
-            return "生成 HiDPI 配置脚本失败：\(error.localizedDescription)"
+            return FoveaL10n.trFormat("hidpi.error.install_script", default: "生成配置脚本失败：%@", error.localizedDescription)
         }
 
         if let err = await executePrivilegedCommand(script) {
@@ -263,7 +263,7 @@ public final class HiDPIService {
                 owner: owner
             )
         } catch {
-            return "生成移除 HiDPI 配置脚本失败：\(error.localizedDescription)"
+            return FoveaL10n.trFormat("hidpi.error.remove_script", default: "生成移除脚本失败：%@", error.localizedDescription)
         }
 
         if let err = await executePrivilegedCommand(script) {
@@ -285,7 +285,7 @@ public final class HiDPIService {
             Self.scriptQueue.async {
                 let source = "do shell script \"\(escaped)\" with administrator privileges"
                 guard let appleScript = NSAppleScript(source: source) else {
-                    continuation.resume(returning: "无法创建管理员授权脚本。")
+                    continuation.resume(returning: FoveaL10n.tr("hidpi.error.auth_script", default: "无法创建管理员授权脚本"))
                     return
                 }
                 var errorDict: NSDictionary?
@@ -295,11 +295,11 @@ public final class HiDPIService {
                     return
                 }
                 let errorNumber = (errorDict[NSAppleScript.errorNumber] as? NSNumber)?.intValue
-                let message = (errorDict[NSAppleScript.errorMessage] as? String) ?? "未知错误"
+                let message = (errorDict[NSAppleScript.errorMessage] as? String) ?? FoveaL10n.tr("hidpi.error.unknown", default: "未知错误")
                 if errorNumber == -128 || message.localizedCaseInsensitiveContains("cancel") {
-                    continuation.resume(returning: "已取消管理员授权。")
+                    continuation.resume(returning: FoveaL10n.tr("hidpi.error.auth_cancelled", default: "已取消管理员授权"))
                 } else {
-                    continuation.resume(returning: "管理员授权执行失败：\(message)")
+                    continuation.resume(returning: FoveaL10n.trFormat("hidpi.error.auth_failed", default: "管理员授权失败：%@", message))
                 }
             }
         }

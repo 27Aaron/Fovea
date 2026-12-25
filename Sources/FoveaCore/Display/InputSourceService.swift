@@ -383,13 +383,13 @@ public final class InputSourceService {
 
         let title: String
         if targets.count > 1 {
-            title = "同步切换 \(targets.count) 台屏幕"
+            title = FoveaL10n.trFormat("hud.osd.input_sync_count", default: "同步切换 %d 台屏幕", targets.count)
         } else if let tag = primary.spatialTag {
-            title = "\(primary.name)（\(tag)）"
+            title = "\(primary.name) (\(tag))"
         } else {
             title = primary.name
         }
-        let subtitle = successCount > 0 ? lastLabel : "\(lastLabel) 切换失败"
+        let subtitle = successCount > 0 ? lastLabel : FoveaL10n.trFormat("hud.osd.input_switch_failed", default: "%@ 切换失败", lastLabel)
         DisplayNotifications.postOSD(
             OSDEvent(
                 kind: .inputSource,

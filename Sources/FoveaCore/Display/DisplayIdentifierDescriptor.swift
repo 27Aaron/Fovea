@@ -9,9 +9,9 @@ public struct DisplayIdentifierDescriptor: Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .native: return "原生控制"
-            case .ddcHardware: return "DDC/CI 硬件控制"
-            case .software: return "软件调光"
+            case .native: return FoveaL10n.tr("hud.identifier.ctrl_native", default: "原生控制")
+            case .ddcHardware: return FoveaL10n.tr("hud.identifier.ctrl_ddc", default: "DDC/CI 硬件控制")
+            case .software: return FoveaL10n.tr("settings.displays.badge_software", default: "软件调光")
             }
         }
     }
@@ -121,7 +121,9 @@ public enum DisplayIdentifierFormatter {
         } else if !screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             title = screen.localizedName
         } else {
-            title = isBuiltin ? "内建显示屏" : "外接显示器 #\(screen.displayID)"
+            title = isBuiltin
+                ? FoveaL10n.tr("display.name.builtin_short", default: "内建显示屏")
+                : FoveaL10n.trFormat("display.name.external_id", default: "外接显示器 #%u", screen.displayID)
         }
 
         let normRot = CGHelpers.normalizeRotation(Double(screen.rotationDegrees))
@@ -130,14 +132,14 @@ public enum DisplayIdentifierFormatter {
 
         var subtitleParts: [String] = []
         if isBuiltin {
-            subtitleParts.append("内置")
+            subtitleParts.append(FoveaL10n.tr("hud.identifier.role_builtin", default: "内置"))
         } else if screen.isMain {
-            subtitleParts.append("主屏")
+            subtitleParts.append(FoveaL10n.tr("panel.card.main_badge", default: "主屏"))
         } else {
-            subtitleParts.append("外接")
+            subtitleParts.append(FoveaL10n.tr("hud.identifier.role_external", default: "外接"))
         }
         if isPortrait {
-            subtitleParts.append("竖屏")
+            subtitleParts.append(FoveaL10n.tr("hud.identifier.portrait", default: "竖屏"))
         }
 
         if let mode = matched?.currentMode {

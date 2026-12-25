@@ -730,39 +730,40 @@ final class DisplayCardView: NSView {
         ])
 
         scalingSlider.minimumValue = 0
-        scalingSlider.maximumValue = 1
-        scalingSlider.value = 0.5
+        scalingSlider.maximumValue = 100
+        scalingSlider.value = 50
         scalingSlider.symbolName = "textformat.size"
         scalingSlider.customFillTint = .controlAccentColor
         scalingSlider.setAccessibilityLabel("分辨率缩放滑块")
-        scalingSlider.valueFormatter = { [weak self] ratio in
+        scalingSlider.valueFormatter = { [weak self] sliderVal in
             guard let self, !self.scalingStops.isEmpty else { return "" }
             let idx = ResolutionScalingMath.snappedIndex(
-                forSliderRatio: ratio,
+                forSliderRatio: sliderVal / 100.0,
                 stopCount: self.scalingStops.count,
                 defaultIndex: self.scalingDefaultIndex
             )
             let stop = self.scalingStops[idx]
+            let isDef = (idx == self.scalingDefaultIndex)
             if self.isDraggingScalingSlider {
-                let isDef = (idx == self.scalingDefaultIndex)
-                return isDef ? "\(stop.mode.width)×\(stop.mode.height) · 默认" : "\(stop.mode.width)×\(stop.mode.height)"
+                return isDef
+                    ? "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)% · 默认"
+                    : "\(stop.mode.width)×\(stop.mode.height) · \(stop.scalePercent)%"
             }
-            return "\(stop.scalePercent)%"
+            return isDef ? "\(stop.scalePercent)% · 默认" : "\(stop.scalePercent)%"
         }
         scalingSlider.translatesAutoresizingMaskIntoConstraints = false
         scalingSlider.onDragStateChanged = { [weak self] dragging in
             guard let self else { return }
             self.isDraggingScalingSlider = dragging
             self.onSliderDragStateChanged?(self, dragging)
-            if !dragging {
-                self.commitScalingSliderSelection()
-            }
+            self.scalingSlider.needsDisplay = true
         }
-        scalingSlider.onValueChanged = { [weak self] ratio, isFinal in
+        // Only preview while dragging (`isContinuous == true`); commit the mode switch once on mouse-up (`!isContinuous`).
+        scalingSlider.onValueChanged = { [weak self] sliderVal, isContinuous in
             guard let self else { return }
-            self.previewScalingSlider(ratio: ratio)
-            if isFinal {
-                self.commitScalingSliderSelection()
+            self.previewScalingSlider(sliderValue: sliderVal)
+            if !isContinuous {
+                self.commitScalingSliderSelection(sliderValue: sliderVal)
             }
         }
 
@@ -1793,27 +1794,27 @@ final class DisplayCardView: NSView {
             let bestIdx = stops.enumerated().min { lhs, rhs in
                 abs(lhs.element.mode.width - current.width) < abs(rhs.element.mode.width - current.width)
             }?.offset ?? 0
-            let ratio = Double(bestIdx) / Double(max(1, stops.count - 1))
-            scalingSlider.value = ratio
+            let sliderVal = Double(bestIdx) / Double(max(1, stops.count - 1)) * 100.0
+            scalingSlider.value = sliderVal
             scalingSlider.needsDisplay = true
         }
     }
 
-    private func previewScalingSlider(ratio: Double) {
+    private func previewScalingSlider(sliderValue: Double) {
         guard !scalingStops.isEmpty else { return }
         scalingSlider.needsDisplay = true
     }
 
-    private func commitScalingSliderSelection() {
+    private func commitScalingSliderSelection(sliderValue: Double) {
         guard !scalingStops.isEmpty else { return }
         let idx = ResolutionScalingMath.snappedIndex(
-            forSliderRatio: scalingSlider.value,
+            forSliderRatio: sliderValue / 100.0,
             stopCount: scalingStops.count,
             defaultIndex: scalingDefaultIndex
         )
         let stop = scalingStops[idx]
-        let snappedRatio = Double(idx) / Double(max(1, scalingStops.count - 1))
-        scalingSlider.value = snappedRatio
+        let snappedValue = Double(idx) / Double(max(1, scalingStops.count - 1)) * 100.0
+        scalingSlider.value = snappedValue
         scalingSlider.needsDisplay = true
         if display.currentMode?.id != stop.mode.id {
             actions.onSelectDisplayMode(display, stop.mode)

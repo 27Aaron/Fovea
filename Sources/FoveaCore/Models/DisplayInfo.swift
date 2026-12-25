@@ -159,6 +159,10 @@ public final class DisplayInfo: Identifiable {
         didSet { if oldValue != nominalMaxNits { emitChange() } }
     }
 
+    public var nominalMaxFrameAverageNits: Double? {
+        didSet { if oldValue != nominalMaxFrameAverageNits { emitChange() } }
+    }
+
     public var currentInputSource: DDCInputSource? {
         didSet { if oldValue != currentInputSource { emitChange() } }
     }
@@ -248,6 +252,7 @@ public final class DisplayInfo: Identifiable {
         extraBrightnessEligible: Bool = false,
         isExtraBrightnessEnabled: Bool = false,
         nominalMaxNits: Double? = nil,
+        nominalMaxFrameAverageNits: Double? = nil,
         currentInputSource: DDCInputSource? = nil,
         supportedInputSources: [DDCInputSource] = DDCInputSource.standardSources,
         isHiDPIOverrideEnabled: Bool = false,
@@ -298,6 +303,7 @@ public final class DisplayInfo: Identifiable {
         self.extraBrightnessEligible = extraBrightnessEligible
         self.isExtraBrightnessEnabled = isExtraBrightnessEnabled
         self.nominalMaxNits = nominalMaxNits
+        self.nominalMaxFrameAverageNits = nominalMaxFrameAverageNits
         self.currentInputSource = currentInputSource
         self.supportedInputSources = supportedInputSources
         self.isHiDPIOverrideEnabled = isHiDPIOverrideEnabled

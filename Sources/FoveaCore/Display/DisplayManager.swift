@@ -390,10 +390,17 @@ public final class DisplayManager {
             let displayID = display.displayID
             let isBuiltin = display.isBuiltin
             Task.detached(priority: .utility) {
-                let nits = DisplayLuminanceService.maximumSDRNits(displayID: displayID, isBuiltin: isBuiltin)
-                guard let nits else { return }
+                let metrics = DisplayLuminanceService.luminanceMetrics(displayID: displayID, isBuiltin: isBuiltin)
+                guard metrics.peakNits != nil || metrics.maxFrameAverageNits != nil else { return }
                 await MainActor.run { [weak display] in
-                    display?.nominalMaxNits = nits
+                    display?.performBatchUpdate { d in
+                        if let peak = metrics.peakNits {
+                            d.nominalMaxNits = peak
+                        }
+                        if let avg = metrics.maxFrameAverageNits {
+                            d.nominalMaxFrameAverageNits = avg
+                        }
+                    }
                 }
             }
         }

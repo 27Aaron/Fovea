@@ -76,12 +76,13 @@ public final class CombinedBrightnessService {
     }
 
     private func makeStates(for displays: [DisplayInfo]) -> [CombinedBrightnessMath.DisplayState] {
-        displays.map { display in
+        let settings = AppSettings.shared
+        return displays.map { display in
             CombinedBrightnessMath.DisplayState(
                 isBuiltin: display.isBuiltin,
                 brightness: Double(display.brightness),
                 maxBrightness: Double(display.maxBrightness),
-                nominalMaxNits: display.nominalMaxNits,
+                nominalMaxNits: settings.effectiveMaxNits(for: display)?.nits,
                 usesGammaCurve: BrightnessService.shared.isUsingSoftwareRoute(for: display)
             )
         }

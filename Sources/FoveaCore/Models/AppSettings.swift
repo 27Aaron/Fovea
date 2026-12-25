@@ -57,6 +57,7 @@ public final class AppSettings {
         static let colorModeProtectionDisabledUUIDs = "fovea.perDisplay.colorModeProtectionDisabledUUIDs"
         static let gpuDitheringDisabledUUIDs = "fovea.perDisplay.gpuDitheringDisabledUUIDs"
         static let manualDiagonalInches = "fovea.perDisplay.manualDiagonalInches"
+        static let manualMaxNits = "fovea.perDisplay.manualMaxNits"
         static let collapsedDisplayCardUUIDs = "fovea.perDisplay.collapsedDisplayCardUUIDs"
     }
 
@@ -772,6 +773,35 @@ public final class AppSettings {
         }
         defaults.set(dict, forKey: Keys.manualDiagonalInches)
         postChanged()
+    }
+
+    public func manualMaxNits(for uuid: String) -> Double? {
+        let dict = defaults.dictionary(forKey: Keys.manualMaxNits) as? [String: Double] ?? [:]
+        guard let value = dict[uuid], value.isFinite, value >= 40.0, value <= 10_000.0 else {
+            return nil
+        }
+        return value
+    }
+
+    public func setManualMaxNits(_ nits: Double?, for uuid: String) {
+        var dict = defaults.dictionary(forKey: Keys.manualMaxNits) as? [String: Double] ?? [:]
+        if let nits, nits.isFinite, nits >= 40.0, nits <= 10_000.0 {
+            dict[uuid] = nits
+        } else {
+            dict.removeValue(forKey: uuid)
+        }
+        defaults.set(dict, forKey: Keys.manualMaxNits)
+        postChanged()
+    }
+
+    public func effectiveMaxNits(for display: DisplayInfo) -> (nits: Double, isManual: Bool)? {
+        if let manual = manualMaxNits(for: display.displayUUID) {
+            return (manual, true)
+        }
+        if let auto = display.nominalMaxNits, auto.isFinite, auto >= 40.0, auto <= 10_000.0 {
+            return (auto, false)
+        }
+        return nil
     }
 
     public func isDisplayCardCollapsed(for uuid: String) -> Bool {

@@ -382,4 +382,46 @@ final class BrightnessEnhancementTests: XCTestCase {
         settings.autoBrightnessSensitivity = 0.1
         XCTAssertEqual(settings.autoBrightnessSensitivity, 0.5, accuracy: 0.001)
     }
+
+    @MainActor
+    func testManualMaxNitsOverrideAndEstimatedCurrentNits() {
+        let settings = makeIsolatedSettings()
+        let display = DisplayInfo(
+            displayID: 42,
+            displayUUID: "DISP-NITS-1",
+            name: "27G7S-PRO",
+            vendorID: 0x1E6D,
+            productID: 0x5B11,
+            isBuiltin: false,
+            nominalMaxNits: 1600.0,
+            nominalMaxFrameAverageNits: 1375.0
+        )
+
+        XCTAssertNil(settings.manualMaxNits(for: display.displayUUID))
+        let autoEffective = settings.effectiveMaxNits(for: display)
+        XCTAssertEqual(autoEffective?.nits ?? 0, 1600.0, accuracy: 0.01)
+        XCTAssertEqual(autoEffective?.isManual, false)
+
+        settings.setManualMaxNits(450.0, for: display.displayUUID)
+        let manualEffective = settings.effectiveMaxNits(for: display)
+        XCTAssertEqual(manualEffective?.nits ?? 0, 450.0, accuracy: 0.01)
+        XCTAssertEqual(manualEffective?.isManual, true)
+
+        settings.setManualMaxNits(10.0, for: display.displayUUID)
+        XCTAssertNil(settings.manualMaxNits(for: display.displayUUID))
+
+        let estHalf = DisplayLuminanceService.estimatedCurrentNits(
+            brightnessPercent: 50.0,
+            softwareDimmingFactor: 1.0,
+            effectiveMaxNits: 400.0
+        )
+        XCTAssertEqual(estHalf, 200.0, accuracy: 0.01)
+
+        let estDimmed = DisplayLuminanceService.estimatedCurrentNits(
+            brightnessPercent: 100.0,
+            softwareDimmingFactor: 0.5,
+            effectiveMaxNits: 600.0
+        )
+        XCTAssertEqual(estDimmed, 300.0, accuracy: 0.01)
+    }
 }

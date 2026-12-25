@@ -10,11 +10,21 @@ private let _coreDisplayCreateInfoDictionary = privateSymbol(
 )
 
 public enum DisplayLuminanceService {
+    public struct LuminanceMetrics: Equatable, Sendable {
+        public let peakNits: Double?
+        public let maxFrameAverageNits: Double?
+
+        public init(peakNits: Double? = nil, maxFrameAverageNits: Double? = nil) {
+            self.peakNits = peakNits
+            self.maxFrameAverageNits = maxFrameAverageNits
+        }
+    }
+
     private static let plausibleNits: ClosedRange<Double> = 40.0...10_000.0
 
     private struct RegistryNode {
         let identity: DDCServiceMatcher.Identity?
-        let nits: Double?
+        let metrics: LuminanceMetrics
     }
 
     private final class Cache: @unchecked Sendable {
@@ -26,16 +36,37 @@ public enum DisplayLuminanceService {
 
     private static let cache = Cache()
 
-    public static func maximumSDRNits(displayID: CGDirectDisplayID, isBuiltin: Bool) -> Double? {
-        let nits = isBuiltin
-            ? builtinMaximumSDRNits(displayID: displayID)
-            : externalMaximumNits(displayID: displayID)
-        if let nits {
-            FoveaLog.brightness.info(
-                "display \(displayID, privacy: .public): nominal peak \(Int(nits.rounded()), privacy: .public) nits"
-            )
+    public static func luminanceMetrics(displayID: CGDirectDisplayID, isBuiltin: Bool) -> LuminanceMetrics {
+        let metrics = isBuiltin
+            ? LuminanceMetrics(peakNits: builtinMaximumSDRNits(displayID: displayID))
+            : externalLuminanceMetrics(displayID: displayID)
+        if let nits = metrics.peakNits {
+            if let avg = metrics.maxFrameAverageNits {
+                FoveaLog.brightness.info(
+                    "display \(displayID, privacy: .public): nominal peak \(Int(nits.rounded()), privacy: .public) nits, frame-avg \(Int(avg.rounded()), privacy: .public) nits"
+                )
+            } else {
+                FoveaLog.brightness.info(
+                    "display \(displayID, privacy: .public): nominal peak \(Int(nits.rounded()), privacy: .public) nits"
+                )
+            }
         }
-        return nits
+        return metrics
+    }
+
+    public static func maximumSDRNits(displayID: CGDirectDisplayID, isBuiltin: Bool) -> Double? {
+        luminanceMetrics(displayID: displayID, isBuiltin: isBuiltin).peakNits
+    }
+
+    public static func estimatedCurrentNits(
+        brightnessPercent: Double,
+        softwareDimmingFactor: Double = 1.0,
+        effectiveMaxNits: Double
+    ) -> Double {
+        guard effectiveMaxNits.isFinite, effectiveMaxNits > 0 else { return 0 }
+        let clampedBrightness = max(0.0, min(200.0, brightnessPercent))
+        let clampedDimming = softwareDimmingFactor.isFinite ? max(0.0, min(1.0, softwareDimmingFactor)) : 1.0
+        return (clampedBrightness / 100.0) * clampedDimming * effectiveMaxNits
     }
 
     public static func parseMaximumNits(rawValue: Double?) -> Double? {
@@ -57,9 +88,9 @@ public enum DisplayLuminanceService {
         return nil
     }
 
-    private static func externalMaximumNits(displayID: CGDirectDisplayID) -> Double? {
+    private static func externalLuminanceMetrics(displayID: CGDirectDisplayID) -> LuminanceMetrics {
         let nodes = registryNodes()
-        guard !nodes.isEmpty else { return nil }
+        guard !nodes.isEmpty else { return LuminanceMetrics() }
         let externals = CGHelpers.onlineDisplays()
             .filter { !CGHelpers.isBuiltin($0) }
             .map { id in
@@ -74,8 +105,8 @@ public enum DisplayLuminanceService {
                 )
             }
         let result = DDCServiceMatcher.match(services: nodes.map(\.identity), displays: externals)
-        guard let matchedIndex = result.byDisplayID[displayID] else { return nil }
-        return nodes[matchedIndex].nits
+        guard let matchedIndex = result.byDisplayID[displayID] else { return LuminanceMetrics() }
+        return nodes[matchedIndex].metrics
     }
 
     private static func registryNodes() -> [RegistryNode] {
@@ -118,8 +149,12 @@ public enum DisplayLuminanceService {
                     : nil
                 let identity = DDCServiceMatcher.extractIdentity(from: product, location: path)
                 let luminance = attributes["Luminance"] as? [String: Any]
-                let nits = parseMaximumNits(rawValue: numericValue(luminance?["Max"]))
-                nodes.append(RegistryNode(identity: identity, nits: nits))
+                let peakNits = parseMaximumNits(rawValue: numericValue(luminance?["Max"]))
+                let avgNits = parseMaximumNits(rawValue: numericValue(luminance?["MaxFrameAverage"]))
+                nodes.append(RegistryNode(
+                    identity: identity,
+                    metrics: LuminanceMetrics(peakNits: peakNits, maxFrameAverageNits: avgNits)
+                ))
             }
             IOObjectRelease(entry)
             entry = IOIteratorNext(iterator)

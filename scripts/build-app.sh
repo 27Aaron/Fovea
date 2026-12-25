@@ -117,6 +117,16 @@ GIT_SHA="$(git -C "${ROOT_DIR}" rev-parse --short=7 HEAD 2>/dev/null || echo dev
 cp "${ICON_FILE}" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "${APP_BUNDLE}/Contents/PkgInfo"
 
+if [[ -x "${ROOT_DIR}/scripts/appintents.sh" ]]; then
+    INTENTS_SCRATCH="${BUILD_BASE}"
+    INTENTS_ARCH="$(uname -m)"
+    if [[ "${UNIVERSAL}" -eq 1 ]]; then
+        INTENTS_SCRATCH="${BUILD_BASE}-arm64"
+        INTENTS_ARCH="arm64"
+    fi
+    "${ROOT_DIR}/scripts/appintents.sh" "${INTENTS_SCRATCH}" "${APP_BUNDLE}" "${INTENTS_ARCH}"
+fi
+
 KEYCHAIN_ARGS=()
 if [[ -n "${CODESIGN_KEYCHAIN:-}" ]]; then
     KEYCHAIN_ARGS=(--keychain "${CODESIGN_KEYCHAIN}")

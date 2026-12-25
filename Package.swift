@@ -53,7 +53,8 @@ let package = Package(
             dependencies: ["FoveaCore"],
             path: "Sources/Fovea",
             linkerSettings: [
-                .linkedFramework("AppKit")
+                .linkedFramework("AppKit"),
+                .linkedFramework("AppIntents")
             ]
         ),
         .executableTarget(

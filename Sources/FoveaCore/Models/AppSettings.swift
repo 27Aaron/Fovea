@@ -24,6 +24,7 @@ public final class AppSettings {
         static let launchAtLogin = "fovea.launchAtLogin"
         static let showOSD = "fovea.showOSD"
         static let autoRestoreAlignmentLayout = "fovea.autoRestoreAlignmentLayout"
+        static let edgeCrossingEnabled = "fovea.edgeCrossingEnabled"
         static let savedAlignmentProfiles = "fovea.savedAlignmentProfiles.v1"
         static let inputHotkeyBindings = "fovea.inputHotkeys.bindings.v1"
         static let inputHotkeyTarget = "fovea.inputHotkeys.target.v1"
@@ -190,6 +191,15 @@ public final class AppSettings {
         set {
             guard newValue != autoRestoreAlignmentLayout else { return }
             defaults.set(newValue, forKey: Keys.autoRestoreAlignmentLayout)
+            postChanged()
+        }
+    }
+
+    public var edgeCrossingEnabled: Bool {
+        get { defaults.object(forKey: Keys.edgeCrossingEnabled) as? Bool ?? false }
+        set {
+            guard newValue != edgeCrossingEnabled else { return }
+            defaults.set(newValue, forKey: Keys.edgeCrossingEnabled)
             postChanged()
         }
     }

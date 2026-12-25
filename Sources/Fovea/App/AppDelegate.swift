@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         MediaKeyService.shared.syncWithSettings()
         AutoBrightnessService.shared.syncWithSettings()
+        EdgeCrossingService.shared.syncWithSettings()
         setupGlobalHotkeys()
         panelViewController?.updateDisplays(DisplayManager.shared.displays)
         scheduleAlignmentProfileAutoRestoreIfNeeded()
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DisplayIdentifierOverlayController.shared.tearDown()
         MediaKeyService.shared.stop()
         AutoBrightnessService.shared.stop()
+        EdgeCrossingService.shared.stop()
         GlobalHotkeyService.shared.stop()
         DisplayManager.shared.prepareForTermination()
 
@@ -452,6 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.scheduleAlignmentProfileAutoRestoreIfNeeded()
                 }
                 AutoBrightnessService.shared.syncWithSettings()
+                EdgeCrossingService.shared.syncWithSettings()
                 self?.panelViewController?.refreshAllCards()
             }
         }

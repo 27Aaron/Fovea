@@ -131,4 +131,43 @@ final class DisplayToolsTests: XCTestCase {
         defaults.set(true, forKey: "fovea.disableKeepAwake")
         XCTAssertTrue(KeepAwakeService.isDisabledByPolicy(defaults: defaults))
     }
+
+    func testEdgeCrossingMathAndReturnOrigin() {
+        let tallLeft = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let smallRight = CGRect(x: 2560, y: 400, width: 1512, height: 982)
+        let displays = [tallLeft, smallRight]
+
+        // Pushing right at y=100 (above smallRight's top at y=400) jumps to (2560, 400).
+        let target = EdgeCrossingMath.target(
+            from: CGPoint(x: 2559.5, y: 100),
+            delta: CGVector(dx: 5, dy: 0),
+            displays: displays
+        )
+        XCTAssertEqual(target, CGPoint(x: 2560, y: 400))
+
+        // Pushing right inside the aligned overlap (y=600) lets macOS handle crossing natively.
+        XCTAssertNil(
+            EdgeCrossingMath.target(
+                from: CGPoint(x: 2559.5, y: 600),
+                delta: CGVector(dx: 5, dy: 0),
+                displays: displays
+            )
+        )
+
+        // Immediately moving back left across the seam returns to original y=100.
+        let tracker = EdgeReturnTracker(
+            origin: CGPoint(x: 2559.5, y: 100),
+            fromRect: tallLeft,
+            landing: CGPoint(x: 2560, y: 400)
+        )
+        XCTAssertEqual(
+            tracker.step(at: CGPoint(x: 2560, y: 400), delta: CGVector(dx: -4, dy: 0)),
+            .back(CGPoint(x: 2559.5, y: 100))
+        )
+        // Moving past 150pt expires the return memory.
+        XCTAssertEqual(
+            tracker.step(at: CGPoint(x: 2750, y: 400), delta: CGVector(dx: -4, dy: 0)),
+            .expire
+        )
+    }
 }

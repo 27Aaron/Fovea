@@ -83,6 +83,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
     private var autoBrightnessRelativeSwitch: NSSwitch?
     private var subZeroDimmingSwitch: NSSwitch?
     private var autoRestoreAlignmentSwitch: NSSwitch?
+    private var edgeCrossingSwitch: NSSwitch?
 
     private var brightnessKeySwitch: NSSwitch?
     private var volumeKeySwitch: NSSwitch?
@@ -323,6 +324,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         autoBrightnessRelativeSwitch = nil
         subZeroDimmingSwitch = nil
         autoRestoreAlignmentSwitch = nil
+        edgeCrossingSwitch = nil
         brightnessKeySwitch = nil
         volumeKeySwitch = nil
         holdBlankSwitch = nil
@@ -472,6 +474,16 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         )
         autoRestoreAlignmentSwitch = autoAlignSwitch
 
+        let (edgeCrossRow, edgeCrossSwitch) = makeSettingRow(
+            iconName: "cursorarrow.motionlines",
+            iconTint: .systemCyan,
+            title: "异形屏边缘平滑穿行",
+            subtitle: "大小屏错位边缘撞墙时自动跃迁至邻屏最近边缘，无需辅助功能权限",
+            isOn: settings.edgeCrossingEnabled,
+            action: #selector(handleEdgeCrossingToggled(_:))
+        )
+        edgeCrossingSwitch = edgeCrossSwitch
+
         stack.addArrangedSubview(launchRow)
         stack.addArrangedSubview(launchHint)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
@@ -490,6 +502,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         stack.addArrangedSubview(subZeroRow)
         stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
         stack.addArrangedSubview(autoAlignRow)
+        stack.addArrangedSubview(FoveaSeparatorView(thickness: 0.5, alpha: 0.08))
+        stack.addArrangedSubview(edgeCrossRow)
 
         for arranged in stack.arrangedSubviews {
             arranged.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -1551,6 +1565,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
         autoBrightnessRelativeSwitch?.isEnabled = settings.autoBrightnessEnabled
         subZeroDimmingSwitch?.state = settings.allowSubZeroDimming ? .on : .off
         autoRestoreAlignmentSwitch?.state = settings.autoRestoreAlignmentLayout ? .on : .off
+        edgeCrossingSwitch?.state = settings.edgeCrossingEnabled ? .on : .off
         brightnessKeySwitch?.state = settings.interceptBrightnessKeys ? .on : .off
         volumeKeySwitch?.state = settings.interceptVolumeKeys ? .on : .off
         holdBlankSwitch?.state = settings.holdBrightnessDownToBlank ? .on : .off
@@ -1648,6 +1663,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate, NSW
 
     @objc private func handleAutoRestoreAlignmentToggled(_ sender: NSSwitch) {
         settings.autoRestoreAlignmentLayout = (sender.state == .on)
+    }
+
+    @objc private func handleEdgeCrossingToggled(_ sender: NSSwitch) {
+        settings.edgeCrossingEnabled = (sender.state == .on)
     }
 
     @objc private func handleOpenSystemDisplaysSettings() {

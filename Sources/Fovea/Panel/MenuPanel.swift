@@ -14,9 +14,13 @@ final class MenuPanel: NSPanel {
     nonisolated(unsafe) private var resignKeyToken: NSObjectProtocol?
     nonisolated(unsafe) private var resignActiveToken: NSObjectProtocol?
     private weak var anchorStatusButton: NSStatusBarButton?
+    private weak var previousFrontmostApp: NSRunningApplication?
+    private var openedAtUptime: TimeInterval = 0
+    private static let misclickGuardSeconds: TimeInterval = 0.25
     private var visibilityGeneration: UInt64 = 0
     private var anchoredTopY: CGFloat?
     private(set) var isDismissing = false
+    nonisolated(unsafe) private var wakeObserverToken: NSObjectProtocol?
 
     var onDismiss: (() -> Void)?
 
@@ -72,7 +76,11 @@ final class MenuPanel: NSPanel {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.isEffectivelyVisible, !self.isDismissSuppressed, self.attachedSheet == nil else {
+                guard let self,
+                      self.isEffectivelyVisible,
+                      !self.isWithinMisclickGuard,
+                      !self.isDismissSuppressed,
+                      self.attachedSheet == nil else {
                     return
                 }
                 self.dismiss()
@@ -85,12 +93,41 @@ final class MenuPanel: NSPanel {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.isEffectivelyVisible, !self.isDismissSuppressed, self.attachedSheet == nil else {
+                guard let self,
+                      self.isEffectivelyVisible,
+                      !self.isWithinMisclickGuard,
+                      !self.isDismissSuppressed,
+                      self.attachedSheet == nil else {
                     return
                 }
                 self.dismiss()
             }
         }
+
+        wakeObserverToken = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.renewPanelSurfaceAfterWake()
+            }
+        }
+    }
+
+    private var isWithinMisclickGuard: Bool {
+        ProcessInfo.processInfo.systemUptime - openedAtUptime < Self.misclickGuardSeconds
+    }
+
+    private func renewPanelSurfaceAfterWake() {
+        guard !isVisible else {
+            invalidateShadow()
+            return
+        }
+        // Reset backing store alpha and shadow after display wake to prevent transparent ghost panels.
+        alphaValue = 1.0
+        hasShadow = true
+        invalidateShadow()
     }
 
     deinit {
@@ -108,6 +145,9 @@ final class MenuPanel: NSPanel {
         }
         if let token = resignActiveToken {
             NotificationCenter.default.removeObserver(token)
+        }
+        if let token = wakeObserverToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
         }
     }
 
@@ -131,18 +171,28 @@ final class MenuPanel: NSPanel {
             NotificationCenter.default.removeObserver(token)
             resignActiveToken = nil
         }
+        if let token = wakeObserverToken {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+            wakeObserverToken = nil
+        }
         orderOut(nil)
     }
 
     func showAnchored(to button: NSStatusBarButton, contentHeight: CGFloat) {
         visibilityGeneration &+= 1
         isDismissing = false
+        openedAtUptime = ProcessInfo.processInfo.systemUptime
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        if frontApp?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousFrontmostApp = frontApp
+        }
         anchorStatusButton = button
         let targetFrame = anchoredFrame(for: button, height: contentHeight)
         anchoredTopY = targetFrame.maxY
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
         if reduceMotion {
+            hasShadow = true
             setFrame(targetFrame, display: true)
             contentViewController?.view.layoutSubtreeIfNeeded()
             alphaValue = 1.0
@@ -152,6 +202,8 @@ final class MenuPanel: NSPanel {
         } else {
             var startFrame = targetFrame
             startFrame.origin.y += 5
+            // Disable WindowServer per-frame alpha shadow recomputation during resize/slide on 120Hz+ displays.
+            hasShadow = false
             setFrame(startFrame, display: true)
             contentViewController?.view.layoutSubtreeIfNeeded()
             alphaValue = 0
@@ -160,12 +212,19 @@ final class MenuPanel: NSPanel {
             makeFirstResponder(nil)
             NSApp.activate(ignoringOtherApps: false)
 
-            NSAnimationContext.runAnimationGroup { ctx in
+            let expectedGen = visibilityGeneration
+            NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.14
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 animator().setFrame(targetFrame, display: true)
                 animator().alphaValue = 1.0
-            }
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.visibilityGeneration == expectedGen else { return }
+                    self.hasShadow = true
+                    self.invalidateShadow()
+                }
+            })
         }
 
         installEventMonitors()
@@ -182,11 +241,19 @@ final class MenuPanel: NSPanel {
         }
 
         if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { ctx in
+            let expectedGen = visibilityGeneration
+            hasShadow = false
+            NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = FoveaMotion.cardExpandDuration
                 ctx.timingFunction = FoveaMotion.silkyDeceleration
                 animator().setFrame(targetFrame, display: true)
-            }
+            }, completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.visibilityGeneration == expectedGen else { return }
+                    self.hasShadow = true
+                    self.invalidateShadow()
+                }
+            })
         } else {
             setFrame(targetFrame, display: true)
         }
@@ -226,6 +293,8 @@ final class MenuPanel: NSPanel {
             isDismissing = false
             orderOut(nil)
             alphaValue = 1.0
+            hasShadow = true
+            handBackFocusIfAppropriate()
             onDismiss?()
             return
         }
@@ -241,9 +310,25 @@ final class MenuPanel: NSPanel {
                 self.isDismissing = false
                 self.orderOut(nil)
                 self.alphaValue = 1.0
+                self.hasShadow = true
+                self.handBackFocusIfAppropriate()
                 self.onDismiss?()
             }
         })
+    }
+
+    private func handBackFocusIfAppropriate() {
+        let hasOtherVisibleWindow = NSApp.windows.contains { win in
+            win !== self && win.isVisible && win.canBecomeKey
+        }
+        guard !hasOtherVisibleWindow, NSApp.isActive else {
+            previousFrontmostApp = nil
+            return
+        }
+        if let app = previousFrontmostApp, !app.isTerminated {
+            _ = app.activate(options: [])
+        }
+        previousFrontmostApp = nil
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -313,14 +398,14 @@ final class MenuPanel: NSPanel {
 
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isVisible, !self.isDismissSuppressed else { return }
+                guard let self, self.isVisible, !self.isWithinMisclickGuard, !self.isDismissSuppressed else { return }
                 if self.attachedSheet != nil { return }
                 self.dismiss()
             }
         }
 
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, self.isVisible, !self.isDismissSuppressed else { return event }
+            guard let self, self.isVisible, !self.isWithinMisclickGuard, !self.isDismissSuppressed else { return event }
             guard let eventWindow = event.window else { return event }
 
             if eventWindow === self { return event }

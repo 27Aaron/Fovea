@@ -12,6 +12,8 @@ final class OSDHUDController {
     private let notificationCenter: NotificationCenter
     private var visibilityGeneration: UInt64 = 0
     private var isFadingOut = false
+    private var isHovering = false
+    private var lastEvent: OSDEvent?
 
     init(settings: AppSettings? = nil, notificationCenter: NotificationCenter = .default) {
         self.settings = settings ?? .shared
@@ -29,7 +31,7 @@ final class OSDHUDController {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [
             .canJoinAllSpaces,
@@ -43,6 +45,13 @@ final class OSDHUDController {
 
         self.panel = panel
         self.hudView = hudView
+
+        hudView.onHoverChanged = { [weak self] hovering in
+            self?.handleHoverChanged(hovering)
+        }
+        hudView.onInteractiveDrag = { [weak self] ratio in
+            self?.handleInteractiveDrag(ratio: ratio)
+        }
 
         startObserving()
     }
@@ -82,6 +91,7 @@ final class OSDHUDController {
     }
 
     func show(event: OSDEvent) {
+        lastEvent = event
         visibilityGeneration &+= 1
         let expectedGeneration = visibilityGeneration
         let desiredWidth = hudView.update(with: event)
@@ -113,10 +123,69 @@ final class OSDHUDController {
             }
         }
 
-        dismissTimer = Timer.scheduledTimer(withTimeInterval: 1.35, repeats: false) { [weak self] _ in
+        if !isHovering {
+            scheduleDismiss(expectedGeneration: expectedGeneration, delay: 1.35)
+        }
+    }
+
+    private func scheduleDismiss(expectedGeneration: UInt64, delay: TimeInterval) {
+        dismissTimer?.invalidate()
+        dismissTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.fadeOut(expectedGeneration: expectedGeneration)
             }
+        }
+    }
+
+    private func handleHoverChanged(_ hovering: Bool) {
+        isHovering = hovering
+        if hovering {
+            dismissTimer?.invalidate()
+            if isFadingOut {
+                isFadingOut = false
+                panel.alphaValue = 1.0
+            }
+        } else if panel.isVisible {
+            let gen = visibilityGeneration
+            scheduleDismiss(expectedGeneration: gen, delay: 0.9)
+        }
+    }
+
+    private func handleInteractiveDrag(ratio: Double) {
+        guard let event = lastEvent else { return }
+        let clamped = min(1.0, max(0.0, ratio))
+        let display = DisplayManager.shared.display(for: event.displayID)
+
+        switch event.kind {
+        case .brightness:
+            guard let display else { return }
+            let target = Int((clamped * Double(max(100, display.maxBrightness))).rounded())
+            BrightnessService.shared.setBrightness(target, for: display)
+            let updated = OSDEvent(
+                kind: .brightness,
+                displayID: display.displayID,
+                displayName: display.name,
+                value: Double(target) / Double(max(100, display.maxBrightness)),
+                isMuted: false,
+                subtitle: target > 100 ? "超亮 \(target)%" : nil
+            )
+            lastEvent = updated
+            _ = hudView.update(with: updated)
+        case .volume, .mute:
+            guard let display else { return }
+            let target = Int((clamped * 100.0).rounded())
+            VolumeService.shared.setVolume(target, for: display)
+            let updated = OSDEvent(
+                kind: target == 0 ? .mute : .volume,
+                displayID: display.displayID,
+                displayName: display.name,
+                value: Double(target) / 100.0,
+                isMuted: target == 0
+            )
+            lastEvent = updated
+            _ = hudView.update(with: updated)
+        case .softwareDimming, .inputSource:
+            break
         }
     }
 
@@ -149,11 +218,15 @@ final class OSDHUDController {
         } ?? NSScreen.main ?? NSScreen.screens.first
 
         guard let screen = targetScreen else { return }
-        let frame = screen.visibleFrame
+        let fullFrame = screen.frame
+        let visibleFrame = screen.visibleFrame
+        let isFullScreenSpace = abs(visibleFrame.height - fullFrame.height) < 4
         let size = panel.frame.size
         let origin = NSPoint(
-            x: round(frame.midX - size.width * 0.5),
-            y: round(frame.minY + max(84, frame.height * 0.11))
+            x: round(visibleFrame.midX - size.width * 0.5),
+            y: isFullScreenSpace
+                ? round(fullFrame.minY + max(96, fullFrame.height * 0.14))
+                : round(visibleFrame.minY + max(84, visibleFrame.height * 0.11))
         )
         panel.setFrameOrigin(origin)
     }
@@ -161,11 +234,69 @@ final class OSDHUDController {
 
 @MainActor
 private final class OSDHUDContentView: NSView {
+    var onHoverChanged: ((Bool) -> Void)?
+    var onInteractiveDrag: ((Double) -> Void)?
+
     private let effectView = NSVisualEffectView()
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let valueLabel = NSTextField(labelWithString: "")
     private let segmentBar = OSDSegmentBarView()
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isDragging = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = hoverTrackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if !isDragging {
+            onHoverChanged?(false)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isDragging = true
+        onHoverChanged?(true)
+        emitDragRatio(for: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragging else { return }
+        emitDragRatio(for: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        isDragging = false
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if !inside {
+            onHoverChanged?(false)
+        }
+    }
+
+    private func emitDragRatio(for event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        let barFrame = segmentBar.frame
+        guard barFrame.width > 4 else { return }
+        let ratio = Double((local.x - barFrame.minX) / barFrame.width)
+        onInteractiveDrag?(min(1.0, max(0.0, ratio)))
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -251,8 +382,12 @@ private final class OSDHUDContentView: NSView {
     private func updateBorderColor() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = self.foveaIsDarkAppearance
+            let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
             foveaWithoutImplicitLayerActions {
                 self.effectView.layer?.borderColor = FoveaColor.glassBorder(isDark: isDark)
+                self.effectView.layer?.backgroundColor = reduceTransparency
+                    ? NSColor.windowBackgroundColor.cgColor
+                    : nil
             }
         }
     }

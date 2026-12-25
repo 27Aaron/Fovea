@@ -22,26 +22,10 @@ final class MenuPanelViewController: NSViewController {
 
     private let headerView = NSView()
     private let countBadge = FoveaBadgeView(text: "0 台", style: .neutral, isPill: true)
-    private let identifyButton = FoveaIconButton(
-        symbolName: "number.square",
-        accessibilityLabel: "识别所有屏幕",
-        tooltip: "在每块屏幕中央短暂显示编号与参数",
-        pointSize: 12,
-        weight: .medium,
-        dimension: 24
-    )
     private let alignButton = FoveaIconButton(
         symbolName: "align.vertical.center",
         accessibilityLabel: "屏幕对齐校准",
         tooltip: "屏幕对齐校准",
-        pointSize: 12,
-        weight: .medium,
-        dimension: 24
-    )
-    private let virtualDisplayButton = FoveaIconButton(
-        symbolName: "plus.rectangle.on.rectangle",
-        accessibilityLabel: "虚拟显示器",
-        tooltip: FoveaL10n.tr("panel.virtual.tooltip", default: "创建或管理独立虚拟屏"),
         pointSize: 12,
         weight: .medium,
         dimension: 24
@@ -54,14 +38,6 @@ final class MenuPanelViewController: NSViewController {
         weight: .medium,
         dimension: 24
     )
-    private let refreshButton = FoveaIconButton(
-        symbolName: "arrow.clockwise",
-        accessibilityLabel: "刷新显示器",
-        tooltip: "重新扫描显示器与状态",
-        pointSize: 12,
-        weight: .medium,
-        dimension: 24
-    )
     private let settingsButton = FoveaIconButton(
         symbolName: "gearshape",
         accessibilityLabel: "偏好设置",
@@ -70,10 +46,10 @@ final class MenuPanelViewController: NSViewController {
         weight: .medium,
         dimension: 24
     )
-    private let quitButton = FoveaIconButton(
-        symbolName: "rectangle.portrait.and.arrow.right",
-        accessibilityLabel: "退出 Fovea",
-        tooltip: "退出 Fovea",
+    private let moreButton = FoveaIconButton(
+        symbolName: "ellipsis.circle",
+        accessibilityLabel: "更多操作",
+        tooltip: "识别屏幕、虚拟显示器、刷新与退出",
         pointSize: 12,
         weight: .medium,
         dimension: 24
@@ -84,9 +60,9 @@ final class MenuPanelViewController: NSViewController {
     private let cardsStack = NSStackView()
     private let combinedBrightnessCard = FoveaCardContainerView()
     private let combinedBrightnessSlider = FoveaPillSlider()
-    private let combinedBrightnessBadge = FoveaBadgeView(text: "同步", style: .neutral, isPill: true, fixedHeight: 24)
+    private let combinedBrightnessModeButton = FoveaActionPillButton(title: "同步", symbolName: nil, height: 24)
     private let systemToolsCard = FoveaCardContainerView()
-    private let darkModeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色"), symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
+    private let darkModeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色模式"), symbolName: "moon.fill", height: FoveaGestalt.actionButtonHeight)
     private let nightShiftToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.night_shift", default: "夜览"), symbolName: "sun.horizon.fill", height: FoveaGestalt.actionButtonHeight)
     private let trueToneToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.true_tone", default: "原彩"), symbolName: "circle.lefthalf.filled", height: FoveaGestalt.actionButtonHeight)
     private let keepAwakeToolButton = FoveaActionPillButton(title: FoveaL10n.tr("panel.tools.keep_awake", default: "防休眠"), symbolName: "cup.and.saucer.fill", height: FoveaGestalt.actionButtonHeight)
@@ -217,14 +193,12 @@ final class MenuPanelViewController: NSViewController {
     }
 
     func resetInteractiveStates() {
-        identifyButton.resetInteractionState()
         alignButton.resetInteractionState()
-        virtualDisplayButton.resetInteractionState()
         presetsButton.resetInteractionState()
-        refreshButton.resetInteractionState()
         settingsButton.resetInteractionState()
-        quitButton.resetInteractionState()
+        moreButton.resetInteractionState()
         combinedBrightnessSlider.resetInteractionState()
+        combinedBrightnessModeButton.resetInteractionState()
         darkModeToolButton.resetInteractionState()
         nightShiftToolButton.resetInteractionState()
         trueToneToolButton.resetInteractionState()
@@ -399,10 +373,15 @@ final class MenuPanelViewController: NSViewController {
         let controlVal = CombinedBrightnessService.shared.groupControlValue(for: physical)
         combinedBrightnessSlider.setExternalValue(controlVal)
         let luminanceActive = CombinedBrightnessService.shared.isLuminanceMatchingActive(for: physical)
-        combinedBrightnessBadge.set(
-            text: luminanceActive ? "尼特" : "同步",
-            style: luminanceActive ? .indigo : .neutral
+        combinedBrightnessModeButton.configure(
+            title: luminanceActive ? "尼特" : "同步",
+            symbolName: nil,
+            active: luminanceActive,
+            accent: .systemIndigo
         )
+        combinedBrightnessModeButton.toolTip = luminanceActive
+            ? "当前按真实亮度（尼特）匹配多屏，点击切换为按比例同步"
+            : "当前按比例同步多屏，点击开启按真实亮度（尼特）匹配"
         combinedBrightnessSlider.toolTip = luminanceActive
             ? "按真实亮度（尼特）同步调节所有显示器亮度"
             : "按比例同步调节所有显示器亮度"
@@ -463,26 +442,17 @@ final class MenuPanelViewController: NSViewController {
         titleLabel.textColor = .labelColor
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        identifyButton.target = self
-        identifyButton.action = #selector(handleIdentify)
-
         alignButton.target = self
         alignButton.action = #selector(handleAlign)
-
-        virtualDisplayButton.target = self
-        virtualDisplayButton.action = #selector(handleVirtualDisplayMenu)
 
         presetsButton.target = self
         presetsButton.action = #selector(handlePresetsMenu)
 
-        refreshButton.target = self
-        refreshButton.action = #selector(handleRefresh)
-
         settingsButton.target = self
         settingsButton.action = #selector(handleSettings)
 
-        quitButton.target = self
-        quitButton.action = #selector(handleQuit)
+        moreButton.target = self
+        moreButton.action = #selector(handleMoreMenu)
 
         let leftStack = NSStackView(views: [brandIcon, titleLabel, countBadge])
         leftStack.orientation = .horizontal
@@ -490,11 +460,11 @@ final class MenuPanelViewController: NSViewController {
         leftStack.spacing = 5
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let rightStack = NSStackView(views: [identifyButton, alignButton, presetsButton, virtualDisplayButton, refreshButton, settingsButton, quitButton])
+        let rightStack = NSStackView(views: [presetsButton, alignButton, settingsButton, moreButton])
         rightStack.orientation = .horizontal
         rightStack.alignment = .centerY
         rightStack.distribution = .gravityAreas
-        rightStack.spacing = 2
+        rightStack.spacing = 4
         rightStack.translatesAutoresizingMaskIntoConstraints = false
 
         let topDivider = FoveaSeparatorView(thickness: 0.5, alpha: 0.08)
@@ -648,9 +618,15 @@ final class MenuPanelViewController: NSViewController {
             }
         }
 
-        combinedBrightnessBadge.widthAnchor.constraint(equalToConstant: FoveaGestalt.trailingBadgeWidth).isActive = true
+        combinedBrightnessModeButton.widthAnchor.constraint(equalToConstant: FoveaGestalt.trailingBadgeWidth).isActive = true
+        combinedBrightnessModeButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.settings.matchBrightnessByLuminance.toggle()
+            let currentDisplays = self.orderedUUIDs.compactMap { self.cardsByUUID[$0]?.display }
+            self.syncCombinedBrightnessSlider(from: currentDisplays)
+        }
 
-        let row = NSStackView(views: [combinedBrightnessSlider, combinedBrightnessBadge])
+        let row = NSStackView(views: [combinedBrightnessSlider, combinedBrightnessModeButton])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = FoveaGestalt.siblingGap
@@ -725,7 +701,7 @@ final class MenuPanelViewController: NSViewController {
 
         darkModeToolButton.isHidden = !cb.darkModeAvailable
         darkModeToolButton.configure(
-            title: "深色",
+            title: FoveaL10n.tr("panel.tools.dark_mode", default: "深色模式"),
             symbolName: cb.darkModeEnabled ? "moon.fill" : "moon",
             active: cb.darkModeEnabled,
             accent: .systemIndigo
@@ -832,7 +808,56 @@ final class MenuPanelViewController: NSViewController {
         syncSystemToolsUI()
     }
 
-    @objc private func handleVirtualDisplayMenu() {
+    @objc private func handleMoreMenu() {
+        let menu = NSMenu()
+
+        let identifyItem = NSMenuItem(
+            title: "识别所有屏幕",
+            action: #selector(handleIdentify),
+            keyEquivalent: ""
+        )
+        identifyItem.target = self
+        identifyItem.image = NSImage(systemSymbolName: "number.square", accessibilityDescription: nil)
+        menu.addItem(identifyItem)
+
+        let virtualItem = NSMenuItem(
+            title: "虚拟显示器",
+            action: nil,
+            keyEquivalent: ""
+        )
+        virtualItem.image = NSImage(systemSymbolName: "plus.rectangle.on.rectangle", accessibilityDescription: nil)
+        virtualItem.submenu = buildVirtualDisplaySubmenu()
+        menu.addItem(virtualItem)
+
+        let refreshItem = NSMenuItem(
+            title: "刷新显示器",
+            action: #selector(handleRefresh),
+            keyEquivalent: ""
+        )
+        refreshItem.target = self
+        refreshItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+        menu.addItem(refreshItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: FoveaL10n.tr("app.menu.quit", default: "退出 Fovea"),
+            action: #selector(handleQuit),
+            keyEquivalent: ""
+        )
+        quitItem.target = self
+        quitItem.image = NSImage(systemSymbolName: "rectangle.portrait.and.arrow.right", accessibilityDescription: nil)
+        menu.addItem(quitItem)
+
+        let token = PanelDismissSuppressor.shared.beginSuppression()
+        defer {
+            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
+            moreButton.reconcileHoverWithPointer()
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: moreButton)
+    }
+
+    private func buildVirtualDisplaySubmenu() -> NSMenu {
         let manager = StandaloneVirtualDisplayManager.shared
         let menu = NSMenu()
 
@@ -912,12 +937,7 @@ final class MenuPanelViewController: NSViewController {
         customItem.target = self
         menu.addItem(customItem)
 
-        let token = PanelDismissSuppressor.shared.beginSuppression()
-        defer {
-            PanelDismissSuppressor.shared.endSuppressionImmediately(token)
-            virtualDisplayButton.reconcileHoverWithPointer()
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -FoveaSpace.x1), in: virtualDisplayButton)
+        return menu
     }
 
     @objc private func handleToggleStandaloneVirtualMenu(_ sender: NSMenuItem) {
@@ -1438,11 +1458,11 @@ final class MenuPanelViewController: NSViewController {
     }
 
     private func reconcileAllHoverStates() {
-        identifyButton.reconcileHoverWithPointer()
+        presetsButton.reconcileHoverWithPointer()
         alignButton.reconcileHoverWithPointer()
-        refreshButton.reconcileHoverWithPointer()
         settingsButton.reconcileHoverWithPointer()
-        quitButton.reconcileHoverWithPointer()
+        moreButton.reconcileHoverWithPointer()
+        combinedBrightnessModeButton.reconcileHoverWithPointer()
         for card in cardsByUUID.values {
             card.reconcileHoverStates()
         }

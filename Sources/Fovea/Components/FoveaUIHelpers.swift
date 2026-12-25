@@ -735,10 +735,10 @@ final class FoveaBadgeView: NSView {
                 switch self.style {
                 case .neutral:
                     let bgAlpha: CGFloat = self.fixedHeight != nil
-                        ? (isDark ? 0.065 : 0.045)
+                        ? (isDark ? 0.035 : 0.028)
                         : (isDark ? 0.085 : 0.055)
                     let fgAlpha: CGFloat = self.fixedHeight != nil
-                        ? (isDark ? 0.58 : 0.50)
+                        ? (isDark ? 0.48 : 0.44)
                         : (isDark ? 0.68 : 0.56)
                     self.layer?.backgroundColor = (isDark ? NSColor.white : NSColor.black)
                         .withAlphaComponent(bgAlpha).cgColor

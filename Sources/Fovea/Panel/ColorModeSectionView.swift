@@ -177,7 +177,7 @@ final class ColorModeSectionView: NSView {
         titleLabel.textColor = .labelColor
         titleLabel.toolTip = FoveaL10n.tr("panel.color.auto_protect_tooltip", default: "唤醒或重连后自动恢复已选色彩模式")
 
-        protectionResetButton.titleText = FoveaL10n.tr("settings.displays.value_auto", default: "自动")
+        protectionResetButton.titleText = FoveaL10n.tr("settings.displays.inputs_reset", default: "重置默认")
         protectionResetButton.toolTip = FoveaL10n.tr("panel.color.reset_auto_tooltip", default: "恢复系统默认色彩模式")
         protectionResetButton.onClick = { [weak self] in
             self?.onResetColorModeToAuto?()
@@ -992,7 +992,7 @@ private final class ColorModeBodyContainerView: NSView {
         clipsToBounds = true
         layer?.cornerRadius = FoveaGestalt.controlRadius
         layer?.cornerCurve = .continuous
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = 0
         layer?.masksToBounds = true
         updateColors()
     }
@@ -1013,9 +1013,8 @@ private final class ColorModeBodyContainerView: NSView {
             let base: NSColor = isDark ? .white : .black
             foveaWithoutImplicitLayerActions {
                 self.layer?.backgroundColor = base
-                    .withAlphaComponent(isDark ? 0.035 : 0.022).cgColor
-                self.layer?.borderColor = base
-                    .withAlphaComponent(isDark ? 0.08 : 0.06).cgColor
+                    .withAlphaComponent(isDark ? 0.045 : 0.03).cgColor
+                self.layer?.borderColor = nil
             }
         }
     }
@@ -1042,14 +1041,18 @@ private struct ColorModeColumnMetrics {
 
         let allModes = compatibleModes + otherRefreshModes.map(\.mode)
         for mode in allModes {
-            let bw = ceil(NSAttributedString(string: mode.bitDepthLabel, attributes: [.font: bitFont]).size().width)
+            let bitLabel = NSTextField(labelWithString: mode.bitDepthLabel)
+            bitLabel.font = bitFont
+            let bw = ceil(bitLabel.fittingSize.width)
             if bw > maxBitW { maxBitW = bw }
 
             let drW: CGFloat
             if mode.isHDR {
                 drW = ceil(FoveaBadgeView(text: mode.dynamicRangeLabel, style: .teal, compact: true).fittingSize.width)
             } else {
-                drW = ceil(NSAttributedString(string: mode.dynamicRangeLabel, attributes: [.font: captionFont]).size().width)
+                let sdrLabel = NSTextField(labelWithString: mode.dynamicRangeLabel)
+                sdrLabel.font = captionFont
+                drW = ceil(sdrLabel.fittingSize.width)
             }
             if drW > maxDRW { maxDRW = drW }
         }
@@ -1058,14 +1061,13 @@ private struct ColorModeColumnMetrics {
             if mode.isFullRange == false {
                 let w = ceil(FoveaBadgeView(text: limitedText, style: .orange, compact: true).fittingSize.width)
                 if w > maxTrailingW { maxTrailingW = w }
-            } else if mode.isFullRange == true, let rangeLabel = mode.rangeLabel {
-                let w = ceil(NSAttributedString(string: rangeLabel, attributes: [.font: captionFont]).size().width)
-                if w > maxTrailingW { maxTrailingW = w }
             }
         }
 
         for entry in otherRefreshModes {
-            let w = ceil(NSAttributedString(string: entry.compactRefreshLabel, attributes: [.font: monoCaptionFont]).size().width)
+            let hzLabel = NSTextField(labelWithString: entry.compactRefreshLabel)
+            hzLabel.font = monoCaptionFont
+            let w = ceil(hzLabel.fittingSize.width)
             if w > maxTrailingW { maxTrailingW = w }
         }
 
@@ -1323,7 +1325,7 @@ private final class ColorModeOptionRowView: NSControl {
             let summary = "\(mode.fullSummary) · \(otherRefreshEntry.allRefreshRatesSummary)"
             setAccessibilityLabel(summary)
             toolTip = summary
-            alphaValue = 0.74
+            alphaValue = 0.90
         } else {
             setAccessibilityLabel(mode.fullSummary)
         }
@@ -1335,17 +1337,17 @@ private final class ColorModeOptionRowView: NSControl {
             leadingSlot.heightAnchor.constraint(equalToConstant: 13)
         ])
 
-        if !isOtherRefreshMode {
+        if !isOtherRefreshMode && isSelectedMode {
             let indicator = NSImageView()
             indicator.image = foveaCenteredSymbolImage(
-                isSelectedMode ? "checkmark.circle.fill" : "circle",
-                pointSize: 11.5,
-                weight: .semibold,
+                "checkmark",
+                pointSize: 10.5,
+                weight: .bold,
                 boxSize: 13,
-                accessibilityDescription: isSelectedMode ? FoveaL10n.tr("panel.card.current_badge", default: "当前") : nil
+                accessibilityDescription: FoveaL10n.tr("panel.card.current_badge", default: "当前")
             )
             indicator.imageScaling = .scaleNone
-            indicator.contentTintColor = isSelectedMode ? .controlAccentColor : .secondaryLabelColor
+            indicator.contentTintColor = .controlAccentColor
             indicator.translatesAutoresizingMaskIntoConstraints = false
             leadingSlot.addSubview(indicator)
             NSLayoutConstraint.activate([
@@ -1358,7 +1360,9 @@ private final class ColorModeOptionRowView: NSControl {
             ofSize: 11.5,
             weight: isSelectedMode ? .semibold : .regular
         )
-        let primaryColor: NSColor = isSelectedMode ? .labelColor : .secondaryLabelColor
+        let primaryColor: NSColor = isSelectedMode
+            ? .labelColor
+            : (isOtherRefreshMode ? FoveaColor.subtleSubtitle : .secondaryLabelColor)
 
         let bitDepthLabel = NSTextField(labelWithString: mode.bitDepthLabel)
         bitDepthLabel.font = primaryFont
@@ -1375,23 +1379,13 @@ private final class ColorModeOptionRowView: NSControl {
 
         var leftViews: [NSView] = [leadingSlot, bitDepthLabel, encodingLabel]
         if !isOtherRefreshMode && mode.isPreferred {
-            let starIcon = NSImageView()
-            starIcon.image = foveaCenteredSymbolImage(
-                "star.fill",
-                pointSize: 9,
-                weight: .semibold,
-                boxSize: 11,
-                accessibilityDescription: FoveaL10n.tr("panel.color.recommended", default: "系统默认")
+            let defaultBadge = FoveaBadgeView(
+                text: FoveaL10n.tr("panel.card.default", default: "默认"),
+                style: .neutral,
+                compact: true
             )
-            starIcon.imageScaling = .scaleNone
-            starIcon.contentTintColor = NSColor.systemOrange.withAlphaComponent(0.85)
-            starIcon.toolTip = FoveaL10n.tr("panel.color.recommended", default: "系统默认")
-            starIcon.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                starIcon.widthAnchor.constraint(equalToConstant: 11),
-                starIcon.heightAnchor.constraint(equalToConstant: 11)
-            ])
-            leftViews.append(starIcon)
+            defaultBadge.toolTip = FoveaL10n.tr("panel.color.recommended", default: "系统默认")
+            leftViews.append(defaultBadge)
         }
 
         let leftStack = NSStackView(views: leftViews)
@@ -1399,7 +1393,7 @@ private final class ColorModeOptionRowView: NSControl {
         leftStack.alignment = .centerY
         leftStack.spacing = 6
         if !isOtherRefreshMode && mode.isPreferred {
-            leftStack.setCustomSpacing(4, after: encodingLabel)
+            leftStack.setCustomSpacing(5, after: encodingLabel)
         }
         leftStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -1413,7 +1407,7 @@ private final class ColorModeOptionRowView: NSControl {
         } else {
             let sdrLabel = NSTextField(labelWithString: mode.dynamicRangeLabel)
             sdrLabel.font = FoveaTypography.microCaption
-            sdrLabel.textColor = .tertiaryLabelColor
+            sdrLabel.textColor = isOtherRefreshMode ? FoveaColor.subtleSubtitle : .secondaryLabelColor
             sdrLabel.setContentHuggingPriority(.required, for: .horizontal)
             drView = sdrLabel
         }
@@ -1424,6 +1418,7 @@ private final class ColorModeOptionRowView: NSControl {
         drSlot.addSubview(drView)
         NSLayoutConstraint.activate([
             drSlot.widthAnchor.constraint(equalToConstant: metrics.dynamicRangeWidth),
+            drView.leadingAnchor.constraint(greaterThanOrEqualTo: drSlot.leadingAnchor),
             drView.trailingAnchor.constraint(equalTo: drSlot.trailingAnchor),
             drView.centerYAnchor.constraint(equalTo: drSlot.centerYAnchor),
             drSlot.heightAnchor.constraint(greaterThanOrEqualTo: drView.heightAnchor)
@@ -1439,7 +1434,7 @@ private final class ColorModeOptionRowView: NSControl {
             if let otherRefreshEntry {
                 let hzLabel = NSTextField(labelWithString: otherRefreshEntry.compactRefreshLabel)
                 hzLabel.font = NSFont.monospacedDigitSystemFont(ofSize: FoveaTypography.microCaption.pointSize, weight: .regular)
-                hzLabel.textColor = .secondaryLabelColor
+                hzLabel.textColor = FoveaColor.subtleSubtitle
                 hzLabel.setContentHuggingPriority(.required, for: .horizontal)
                 trailingContent = hzLabel
             } else if mode.isFullRange == false {
@@ -1450,12 +1445,6 @@ private final class ColorModeOptionRowView: NSControl {
                 )
                 rangeBadge.toolTip = mode.rangeLabel
                 trailingContent = rangeBadge
-            } else if mode.isFullRange == true, let rangeLabel = mode.rangeLabel {
-                let label = NSTextField(labelWithString: rangeLabel)
-                label.font = FoveaTypography.microCaption
-                label.textColor = .tertiaryLabelColor
-                label.setContentHuggingPriority(.required, for: .horizontal)
-                trailingContent = label
             } else {
                 trailingContent = nil
             }
@@ -1464,6 +1453,7 @@ private final class ColorModeOptionRowView: NSControl {
                 trailingContent.translatesAutoresizingMaskIntoConstraints = false
                 trailingSlot.addSubview(trailingContent)
                 NSLayoutConstraint.activate([
+                    trailingContent.leadingAnchor.constraint(greaterThanOrEqualTo: trailingSlot.leadingAnchor),
                     trailingContent.trailingAnchor.constraint(equalTo: trailingSlot.trailingAnchor),
                     trailingContent.centerYAnchor.constraint(equalTo: trailingSlot.centerYAnchor),
                     trailingSlot.heightAnchor.constraint(greaterThanOrEqualTo: trailingContent.heightAnchor)
@@ -1637,7 +1627,7 @@ private final class ColorModeOptionRowView: NSControl {
 private final class ColorModeMiniResetButton: NSControl {
     var onClick: (() -> Void)?
 
-    private let label = NSTextField(labelWithString: FoveaL10n.tr("settings.displays.value_auto", default: "自动"))
+    private let label = NSTextField(labelWithString: FoveaL10n.tr("settings.displays.inputs_reset", default: "重置默认"))
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false
     private var isPressed = false

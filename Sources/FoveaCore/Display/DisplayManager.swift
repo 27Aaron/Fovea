@@ -468,6 +468,7 @@ public final class DisplayManager {
 
     private func handleDisplaysWillSleep() {
         FoveaLog.display.notice("displays going to sleep")
+        DisplayPowerService.shared.setScreensAsleep(true)
         wakeFreezeGate.beginSleep(expectedDisplayCount: displays.filter { !$0.isVirtual }.count)
         wakeRecoveryTask?.cancel()
         onDisplaysWillSleep?(displays)
@@ -503,6 +504,7 @@ public final class DisplayManager {
 
     private func handleDisplaysDidWake() {
         FoveaLog.display.notice("displays woke; scheduling DDC & HiDPI recovery")
+        DisplayPowerService.shared.setScreensAsleep(false)
         wakeFreezeGate.beginWake(at: ProcessInfo.processInfo.systemUptime)
         DDCService.shared.resetFailureStateAfterWake()
         VolumeService.shared.forgetAudioOutputTies()

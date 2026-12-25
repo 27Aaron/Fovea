@@ -591,6 +591,22 @@ public final class DisplayPowerService {
         updatePersistedState(tracked: nextTracked, knownBuiltin: nextKnownBuiltin)
     }
 
+    private struct PeerModeSnapshot: Equatable {
+        let uuid: String
+        let width: Int
+        let height: Int
+        let refreshRate: Double
+        let isHiDPI: Bool
+        let rotation: DisplayRotation
+    }
+
+    private var peerSnapshotsOnDisable: [CGDirectDisplayID: [PeerModeSnapshot]] = [:]
+    public private(set) var screensAsleep: Bool = false
+
+    public func setScreensAsleep(_ asleep: Bool) {
+        screensAsleep = asleep
+    }
+
     public func canDisable(displayID: CGDirectDisplayID) -> Bool {
         DisplayPowerPolicy.canDisable(displayID: displayID, among: currentSnapshots())
     }
@@ -676,18 +692,24 @@ public final class DisplayPowerService {
                 return false
             }
 
-            let committed = Self.commitDisplayEnabled(displayID, enabled: enabled, option: .forSession)
+            let peerSnapshots: [PeerModeSnapshot] = enabled ? [] : Self.capturePeerSnapshots(excluding: displayID)
+
+            let committed = await Self.commitDisplayEnabledAsync(displayID, enabled: enabled, option: .forSession)
             if committed {
                 var nextTracked = trackedDisabledIDs
                 if enabled {
                     nextTracked.remove(displayID)
                     returnInputByDisplayID.removeValue(forKey: displayID)
+                    peerSnapshotsOnDisable.removeValue(forKey: displayID)
                     if userInitiated && knownBuiltinIDs.contains(displayID) {
                         let externalCount = DisplayManager.shared.displays.filter { !$0.isVirtual && !$0.isBuiltin }.count
                         dockedBuiltinPolicy.noteManualBuiltinEnable(externalCount: externalCount)
                     }
                 } else {
                     nextTracked.insert(displayID)
+                    if !peerSnapshots.isEmpty {
+                        peerSnapshotsOnDisable[displayID] = peerSnapshots
+                    }
                     if let returnInputCode, returnInputCode != 0 {
                         returnInputByDisplayID[displayID] = returnInputCode
                     }
@@ -695,6 +717,12 @@ public final class DisplayPowerService {
                 updatePersistedState(tracked: nextTracked, knownBuiltin: knownBuiltinIDs)
                 FoveaLog.display.notice("Display soft power updated: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
                 DisplayManager.shared.refreshDisplays()
+                if !enabled && !peerSnapshots.isEmpty {
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        await Self.restorePeerSnapshotsIfDrifted(peerSnapshots)
+                    }
+                }
             } else {
                 FoveaLog.display.error("Display soft power failed: id=\(displayID, privacy: .public) enabled=\(enabled, privacy: .public)")
             }
@@ -744,6 +772,10 @@ public final class DisplayPowerService {
                     try? await Task.sleep(nanoseconds: delayNs)
                 }
                 guard !Task.isCancelled else { return }
+                guard !self.screensAsleep else {
+                    FoveaLog.display.debug("Skipping headless recovery check while displays are asleep")
+                    return
+                }
 
                 let snapshots = self.currentSnapshots()
                 let clamshellClosed = Self.isClamshellClosed()
@@ -771,30 +803,26 @@ public final class DisplayPowerService {
         }
     }
 
+    /// Emergency recovery bypasses normal transition serialization and DDC holds so stuck I2C never blocks black-screen rescue.
     public func performHeadlessRecovery(
         currentSnapshots: [DisplayPowerSnapshot]? = nil,
         allowPermanentBuiltinFallback: Bool = false
     ) async -> HeadlessRecoveryReport {
-        await withSerializedTransition {
-            let snapshots = currentSnapshots ?? self.currentSnapshots()
-            let targets = DisplayPowerPolicy.headlessRecoveryTargets(
-                displays: snapshots,
-                trackedDisabledIDs: trackedDisabledIDs,
-                knownBuiltinIDs: knownBuiltinIDs
-            )
-            guard !targets.isEmpty else {
-                return HeadlessRecoveryReport(targets: [], attempts: [], activatedDisplayID: nil)
-            }
-
-            let releaseDDC = await DDCService.shared.hold()
-            defer { releaseDDC() }
-
-            return await performHeadlessRecoveryLocked(
-                snapshots: snapshots,
-                targets: targets,
-                allowPermanentBuiltinFallback: allowPermanentBuiltinFallback
-            )
+        let snapshots = currentSnapshots ?? self.currentSnapshots()
+        let targets = DisplayPowerPolicy.headlessRecoveryTargets(
+            displays: snapshots,
+            trackedDisabledIDs: trackedDisabledIDs,
+            knownBuiltinIDs: knownBuiltinIDs
+        )
+        guard !targets.isEmpty else {
+            return HeadlessRecoveryReport(targets: [], attempts: [], activatedDisplayID: nil)
         }
+
+        return await performHeadlessRecoveryLocked(
+            snapshots: snapshots,
+            targets: targets,
+            allowPermanentBuiltinFallback: allowPermanentBuiltinFallback
+        )
     }
 
     private func performHeadlessRecoveryLocked(
@@ -1124,7 +1152,90 @@ public final class DisplayPowerService {
         return firstPhysicalExternal
     }
 
-    private static func commitDisplayEnabled(
+    private static func capturePeerSnapshots(excluding targetDisplayID: CGDirectDisplayID) -> [PeerModeSnapshot] {
+        DisplayManager.shared.displays.compactMap { display in
+            guard display.displayID != targetDisplayID,
+                  !display.isVirtual,
+                  let mode = display.currentMode else {
+                return nil
+            }
+            return PeerModeSnapshot(
+                uuid: display.displayUUID,
+                width: mode.width,
+                height: mode.height,
+                refreshRate: mode.refreshRate,
+                isHiDPI: mode.isHiDPI,
+                rotation: display.rotation
+            )
+        }
+    }
+
+    private static func restorePeerSnapshotsIfDrifted(_ snapshots: [PeerModeSnapshot]) async {
+        let live = DisplayManager.shared.displays
+        for snap in snapshots {
+            guard let display = live.first(where: { $0.displayUUID == snap.uuid }) else { continue }
+            if display.rotation != snap.rotation && ResolutionService.shared.canRotate(display) {
+                _ = await ResolutionService.shared.setRotation(snap.rotation, for: display)
+            }
+            let current = display.currentMode
+            let drifted = current == nil
+                || current?.width != snap.width
+                || current?.height != snap.height
+                || current?.isHiDPI != snap.isHiDPI
+            if drifted {
+                let candidates = display.availableModes.filter {
+                    !$0.isVirtualMirrorStop && $0.width == snap.width && $0.height == snap.height
+                }
+                let pool = candidates.filter { $0.isHiDPI == snap.isHiDPI }
+                let chosen = (pool.isEmpty ? candidates : pool).min {
+                    abs($0.refreshRate - snap.refreshRate) < abs($1.refreshRate - snap.refreshRate)
+                }
+                if let chosen {
+                    _ = await ResolutionService.shared.applyMode(chosen, to: display)
+                }
+            }
+        }
+    }
+
+    private nonisolated static func commitDisplayEnabledAsync(
+        _ displayID: CGDirectDisplayID,
+        enabled: Bool,
+        option: CGConfigureOption,
+        timeout: TimeInterval = 10.0
+    ) async -> Bool {
+        let finished = DispatchSemaphore(value: 0)
+        final class BoolBox: @unchecked Sendable { var value = false }
+        let box = BoolBox()
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let committed = commitDisplayEnabled(displayID, enabled: enabled, option: option)
+            let isActiveNow = CGHelpers.activeDisplays().contains(displayID)
+            let isOnlineNow = CGHelpers.onlineDisplays().contains(displayID)
+            if enabled {
+                box.value = committed || isActiveNow
+            } else {
+                box.value = committed && (!isActiveNow || !isOnlineNow)
+            }
+            finished.signal()
+        }
+
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let waited = finished.wait(timeout: .now() + max(0.5, timeout))
+                if waited == .timedOut {
+                    FoveaLog.display.error(
+                        "Display power commit timed out after \(Int(timeout), privacy: .public)s for display \(displayID, privacy: .public)"
+                    )
+                    let activeNow = CGHelpers.activeDisplays().contains(displayID)
+                    continuation.resume(returning: enabled ? activeNow : !activeNow)
+                } else {
+                    continuation.resume(returning: box.value)
+                }
+            }
+        }
+    }
+
+    private nonisolated static func commitDisplayEnabled(
         _ displayID: CGDirectDisplayID,
         enabled: Bool,
         option: CGConfigureOption

@@ -4,121 +4,161 @@
 
 <p><img src="https://raw.githubusercontent.com/27Aaron/27Aaron/main/assets/dividers/laser.svg" width="520" alt="" /></p>
 
-<p><strong>macOS 菜单栏显示器管理工具</strong></p>
-
-<p>亮度与音量 · 输入源切换 · 原生与虚拟 HiDPI · 色彩模式 · 实屏边缘对齐 · 副屏开关</p>
-
 <p>
-  <a href="https://github.com/27Aaron/Fovea/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=F2F2F4&labelColor=1B1B1D&color=8BC799" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /><img alt="CI Status" src="https://img.shields.io/github/actions/workflow/status/27Aaron/Fovea/ci.yml?branch=main&label=CI&style=for-the-badge&logo=githubactions&logoColor=2B2A2C&labelColor=F7F2EE&color=3D8051" /></picture></a>
-  <a href="#下载与安装"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/macOS-14.0%2B-F29A94?style=for-the-badge&logo=apple&logoColor=F2F2F4&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/macOS-14.0%2B-CE514F?style=for-the-badge&logo=apple&logoColor=2B2A2C&labelColor=F7F2EE" /><img alt="macOS 14.0+" src="https://img.shields.io/badge/macOS-14.0%2B-CE514F?style=for-the-badge&logo=apple&logoColor=2B2A2C&labelColor=F7F2EE" /></picture></a>
-  <a href="#构建与打包"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-F29A94?style=for-the-badge&logo=macos&logoColor=8BC799&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-CE514F?style=for-the-badge&logo=macos&logoColor=3D8051&labelColor=F7F2EE" /><img alt="arch arm64 | x86_64" src="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-CE514F?style=for-the-badge&logo=macos&logoColor=3D8051&labelColor=F7F2EE" /></picture></a>
-  <a href="https://www.swift.org"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/lang-Swift-F29A94?style=for-the-badge&logo=swift&logoColor=F2C478&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/lang-Swift-CE514F?style=for-the-badge&logo=swift&logoColor=B8781C&labelColor=F7F2EE" /><img alt="lang Swift" src="https://img.shields.io/badge/lang-Swift-CE514F?style=for-the-badge&logo=swift&logoColor=B8781C&labelColor=F7F2EE" /></picture></a>
-  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-GPL--3.0-F29A94?style=for-the-badge&logo=opensourceinitiative&logoColor=84CCCA&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/license-GPL--3.0-CE514F?style=for-the-badge&logo=opensourceinitiative&logoColor=2E8088&labelColor=F7F2EE" /><img alt="GPL-3.0 License" src="https://img.shields.io/badge/license-GPL--3.0-CE514F?style=for-the-badge&logo=opensourceinitiative&logoColor=2E8088&labelColor=F7F2EE" /></picture></a>
+  <strong>English</strong> &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-[核心特性](#核心特性) &nbsp;·&nbsp; [下载与安装](#下载与安装) &nbsp;·&nbsp; [操作指南](#操作指南) &nbsp;·&nbsp; [权限与兼容性](#权限与兼容性) &nbsp;·&nbsp; [构建与打包](#构建与打包) &nbsp;·&nbsp; [目录结构](#目录结构)
+<p>
+  <strong>Native macOS menu bar display manager built with pure Swift and AppKit, with zero third-party dependencies.</strong>
+</p>
+
+<p>
+  <a href="https://github.com/27Aaron/Fovea/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/github/v/release/27Aaron/Fovea?style=for-the-badge&label=release&color=84CCCA&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/github/v/release/27Aaron/Fovea?style=for-the-badge&label=release&color=2E8088&labelColor=F7F2EE" /><img alt="Latest Release" src="https://img.shields.io/github/v/release/27Aaron/Fovea?style=for-the-badge&label=release&color=2E8088&labelColor=F7F2EE" /></picture></a>
+  <a href="#download--install"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/macOS-14.0%2B-F29A94?style=for-the-badge&logo=apple&logoColor=F2F2F4&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/macOS-14.0%2B-CE514F?style=for-the-badge&logo=apple&logoColor=2B2A2C&labelColor=F7F2EE" /><img alt="macOS 14.0+" src="https://img.shields.io/badge/macOS-14.0%2B-CE514F?style=for-the-badge&logo=apple&logoColor=2B2A2C&labelColor=F7F2EE" /></picture></a>
+  <a href="#build--package"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-8BC799?style=for-the-badge&logo=macos&logoColor=F2F2F4&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-3D8051?style=for-the-badge&logo=macos&logoColor=2B2A2C&labelColor=F7F2EE" /><img alt="arch arm64 | x86_64" src="https://img.shields.io/badge/arch-arm64%20%7C%20x86__64-3D8051?style=for-the-badge&logo=macos&logoColor=2B2A2C&labelColor=F7F2EE" /></picture></a>
+  <a href="https://www.swift.org"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/lang-Swift-F2C478?style=for-the-badge&logo=swift&logoColor=F2F2F4&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/lang-Swift-B8781C?style=for-the-badge&logo=swift&logoColor=2B2A2C&labelColor=F7F2EE" /><img alt="Swift" src="https://img.shields.io/badge/lang-Swift-B8781C?style=for-the-badge&logo=swift&logoColor=2B2A2C&labelColor=F7F2EE" /></picture></a>
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://img.shields.io/badge/license-GPL--3.0-84CCCA?style=for-the-badge&logo=opensourceinitiative&logoColor=F2F2F4&labelColor=1B1B1D" /><source media="(prefers-color-scheme: light)" srcset="https://img.shields.io/badge/license-GPL--3.0-2E8088?style=for-the-badge&logo=opensourceinitiative&logoColor=2B2A2C&labelColor=F7F2EE" /><img alt="GPL-3.0 License" src="https://img.shields.io/badge/license-GPL--3.0-2E8088?style=for-the-badge&logo=opensourceinitiative&logoColor=2B2A2C&labelColor=F7F2EE" /></picture></a>
+</p>
+
+[Features](#features) &nbsp;·&nbsp; [Download & Install](#download--install) &nbsp;·&nbsp; [CLI & Shortcuts](#cli--shortcuts) &nbsp;·&nbsp; [Usage](#usage) &nbsp;·&nbsp; [Permissions](#permissions--compatibility) &nbsp;·&nbsp; [Build](#build--package)
 
 </div>
 
-## 核心特性
+## Features
 
-- **亮度、夜间调光与软熄屏**：内置屏与 Apple 显示器走系统原生调光，外接屏通过 DDC/CI 调节硬件亮度（不支持时回退 Gamma）；低于 0% 时继续软件调暗，外接屏在 1% 下长按亮度减 3 秒进入软熄屏。
-- **硬件音量与输入源切换**：通过 DDC/CI 调节外接屏音量并静音；切换 HDMI / DisplayPort / USB-C 输入源，可自定义 VCP `0x60` 端口码并绑定全局切换快捷键。
-- **HiDPI 与分辨率**：列出系统可用及隐藏缩放分辨率与刷新率（含 VRR）；提供写入系统 Override（可软重连）与虚拟屏免重启镜像两种 HiDPI 方案，切换时保持原有排布。
-- **色彩模式与 GPU 抖色**：按当前时序切换位深、RGB / YCbCr、全/有限范围及 SDR / HDR10，开启保护后在重连或切分辨率时自动恢复；Apple Silicon 可开关硬件 GPU 抖色。
-- **实屏光学边缘对齐**：在屏幕接缝两侧绘制厘米标尺与跨屏激光引导线，可拖拽或用方向键微调、撤销/重做、校准物理对角线，并按多屏组合自动恢复已保存排列。
-- **副屏电源与识别**：按屏幕开关物理副屏，拦截关闭最后一块物理屏并在无头状态下自动恢复；右键菜单可呼出全屏编号识别浮层。
-- **菜单栏与诊断更新**：纯 Swift + AppKit、零第三方依赖，常驻菜单栏；含媒体键接管、悬浮 OSD、开机自启、日志导出与应用内检查更新。
+- **Brightness, HDR & Luminance Matching**: Native DisplayServices control for built-in and Apple displays; DDC/CI (`IOAVService` on Apple Silicon, I2C on Intel) with Gamma fallback for external monitors. Includes smooth transitions, per-display HDR toggle, EDR extra brightness boost, auto-brightness sync, combined multi-display nits matching, live nit readouts with manual peak calibration, sub-zero night dimming, and 3-second hold-to-soft-blank.
+- **Hardware Volume & Input Switching**: DDC/CI hardware volume and mute with CoreAudio output routing; VCP `0x60` HDMI / DisplayPort / USB-C input switching, custom port codes, and KVM input-switch disconnect handling.
+- **Resolution, Scaling & HiDPI**: Stepped scaling slider, hidden resolution and refresh-rate listing (including VRR), rotation, set-as-main-display, built-in notch hiding, atomic native HiDPI override with soft-reconnect, and reboot-free virtual HiDPI mirroring that preserves multi-display geometry.
+- **Color Mode, ICC & GPU Dithering**: Switch external display bit depth, RGB / YCbCr encoding, full / limited range, and SDR / HDR10 with protected restore across wake and reconnect. Includes ICC color profiles, Apple reference presets, and Apple Silicon GPU dithering toggle.
+- **Optical Screen-Edge Alignment**: Zero-Accessibility alignment overlay with centimeter rulers, dual-bright seam laser guide, drag or arrow-key nudging, undo/redo, EDID or manual physical diagonal calibration, smooth cursor edge crossing, and automatic layout restore per display topology.
+- **Multi-Display Presets & Virtual Displays**: Save, apply, and update multi-display presets; create standalone virtual displays; toggle external display soft power with anti-blackout guard and docked built-in shutoff.
+- **System Tools, HUD & 11 Locales**: Pinned Dark Mode, Night Shift, True Tone, and Keep-Awake bar; menu bar scroll-to-dim; interactive glass brightness OSD, hotkey toasts, and telemetry-rich screen identifier cards; localized in 11 languages (`de`, `en`, `es`, `fr`, `it`, `ja`, `ko`, `pt-BR`, `ru`, `zh-Hans`, `zh-Hant`).
+- **Automation, Logging & Updates**: Local Unix-socket IPC server, `foveactl` CLI with AI agent skill installer, Apple Shortcuts (`AppIntents`), sanitized rolling diagnostic logs, and in-app GitHub Releases updater with SHA-256 and signature checks.
 
-## 下载与安装
+## Download & Install
 
-运行环境要求 **macOS 14.0 及以上**，同时提供 Apple Silicon (`arm64`) 与 Intel (`x86_64`) 通用二进制。
+Requires **macOS 14.0 or later**. Universal binaries ship for Apple Silicon (`arm64`) and Intel (`x86_64`).
 
-1. 前往 [GitHub Releases](https://github.com/27Aaron/Fovea/releases) 下载最新版本的 `Fovea-<version>-macOS.dmg`（或 `.zip`）。
-2. 将 `Fovea.app` 拖入 `/Applications` 文件夹并启动。
-3. 后续更新可在「偏好设置 → 常规 → 检查更新」中下载校验并覆盖安装。
+1. Download `Fovea-<version>-macOS.dmg` (or `.zip`) from [GitHub Releases](https://github.com/27Aaron/Fovea/releases/latest).
+2. Drag `Fovea.app` into `/Applications` and launch it.
+3. Update in place anytime via **Settings → General → Check for Updates**.
 
 > [!NOTE]
-> 发布包采用临时签名（未经 Apple 公证），首次打开如提示“无法验证开发者”或“已损坏”，在终端移除隔离属性后重新打开即可：
+> Release builds are ad-hoc signed (not notarized by Apple). If Gatekeeper warns that the app is damaged or from an unverified developer on first launch, clear the quarantine attribute and reopen:
 >
 > ```bash
 > xattr -cr /Applications/Fovea.app
 > ```
 
-## 操作指南
+## CLI & Shortcuts
 
-### 菜单栏与快捷键
-
-| 操作 | 触发方式 | 说明 |
-| --- | --- | --- |
-| 打开面板 | 左键点击菜单栏图标 | 默认展开当前屏幕卡片；悬停或点击卡片切换展开项 |
-| 快捷菜单 | 右键或 <kbd>Control</kbd> + 点击菜单栏图标 | 识别所有屏幕、屏幕对齐校准、刷新显示器 <kbd>⌘R</kbd>、偏好设置 <kbd>⌘,</kbd>、退出 <kbd>⌘Q</kbd> |
-| 静音切换 | 点击音量滑块左侧喇叭图标 | 记忆静音前音量，再次点击恢复 |
-| 调节亮度 | <kbd>F1</kbd> / <kbd>F2</kbd>（外接键盘 <kbd>F14</kbd> / <kbd>F15</kbd>） | 调节鼠标所在屏幕亮度并显示 OSD；按住 <kbd>⌥</kbd> 临时透传系统 |
-| 外接屏软熄屏 | 亮度降至 `1%` 后松手，再长按亮度减 `3s` | 仅在关闭“低于 0% 夜间调光”时生效；轻按亮度键立即恢复 |
-| 调节音量与静音 | <kbd>F10</kbd> / <kbd>F11</kbd> / <kbd>F12</kbd> | 默认输出为支持 DDC 的外接显示器时直接控制硬件音量 |
-| 精细步进 | <kbd>⌥</kbd> + <kbd>⇧</kbd> + 亮度或音量键 | 以更小步长微调当前屏幕亮度或音量 |
-| 全局信号源切换 | 「偏好设置 → 快捷键」自定义组合键 | 可作用于光标所在屏、全部外接屏或指定屏幕 |
-
-### 屏幕对齐校准
-
-| 操作 | 触发方式 | 说明 |
-| --- | --- | --- |
-| 拖拽对齐 | 拖动接缝处的蓝边 | 沿接缝移动副屏，按住 <kbd>⌥</kbd> 临时禁用磁性吸附 |
-| 方向键微调 | <kbd>↑</kbd> / <kbd>↓</kbd> 或 <kbd>←</kbd> / <kbd>→</kbd> | 默认每次 `2 pt`；按住 <kbd>⌥</kbd> 为 `1 pt`，按住 <kbd>⇧</kbd> 为 `16 pt` |
-| 快捷操作 | <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd>、<kbd>Tab</kbd>、<kbd>Space</kbd> | 快速顶/左、居中、底/右对齐；<kbd>Tab</kbd> 切换多接缝；按住 <kbd>Space</kbd> 临时透视桌面 |
-| 撤销与重做 | <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | 多步撤销与重做，控制条支持恢复已保存排列、互换位置与内联英寸校准 |
-| 保存或取消 | <kbd>Return</kbd> / <kbd>Esc</kbd> | <kbd>Return</kbd> 永久写入并记忆当前多屏配置；<kbd>Esc</kbd> 放弃修改并还原原始排列 |
-
-> [!TIP]
-> 在「偏好设置 → 显示器高级」中可按显示器单独关闭 DDC、禁用或强制开启只写模式 DDC 音量、管理 VCP `0x60` 端口列表及校准物理对角线尺寸；底部可直接「复制诊断」或「导出日志」用于排查。
-
-## 权限与兼容性
-
-- **辅助功能**：仅键盘亮度键与音量键接管需要；菜单栏控制、全局信号源快捷键与屏幕对齐校准均无需此权限。
-- **管理员密码**：仅开启或移除原生 HiDPI Override 时写入 `/Library/Displays/Contents/Resources/Overrides/` 需要；其余功能均无需管理员权限。
-- **系统兼容性**：部分硬件能力依赖 macOS 私有接口，已在 macOS 14+ 验证；若在后续系统版本出现异常，可附带导出日志提交 [Issue](https://github.com/27Aaron/Fovea/issues)。
-
-## 构建与打包
-
-从源码编译与运行测试需要完整版 Xcode（macOS 14.0+ SDK）。
+Fovea bundles a local CLI (`foveactl`) that talks to the running app over a private Unix socket, plus native **Apple Shortcuts** actions (`AppIntents`).
 
 ```bash
-./scripts/build-app.sh              # 构建当前架构 Release .app（输出至 dist/Fovea.app）
-./scripts/build-app.sh --universal  # 构建 arm64 + x86_64 通用二进制 .app
-./scripts/install-app.sh            # 构建并原子替换安装至 /Applications/Fovea.app
-./scripts/build-dmg.sh --universal  # 构建并打包通用二进制 .dmg
-./scripts/package-release.sh        # 打包通用二进制 .zip + .dmg + SHA256SUMS.txt
+# Link foveactl onto PATH (optional)
+ln -sf /Applications/Fovea.app/Contents/MacOS/foveactl /usr/local/bin/foveactl
+
+# Inspect displays, presets, and system tools as JSON
+foveactl --json status
+
+# Adjust brightness, switch DDC input, apply a preset, or keep awake
+foveactl brightness set 75 --display external
+foveactl input set HDMI2 --display external
+foveactl preset apply "Work"
+foveactl keep-awake on 2h
+
+# Install the bundled Fovea skill for Claude Code or Codex
+foveactl skill install claude
+foveactl skill install codex
+```
+
+Run `foveactl --help` to view all commands (`brightness`, `volume`, `input`, `hdr`, `boost`, `rotation`, `main`, `notch`, `power`, `preset`, `virtual`, `dark-mode`, `night-shift`, `true-tone`, `keep-awake`, `refresh`).
+
+## Usage
+
+### Menu Bar & Shortcuts
+
+| Action | Trigger | Behavior |
+| --- | --- | --- |
+| Open panel | Left-click menu bar icon | Expands the active display card; click a card header to expand or collapse details |
+| Quick brightness | Scroll on menu bar icon | Adjusts display brightness directly without opening the panel |
+| Context menu | Right-click or <kbd>Control</kbd> + click icon | Identify Displays, Align Displays, Refresh Displays (<kbd>⌘R</kbd>), Settings (<kbd>⌘,</kbd>), Quit (<kbd>⌘Q</kbd>) |
+| Mute toggle | Click speaker icon on volume slider | Remembers previous volume and restores on second click |
+| Brightness keys | <kbd>F1</kbd> / <kbd>F2</kbd> (external <kbd>F14</kbd> / <kbd>F15</kbd>) | Adjusts target display with interactive glass OSD; hold <kbd>⌥</kbd> for built-in display |
+| External soft-blank | Lower brightness to `1%`, release, hold <kbd>F1</kbd> `3s` | Active when sub-zero night dimming is off; press a brightness key to wake |
+| Volume & mute keys | <kbd>F10</kbd> / <kbd>F11</kbd> / <kbd>F12</kbd> | Controls DDC hardware volume when output routes to a supported external display |
+| Fine step | <kbd>⌥</kbd> + <kbd>⇧</kbd> + brightness / volume key | Adjusts brightness or volume in finer increments |
+| Global hotkeys | **Settings → Shortcuts** | Zero-Accessibility shortcuts for brightness, volume, mute, presets, and DDC inputs |
+
+### Screen-Edge Alignment
+
+| Action | Trigger | Behavior |
+| --- | --- | --- |
+| Drag seam | Drag blue seam edge | Moves secondary display along the seam; hold <kbd>⌥</kbd> to disable snap |
+| Arrow nudge | <kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>←</kbd> / <kbd>→</kbd> | Steps `2 pt` by default; <kbd>⌥</kbd> for `1 pt`, <kbd>⇧</kbd> for `16 pt` |
+| Quick align & view | <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd>, <kbd>Tab</kbd>, <kbd>Space</kbd> | Align top/center/bottom (or left/center/right); <kbd>Tab</kbd> cycles seams (3+ displays); hold <kbd>Space</kbd> to hide guides |
+| Undo & redo | <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> | Multi-step history; HUD also supports swap, revert/restore saved layout, and diagonal calibration |
+| Commit or cancel | <kbd>Return</kbd> / <kbd>Esc</kbd> | <kbd>Return</kbd> saves and remembers layout per display set; <kbd>Esc</kbd> discards changes |
+
+> [!TIP]
+> Under **Settings → Displays**, configure per-display DDC dimming and hardware volume modes, calibrate peak nits and physical diagonal size, manage VCP `0x60` input ports, or copy/export sanitized diagnostics.
+
+## Permissions & Compatibility
+
+- **Accessibility**: Required only for intercepting system brightness and volume media keys. Menu bar controls, global hotkeys, `foveactl`, Shortcuts, and screen alignment work without it.
+- **Administrator Password**: Required only when installing or removing native HiDPI Override files under `/Library/Displays/Contents/Resources/Overrides/`.
+- **System Compatibility**: Verified on macOS 14+. Some hardware features rely on private macOS display frameworks; if behavior changes after an OS update, attach exported logs in an [Issue](https://github.com/27Aaron/Fovea/issues).
+
+<details>
+<summary>Troubleshooting & FAQ</summary>
+
+- **External brightness or volume does not respond**: Confirm DDC/CI is enabled in your monitor's OSD menu. Some USB-C hubs, DisplayLink docks, and M1/M2 HDMI adapters block DDC/CI; switch the display's dimming mode to software dimming under **Settings → Displays** if needed.
+- **Accessibility permission resets after local rebuilds**: Run `./scripts/setup-signing.sh local-cert` once to sign local builds with a persistent self-signed certificate so macOS preserves Accessibility grants.
+- **Verify release integrity**: Compare downloaded files against the `SHA256SUMS.txt` asset attached to every GitHub Release (`shasum -a 256 -c SHA256SUMS.txt`).
+
+</details>
+
+## Build & Package
+
+Building and running tests from source requires full Xcode (macOS 14.0+ SDK).
+
+```bash
+./scripts/build-app.sh              # Build Release .app for host architecture (dist/Fovea.app)
+./scripts/build-app.sh --universal  # Build universal arm64 + x86_64 .app
+./scripts/install-app.sh            # Build and atomically replace /Applications/Fovea.app
+./scripts/build-dmg.sh --universal  # Build and package universal .dmg
+./scripts/package-release.sh        # Package universal .zip + .dmg + SHA256SUMS.txt
 ```
 
 <details>
-<summary>展开校验、测试、签名与开发命令</summary>
+<summary>Lint, test, signing, and development commands</summary>
 
-若 `xcode-select` 默认指向 Command Line Tools，先指定 `DEVELOPER_DIR`：
+If `xcode-select` points to Command Line Tools, set `DEVELOPER_DIR` first:
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-./scripts/lint.sh                   # 静态与架构策略校验
-./scripts/lint.sh --full            # 完整校验 + 单元测试 + 双架构编译
-swift build                         # 编译 Debug 版本
-swift test                          # 运行全部单元测试
-swift build --arch x86_64           # 交叉编译 Intel 架构
-./scripts/setup-signing.sh local-cert  # 创建本地自签名证书以保留辅助功能授权
+./scripts/lint.sh                      # Static, architecture, and localization catalog checks
+./scripts/lint.sh --full               # Full checks + unit tests + arm64 & x86_64 builds
+swift build                            # Debug build
+swift test                             # Run all unit tests
+swift build --arch x86_64              # Cross-compile for Intel
+./scripts/setup-signing.sh local-cert  # Create local signing cert to preserve TCC grants
 ```
 
 </details>
 
-## 目录结构
+## Repository Layout
 
-| 路径 | 说明 |
+| Path | Description |
 | --- | --- |
-| [`Sources/CFoveaBridge/`](Sources/CFoveaBridge/) | CoreGraphics、SkyLight 与 ARM64 `IOAVService` C/ObjC 桥接声明 |
-| [`Sources/FoveaCore/`](Sources/FoveaCore/) | 共享数据模型、DDC/CI 与音频控制、HiDPI / 虚拟屏 / 色彩模式 / 对齐引擎与自动更新 |
-| [`Sources/Fovea/`](Sources/Fovea/) | 菜单栏面板、胶囊滑块、悬浮 OSD、实屏对齐叠加层与偏好设置窗口 |
-| [`Tests/FoveaCoreTests/`](Tests/FoveaCoreTests/) | 核心协议、HiDPI、对齐几何、日志更新与架构守卫单元测试 |
-| [`scripts/`](scripts/) | 静态校验（`lint.sh`）、图标生成、签名配置、`.app` / `.dmg` / Release 打包脚本 |
-| [`Resources/`](Resources/) | `Info.plist` 与应用图标 `AppIcon.icns` |
+| [`Sources/CFoveaBridge/`](Sources/CFoveaBridge/) | C/ObjC bridge declarations for CoreGraphics, SkyLight, and ARM64 `IOAVService` |
+| [`Sources/FoveaCore/`](Sources/FoveaCore/) | Shared models, DDC/CI, audio, HDR/EDR, HiDPI, virtual displays, presets, alignment engine, IPC server, and updater |
+| [`Sources/Fovea/`](Sources/Fovea/) | Menu bar panel, capsule sliders, glass OSD & identifiers, alignment HUD, AppIntents, and Settings window |
+| [`Sources/foveactl/`](Sources/foveactl/) | Command-line client and AI agent skill installer |
+| [`Tests/FoveaCoreTests/`](Tests/FoveaCoreTests/) | Unit and architecture-guard tests |
+| [`Resources/`](Resources/) | `Info.plist`, `AppIcon.icns`, and 11-locale `Localizable.xcstrings` |
+| [`scripts/`](scripts/) | Lint (`lint.sh`), localization check, AppIntents metadata, icon generation, signing, and release packaging |
 
-## 开源协议
+## License
 
-本项目基于 [GNU General Public License v3.0](LICENSE) 开源。
+Licensed under the [GNU General Public License v3.0](LICENSE).
